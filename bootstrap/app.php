@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Middleware\EnsureTenantMember;
+use App\Services\Agent\AgentTurnFailed;
+use App\Services\Agent\ConversationBusyException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -25,4 +27,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // La API responde siempre JSON (errores de validación, 401, 404…), aunque el cliente no envíe
         // `Accept: application/json`: nunca páginas HTML ni redirecciones.
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+
+        // Un fallo del agente se reporta (con su detalle) en el log y al cliente solo le llega el motivo.
+        $exceptions->dontReport(AgentTurnFailed::class);
+        $exceptions->render(fn (AgentTurnFailed $exception) => response()->json(['message' => $exception->getMessage()], 502));
+        $exceptions->render(fn (ConversationBusyException $exception) => response()->json(['message' => $exception->getMessage()], 409));
     })->create();

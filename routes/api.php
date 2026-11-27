@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\ConversationController;
+use App\Http\Controllers\Api\ConversationMessageController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -18,6 +19,8 @@ Route::prefix('v1')->group(function () {
                 ->parameters(['conversaciones' => 'conversation'])
                 ->only(['index', 'store', 'show'])
                 ->middlewareFor('show', 'can:view,conversation');
+            Route::post('/conversaciones/{conversation}/mensajes', ConversationMessageController::class)
+                ->can('sendMessage', 'conversation');
             Route::get('/catalogo', CatalogController::class);
         });
     });

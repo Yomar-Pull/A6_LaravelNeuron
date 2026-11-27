@@ -14,4 +14,35 @@ return [
 
     'plan_tool' => resource_path('orquestador/herramienta-plan.json'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Modelo
+    |--------------------------------------------------------------------------
+    |
+    | El proveedor con el que responde el agente. La llave nunca sale de PHP. La ventana de contexto
+    | y el recorte se fijan aquí y no se dejan al valor por defecto de NeuronAI, que cambió en parches.
+    |
+    */
+
+    'model' => [
+        'provider' => env('AGENT_PROVIDER', 'anthropic'),
+        'name' => env('AGENT_MODEL', 'claude-opus-5-5'),
+        'key' => env('ANTHROPIC_API_KEY'),
+        'max_tokens' => (int) env('AGENT_MAX_TOKENS', 8192),
+        'context_window' => (int) env('AGENT_CONTEXT_WINDOW', 200000),
+        'history_trim_ratio' => 0.5,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Turnos
+    |--------------------------------------------------------------------------
+    |
+    | Una conversación responde un mensaje a la vez. El lock dura más que el turno más largo posible,
+    | así una conversación se libera sola si el proceso muere a mitad del turno.
+    |
+    */
+
+    'turn_lock_seconds' => (int) env('AGENT_TURN_LOCK_SECONDS', 660),
+
 ];
