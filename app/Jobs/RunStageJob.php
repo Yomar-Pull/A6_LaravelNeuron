@@ -28,6 +28,8 @@ class RunStageJob implements ShouldQueue
     /** Los `release()` mientras otro worker tiene la etapa también cuentan como intentos. */
     public int $tries = 10;
     public int $maxExceptions = 3;
+    /** Igual al lease de NeuronAI: si el job se corta, el reintento retoma la etapa cuando el lease vence. */
+    public int $timeout = 600;
     /** @var list<int> */
     public array $backoff = [10, 60];
     public function __construct(public string $stageId, public string $tenantId) {}
