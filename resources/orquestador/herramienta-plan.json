@@ -1,0 +1,83 @@
+{
+  "name": "pi_durable_pipeline",
+  "description": "Propone un plan con etapas, agentes, repositorios, rutas y dependencias. Laravel comprueba su estructura y los permisos vigentes del usuario antes de registrarlo, sin ejecutar etapas. Si se rechaza, devuelve los motivos por etapa.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "pipelineId": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+        "maxLength": 120,
+        "description": "Identifica una propuesta dentro de la solicitud. Repetir el mismo plan reutiliza el registro; para un plan diferente usa otro identificador."
+      },
+      "stages": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "maxLength": 120
+            },
+            "prompt": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S",
+              "description": "Objetivo, contexto disponible, alcance y resultado esperado de esta subtarea. No es una orden de ejecución en este prototipo."
+            },
+            "agent": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "maxLength": 120,
+              "description": "Identificador exacto de un agente del catálogo de esta solicitud."
+            },
+            "repository": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "maxLength": 120,
+              "description": "Identificador exacto de un repositorio del catálogo de esta solicitud. El repositorio se asigna entero."
+            },
+            "dependsOn": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+                "maxLength": 120
+              },
+              "description": "Etapas del mismo plan cuyos resultados o condiciones previas requiere esta etapa, incluidas colaboraciones obligatorias descritas por los agentes disponibles. Una referencia de skill o una mención a otro agente no crea una dependencia por sí sola."
+            },
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "description": "Rutas relativas al repositorio que necesita esta etapa: archivos o directorios concretos, sin comodines, rutas absolutas ni segmentos ..; un directorio termina en /."
+            }
+          },
+          "required": [
+            "id",
+            "prompt",
+            "agent",
+            "repository",
+            "dependsOn",
+            "paths"
+          ]
+        }
+      }
+    },
+    "required": [
+      "pipelineId",
+      "stages"
+    ]
+  }
+}
