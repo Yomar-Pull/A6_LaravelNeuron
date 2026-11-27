@@ -1,6 +1,6 @@
 {
   "info": {
-    "_postman_id": "9e1fab8f-7e22-4c89-a63e-470e5827f05b",
+    "_postman_id": "79c4576c-20eb-4dc7-baff-4548bba63a90",
     "name": "A6_LaravelNeuron — prueba con NeuronAI",
     "description": "Prueba manual de A6 con el modelo real. Necesita el servidor (`php artisan serve --port=9292`) y al menos dos workers (`php artisan queue:work`). Ejecuta las carpetas en orden: cada una deja listas las variables (tokens, conversaciones, id de la aprobación) que usan las siguientes.\n\nLas respuestas son del modelo real: su texto cambia en cada ejecución, y si el modelo pide una aclaración en lugar de proponer el plan, el test de \"esperando tu aprobación\" falla; repite el mensaje o aclara.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
@@ -48,6 +48,14 @@
     },
     {
       "key": "approvalRechazo",
+      "value": ""
+    },
+    {
+      "key": "conversationParalelo",
+      "value": ""
+    },
+    {
+      "key": "approvalParalelo",
       "value": ""
     }
   ],
@@ -629,6 +637,73 @@
           ]
         },
         {
+          "name": "Ver avance del plan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/planes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "conversaciones",
+                "{{conversationId}}",
+                "planes"
+              ]
+            },
+            "description": "Repítela mientras corren las etapas. En la pestaña Visualize se ve la tabla con la hora de inicio y fin de cada una."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: los planes de la conversación', () => pm.response.to.have.status(200));",
+                  "const [plan] = pm.response.json().data;",
+                  "const etapas = plan ? plan.etapas : [];",
+                  "const t = (s) => s ? new Date(s).getTime() : null;",
+                  "// Cuántas etapas corrieron a la vez como máximo (las que terminaron o siguen corriendo).",
+                  "const marcas = [];",
+                  "etapas.filter(e => e.iniciadaEn).forEach(e => { marcas.push([t(e.iniciadaEn), 1]); marcas.push([t(e.terminadaEn) ?? Date.now(), -1]); });",
+                  "marcas.sort((a, b) => a[0] - b[0] || a[1] - b[1]);",
+                  "let ahora = 0, maximo = 0; marcas.forEach(([, d]) => { ahora += d; maximo = Math.max(maximo, ahora); });",
+                  "const terminadas = etapas.filter(e => e.estado === 'completada').length;",
+                  "console.log(`Plan ${plan?.pipelineId}: ${terminadas}/${etapas.length} completadas; máximo a la vez: ${maximo}`);",
+                  "pm.test(`máximo de etapas corriendo a la vez: ${maximo}`, () => pm.expect(maximo).to.be.above(0));",
+                  "if (etapas.length && terminadas === etapas.length) {",
+                  "  pm.test('todas empezaron antes de que terminara la primera', () => {",
+                  "    const ultimaEnEmpezar = Math.max(...etapas.map(e => t(e.iniciadaEn)));",
+                  "    const primeraEnTerminar = Math.min(...etapas.map(e => t(e.terminadaEn)));",
+                  "    pm.expect(ultimaEnEmpezar).to.be.below(primeraEnTerminar);",
+                  "  });",
+                  "}",
+                  "const hora = (s) => s ? s.substring(11, 19) : '—';",
+                  "pm.visualizer.set(`<style>body{font-family:sans-serif}td,th{padding:4px 10px;border-bottom:1px solid #ddd;text-align:left}</style>",
+                  "<h3>{{plan}} · {{estado}} · máximo a la vez: {{maximo}}</h3>",
+                  "<table><tr><th>Etapa</th><th>Repo</th><th>Estado</th><th>Empezó</th><th>Terminó</th></tr>",
+                  "{{#each etapas}}<tr><td>{{id}}</td><td>{{repositorio}}</td><td>{{estado}}</td><td>{{inicio}}</td><td>{{fin}}</td></tr>{{/each}}</table>`, {",
+                  "  plan: plan?.pipelineId, estado: plan?.estado, maximo,",
+                  "  etapas: etapas.map(e => ({ ...e, inicio: hora(e.iniciadaEn), fin: hora(e.terminadaEn) })),",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Aprobar otra vez",
           "request": {
             "method": "POST",
@@ -1014,7 +1089,249 @@
       ]
     },
     {
-      "name": "05 · Aislamiento",
+      "name": "05 · Tareas en paralelo",
+      "description": "Un plan de 8 etapas independientes: con 8 workers o más, corren todas a la vez. Aprueba y repite \"Ver avance\" hasta que terminen; el test calcula cuántas corrieron a la vez y la pestaña Visualize muestra la tabla. Con menos workers que etapas, el máximo a la vez es el número de workers.",
+      "item": [
+        {
+          "name": "Crear conversación para el paralelo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "conversaciones"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Crear conversación para el paralelo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201: conversación creada', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('conversationParalelo', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedir un plan de 8 etapas en paralelo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationParalelo}}/mensajes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "conversaciones",
+                "{{conversationParalelo}}",
+                "mensajes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mensaje\": \"Necesito un plan con el agente coder de 8 etapas independientes, sin dependencias entre ellas, para que corran todas en paralelo. Cada etapa revisa su directorio y propone mejoras concretas en un resumen corto: en api: src/auth/, src/users/, src/billing/ y src/reports/; en web: src/pages/home/, src/pages/login/, src/pages/profile/ y src/pages/settings/. Regístralo.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: el plan queda esperando tu aprobación', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().aprobacionesPendientes).to.have.lengthOf(1);",
+                  "});",
+                  "const [pendiente] = pm.response.json().aprobacionesPendientes;",
+                  "if (pendiente) pm.collectionVariables.set('approvalParalelo', pendiente.id);",
+                  "pm.test('el plan trae 8 etapas sin dependencias', () => {",
+                  "  const etapas = pm.response.json().aprobacionesPendientes[0].argumentos.stages;",
+                  "  pm.expect(etapas).to.have.lengthOf(8);",
+                  "  etapas.forEach(e => pm.expect(e.dependsOn).to.be.empty);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aprobar el plan de 8 etapas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationParalelo}}/aprobaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "conversaciones",
+                "{{conversationParalelo}}",
+                "aprobaciones"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decisiones\": [\n    {\n      \"id\": \"{{approvalParalelo}}\",\n      \"decision\": \"aprobar\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: el agente responde', () => pm.response.to.have.status(200));",
+                  "pm.test('trae respuesta, historial y pendientes', () => pm.expect(pm.response.json()).to.have.keys('conversacionId', 'respuesta', 'mensajes', 'aprobacionesPendientes'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver avance (repetir)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationParalelo}}/planes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "conversaciones",
+                "{{conversationParalelo}}",
+                "planes"
+              ]
+            },
+            "description": "Repítela mientras corren las etapas. En la pestaña Visualize se ve la tabla con la hora de inicio y fin de cada una."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: los planes de la conversación', () => pm.response.to.have.status(200));",
+                  "const [plan] = pm.response.json().data;",
+                  "const etapas = plan ? plan.etapas : [];",
+                  "const t = (s) => s ? new Date(s).getTime() : null;",
+                  "// Cuántas etapas corrieron a la vez como máximo (las que terminaron o siguen corriendo).",
+                  "const marcas = [];",
+                  "etapas.filter(e => e.iniciadaEn).forEach(e => { marcas.push([t(e.iniciadaEn), 1]); marcas.push([t(e.terminadaEn) ?? Date.now(), -1]); });",
+                  "marcas.sort((a, b) => a[0] - b[0] || a[1] - b[1]);",
+                  "let ahora = 0, maximo = 0; marcas.forEach(([, d]) => { ahora += d; maximo = Math.max(maximo, ahora); });",
+                  "const terminadas = etapas.filter(e => e.estado === 'completada').length;",
+                  "console.log(`Plan ${plan?.pipelineId}: ${terminadas}/${etapas.length} completadas; máximo a la vez: ${maximo}`);",
+                  "pm.test(`máximo de etapas corriendo a la vez: ${maximo}`, () => pm.expect(maximo).to.be.above(0));",
+                  "if (etapas.length && terminadas === etapas.length) {",
+                  "  pm.test('todas empezaron antes de que terminara la primera', () => {",
+                  "    const ultimaEnEmpezar = Math.max(...etapas.map(e => t(e.iniciadaEn)));",
+                  "    const primeraEnTerminar = Math.min(...etapas.map(e => t(e.terminadaEn)));",
+                  "    pm.expect(ultimaEnEmpezar).to.be.below(primeraEnTerminar);",
+                  "  });",
+                  "}",
+                  "const hora = (s) => s ? s.substring(11, 19) : '—';",
+                  "pm.visualizer.set(`<style>body{font-family:sans-serif}td,th{padding:4px 10px;border-bottom:1px solid #ddd;text-align:left}</style>",
+                  "<h3>{{plan}} · {{estado}} · máximo a la vez: {{maximo}}</h3>",
+                  "<table><tr><th>Etapa</th><th>Repo</th><th>Estado</th><th>Empezó</th><th>Terminó</th></tr>",
+                  "{{#each etapas}}<tr><td>{{id}}</td><td>{{repositorio}}</td><td>{{estado}}</td><td>{{inicio}}</td><td>{{fin}}</td></tr>{{/each}}</table>`, {",
+                  "  plan: plan?.pipelineId, estado: plan?.estado, maximo,",
+                  "  etapas: etapas.map(e => ({ ...e, inicio: hora(e.iniciadaEn), fin: hora(e.terminadaEn) })),",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 · Aislamiento",
       "description": "Nadie más ve ni escribe en las conversaciones de luis.",
       "item": [
         {

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\ConversationApprovalController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\ConversationMessageController;
+use App\Http\Controllers\Api\ConversationPlanController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -24,6 +25,8 @@ Route::prefix('v1')->group(function () {
                 ->can('sendMessage', 'conversation');
             Route::post('/conversaciones/{conversation}/aprobaciones', ConversationApprovalController::class)
                 ->can('sendMessage', 'conversation');
+            Route::get('/conversaciones/{conversation}/planes', ConversationPlanController::class)
+                ->can('view', 'conversation');
             Route::get('/catalogo', CatalogController::class);
         });
     });

@@ -105,6 +105,24 @@ class PlanApprovalTest extends TestCase
         );
         Queue::assertPushed(RunStageJob::class, 2);
     }
+    public function test_the_conversation_shows_its_plans_with_the_progress_of_each_stage(): void
+    {
+        $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Formulario actualizado.'), new AssistantMessage('Listo.'));
+        $this->send('Actualiza la web')->assertOk();
+        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])->assertOk();
+
+        $this->getJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/planes")
+            ->assertOk()
+            ->assertJsonPath('data.0.pipelineId', 'web-1')
+            ->assertJsonPath('data.0.estado', 'completado')
+            ->assertJsonPath('data.0.etapas.0.id', 'web')
+            ->assertJsonPath('data.0.etapas.0.estado', 'completada')
+            ->assertJsonPath('data.0.etapas.0.respuesta', 'Formulario actualizado.');
+
+        $other = User::factory()->for($this->tenant)->create();
+        Passport::actingAs($other);
+        $this->getJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/planes")->assertNotFound();
+    }
     public function test_a_rejected_plan_is_not_registered_and_the_model_receives_the_reason(): void
     {
         $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Entendido, lo replanteo.'));
