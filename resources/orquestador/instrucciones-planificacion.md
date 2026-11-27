@@ -42,7 +42,7 @@ Declara las dependencias explícitamente. Las etapas independientes usan una lis
 
 No envíes identificadores de usuario, tenant ni rutas físicas como argumentos de la herramienta: los añade el anfitrión al registro. El identificador de plan debe ser único dentro de la conversación. Repetir el mismo plan conserva el registro; para una propuesta distinta utiliza otro identificador.
 
-Si la herramienta rechaza una propuesta, utiliza el código y los detalles del error para corregirla antes de volver a presentarla. Un rechazo no registra el plan. Confirma únicamente los planes cuya herramienta devolvió `registrado: true`; el resultado incluye la validación por etapa. Una aprobación valida el agente, el repositorio y las rutas declarados, pero no ejecuta el plan.
+Un plan válido espera la aprobación del usuario antes de registrarse. Si el usuario lo rechaza, recibirás su indicación: síguela o replantea el plan, sin volver a presentarlo igual. Si la herramienta rechaza una propuesta, utiliza el código y los detalles del error para corregirla antes de volver a presentarla. Un rechazo no registra el plan. Confirma únicamente los planes cuya herramienta devolvió `registrado: true`; el resultado incluye la validación por etapa. Una aprobación valida el agente, el repositorio y las rutas declarados, pero no ejecuta el plan.
 
 ## Contexto de referencia
 

@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Services\Agent\Tools;
+
+use App\Enums\TenantStatus;
+use App\Enums\UserStatus;
+use App\Models\User;
+use App\Services\Agent\RunContext;
+use App\Services\Plans\Catalog;
+use App\Services\Plans\PlanCatalog;
+use App\Services\Plans\PlanRegistry;
+use App\Services\Plans\PlanRejected;
+use App\Services\Plans\PlanValidator;
+use NeuronAI\Tools\Tool;
+use NeuronAI\Tools\ToolOutput;
+use stdClass;
+
+/**
+ * `registrar_plan`: el agente propone un plan (etapas, agentes, repositorios, rutas y dependencias).
+ *
+ * 1. Laravel lo valida contra los permisos vigentes. Si no pasa, el modelo recibe el código y los
+ *    motivos al instante, sin molestar al usuario.
+ * 2. Si pasa, NeuronAI pausa la ejecución y la guarda: el usuario lo aprueba o lo rechaza en otra
+ *    petición, cuando quiera.
+ * 3. Aprobado, se valida otra vez (un permiso pudo cambiar mientras esperaba) y se registra sin
+ *    ejecutarlo. Rechazado, el modelo recibe el motivo del usuario.
+ *
+ * El esquema se escribe a mano en herramienta-plan.json (no con las propiedades de NeuronAI): es el
+ * mismo que usa el validador, y aquí solo se le agregan como opciones los agentes y repos del usuario.
+ */
+final class ExecutionPlanTool extends Tool
+{
+    private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+    private readonly stdClass $definition;
+    private RunContext $context;
+    public function __construct(
+        string $definitionPath,
+        private readonly PlanCatalog $catalog,
+        private readonly PlanValidator $validator,
+        private readonly PlanRegistry $registry,
+    ) {
+        // Sin `assoc`: los objetos del esquema siguen siendo objetos, así un `{}` no se envía como `[]`.
+        $this->definition = json_decode((string) file_get_contents($definitionPath), false, 512, JSON_THROW_ON_ERROR);
+        $this->name = $this->definition->name;
+        $this->description = $this->definition->description;
+    }
+    /** La herramienta de una ejecución concreta: el usuario lo fija PHP, nunca el modelo. */
+    public function for(RunContext $context): self
+    {
+        $tool = clone $this;
+        $tool->context = $context;
+
+        return $tool;
+    }
+    /** @return array<string, mixed> el esquema con los agentes y repositorios del usuario como únicas opciones */
+    public function getInputSchema(): array
+    {
+        $catalog = $this->currentCatalog();
+        // Copia profunda que conserva los objetos JSON.
+        $parameters = json_decode(json_encode($this->definition->parameters, self::JSON_FLAGS), false);
+        $stage = $parameters->properties->stages->items->properties;
+        $stage->agent = self::restrict($stage->agent, $catalog->agentSlugs(), self::agentGuide($catalog));
+        $stage->repository = self::restrict($stage->repository, $catalog->repositorySlugs());
+
+        return (array) $parameters;
+    }
+    /** Solo un plan válido llega al usuario; uno inválido vuelve directo al modelo desde __invoke(). */
+    protected function approvalPolicy(): bool|string
+    {
+        if (! $this->userIsActive()) {
+            return false;
+        }
+        try {
+            $this->validator->validate($this->getInputs(), $this->currentCatalog());
+        } catch (PlanRejected) {
+            return false;
+        }
+
+        return 'El plan es válido para tus permisos. Apruébalo para registrarlo o recházalo con un motivo.';
+    }
+    public function __invoke(): ToolOutput|string
+    {
+        if (! $this->userIsActive()) {
+            return self::failure('USUARIO_INACTIVO', 'El usuario ya no está activo en este tenant.');
+        }
+        $plan = $this->getInputs();
+        try {
+            // El catálogo se vuelve a leer: un permiso quitado mientras se esperaba la aprobación ya no cuenta.
+            $validation = $this->validator->validate($plan, $this->currentCatalog());
+            // Idempotente: si el proceso muere después de registrar, al retomar devuelve el mismo registro.
+            $record = $this->registry->register($plan, $validation, $this->context);
+        } catch (PlanRejected $rejection) {
+            return self::failure($rejection->errorCode, $rejection->getMessage(), $rejection->details);
+        }
+
+        return json_encode([
+            'pipelineId' => $record->pipeline_id,
+            'registrado' => true,
+            'autorizado' => true,
+            'ejecutado' => false,
+            'validacion' => $record->validacion,
+        ], self::JSON_FLAGS);
+    }
+    private function currentCatalog(): Catalog
+    {
+        return $this->catalog->for($this->context->tenantId, $this->context->userId);
+    }
+    private function userIsActive(): bool
+    {
+        return User::query()
+            ->whereKey($this->context->userId)
+            ->where('tenant_id', $this->context->tenantId)
+            ->where('estado', UserStatus::Active)
+            ->whereHas('tenant', fn ($tenant) => $tenant->where('estado', TenantStatus::Active))
+            ->exists();
+    }
+    /** @param  array<string, mixed>|null  $details */
+    private static function failure(string $code, string $message, ?array $details = null): ToolOutput
+    {
+        return ToolOutput::error(json_encode([
+            'registrado' => false,
+            'autorizado' => false,
+            'ejecutado' => false,
+            'error' => ['code' => $code, 'message' => $message, 'details' => $details],
+        ], self::JSON_FLAGS));
+    }
+    /**
+     * Sin opciones, el campo no admite ningún valor (`false` en JSON Schema): el modelo no puede
+     * proponer etapas y debe pedir que le asignen permisos.
+     *
+     * @param  list<string>  $allowed
+     */
+    private static function restrict(stdClass $property, array $allowed, ?string $guide = null): stdClass|false
+    {
+        if ($allowed === []) {
+            return false;
+        }
+        $property->enum = $allowed;
+        if ($guide !== null) {
+            $property->description = trim(($property->description ?? '')."\n".$guide);
+        }
+
+        return $property;
+    }
+    /** Qué hace cada agente, para que el modelo elija por su función y no por el nombre. */
+    private static function agentGuide(Catalog $catalog): string
+    {
+        return implode("\n", array_map(
+            fn (string $slug, ?string $description) => "- {$slug}: ".($description ?? 'sin descripción'),
+            array_keys($catalog->agents),
+            $catalog->agents,
+        ));
+    }
+}

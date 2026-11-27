@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Services\Agent\ConversationTurn;
+use App\Services\Agent\TurnResult;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
  * Envía un mensaje al agente dentro de una conversación del usuario y devuelve la respuesta con el
- * historial completo. Si el agente falla se responde 502, y si la conversación todavía está
- * respondiendo otro mensaje, 409 (bootstrap/app.php).
+ * historial completo y lo que haya quedado pendiente de aprobación. Si el agente falla se responde
+ * 502; si la conversación todavía responde otro mensaje o espera una decisión, 409 (bootstrap/app.php).
  */
 class ConversationMessageController extends Controller
 {
@@ -21,12 +22,15 @@ class ConversationMessageController extends Controller
             'mensaje' => ['required', 'string', 'max:20000'],
         ]);
 
-        $result = $turn->send($conversation, $validated['mensaje']);
-
+        return self::respond($conversation, $turn->send($conversation, $validated['mensaje']));
+    }
+    public static function respond(Conversation $conversation, TurnResult $result): JsonResponse
+    {
         return response()->json([
             'conversacionId' => $conversation->id,
             'respuesta' => $result->answer,
             'mensajes' => $result->messages,
+            'aprobacionesPendientes' => $result->pendingApprovals,
         ]);
     }
 }
