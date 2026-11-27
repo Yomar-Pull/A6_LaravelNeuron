@@ -10,7 +10,10 @@ use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Tenancy\TenantContext;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -148,6 +151,36 @@ class PlanApprovalTest extends TestCase
                 && $stage->agent->enum === ['coder']
                 && $stage->repository->enum === ['api', 'web'];
         });
+    }
+    public function test_a_tool_the_model_invents_goes_back_to_it_as_an_error_and_the_turn_continues(): void
+    {
+        $model = $this->fakeModel(
+            new ToolCallMessage(null, [new ToolCall('borrar_repositorio', 'call-1', ['repository' => 'web'])]),
+            new AssistantMessage('Esa herramienta no existe; no puedo borrar repositorios.'),
+        );
+
+        $this->send('Borra la web')
+            ->assertOk()
+            ->assertJsonPath('respuesta', 'Esa herramienta no existe; no puedo borrar repositorios.');
+
+        $this->assertStringContainsString('borrar_repositorio is not registered', $this->toolResultSentTo($model));
+    }
+    public function test_an_internal_failure_of_the_tool_is_reported_and_the_model_gets_no_details(): void
+    {
+        Exceptions::fake();
+        $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('No pude registrar el plan.'));
+        $this->send('Actualiza la web')->assertOk();
+        // La base falla justo al registrar el plan aprobado.
+        Schema::drop('planes_ejecucion');
+
+        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])
+            ->assertOk()
+            ->assertJsonPath('respuesta', 'No pude registrar el plan.');
+
+        $result = $this->toolResultSentTo($model);
+        $this->assertStringContainsString('falló por un error interno', $result);
+        $this->assertStringNotContainsString('planes_ejecucion', $result);
+        Exceptions::assertReported(QueryException::class);
     }
     private function proposes(array $plan): ToolCallMessage
     {

@@ -8,8 +8,12 @@ use App\Models\Conversation;
 use App\Services\Agent\Tools\ExecutionPlanTool;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\History\EloquentMessageStore;
+use NeuronAI\Exceptions\ToolException;
 use NeuronAI\Providers\AIProviderInterface;
+use NeuronAI\Tools\ToolCall;
+use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Workflow\Persistence\EloquentPersistence;
+use Throwable;
 
 /**
  * Arma el agente de NeuronAI de una conversación. Es el único lugar que conoce cómo se configura
@@ -36,6 +40,22 @@ final readonly class ConversationAgent
             ->setPersistence(new EloquentPersistence(AgentRun::class))
             ->setContextWindow($this->contextWindow)
             ->setHistoryTrimRatio($this->historyTrimRatio)
-            ->addTool($this->planTool->for(RunContext::for($conversation)));
+            ->addTool($this->planTool->for(RunContext::for($conversation)))
+            ->toolErrorHandler(self::toolFailure(...));
+    }
+    /**
+     * Una herramienta que falla no aborta el turno: el error vuelve al modelo como resultado de la
+     * llamada y el turno sigue. Sin esto, NeuronAI deja escapar la excepción y el usuario recibe 502.
+     */
+    private static function toolFailure(Throwable $exception, ToolCall $call): ToolOutput
+    {
+        if ($exception instanceof ToolException) {
+            // Algo que el modelo puede corregir: una herramienta que no existe, demasiados intentos…
+            return ToolOutput::error($exception->getMessage());
+        }
+        // Un fallo nuestro (un bug, la base caída): el detalle queda en el log y el modelo no lo ve.
+        report($exception);
+
+        return ToolOutput::error("La herramienta {$call->getName()} falló por un error interno y no se completó. Avísale al usuario.");
     }
 }
