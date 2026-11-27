@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Services\Agent;
+
+use App\Models\Agent as CatalogAgent;
+use App\Models\AgentMessage;
+use App\Models\AgentRun;
+use App\Models\ExecutionStage;
+use NeuronAI\Agent\Agent;
+use NeuronAI\Chat\History\EloquentMessageStore;
+use NeuronAI\Providers\AIProviderInterface;
+use NeuronAI\Workflow\Persistence\EloquentPersistence;
+
+/**
+ * Arma el agente de NeuronAI que ejecuta una etapa: un hilo propio por etapa (su id), así varias
+ * etapas corren a la vez sin compartir historial. Lo que produjeron sus dependencias le llega en las
+ * instrucciones.
+ */
+final readonly class StageAgent
+{
+    public function __construct(
+        private AIProviderInterface $provider,
+        private string $instructions,
+        private int $contextWindow,
+        private float $historyTrimRatio,
+    ) {}
+    public function for(ExecutionStage $stage): Agent
+    {
+        return Agent::make()
+            ->setThreadId($stage->getKey())
+            ->setAiProvider($this->provider)
+            ->setInstructions($this->instructionsFor($stage))
+            ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
+            ->setPersistence(new EloquentPersistence(AgentRun::class))
+            ->setContextWindow($this->contextWindow)
+            ->setHistoryTrimRatio($this->historyTrimRatio)
+            ->retainCompletionUntilAcknowledged();
+    }
+    private function instructionsFor(ExecutionStage $stage): string
+    {
+        $previous = ExecutionStage::query()
+            ->where('plan_id', $stage->plan_id)
+            ->whereIn('etapa_id', $stage->depende_de)
+            ->orderBy('etapa_id')
+            ->get(['etapa_id', 'respuesta'])
+            ->map(fn (ExecutionStage $done) => "### {$done->etapa_id}\n\n{$done->respuesta}")
+            ->implode("\n\n");
+
+        return strtr($this->instructions, [
+            '{agente}' => $stage->agente,
+            '{descripcion}' => CatalogAgent::query()->where('slug', $stage->agente)->value('descripcion') ?? 'sin descripción',
+            '{repositorio}' => $stage->repositorio,
+            '{rutas}' => implode(', ', $stage->rutas),
+            '{previas}' => $previous === '' ? 'Esta etapa no depende de otras.' : $previous,
+        ]);
+    }
+}

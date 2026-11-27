@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Agent\RunContext;
 use App\Services\Plans\Catalog;
 use App\Services\Plans\PlanCatalog;
+use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanRejected;
 use App\Services\Plans\PlanValidator;
@@ -22,8 +23,8 @@ use stdClass;
  *    motivos al instante, sin molestar al usuario.
  * 2. Si pasa, NeuronAI pausa la ejecución y la guarda: el usuario lo aprueba o lo rechaza en otra
  *    petición, cuando quiera.
- * 3. Aprobado, se valida otra vez (un permiso pudo cambiar mientras esperaba) y se registra sin
- *    ejecutarlo. Rechazado, el modelo recibe el motivo del usuario.
+ * 3. Aprobado, se valida otra vez (un permiso pudo cambiar mientras esperaba), se registra y sus
+ *    etapas empiezan a correr en workers. Rechazado, el modelo recibe el motivo del usuario.
  *
  * El esquema se escribe a mano en herramienta-plan.json (no con las propiedades de NeuronAI): es el
  * mismo que usa el validador, y aquí solo se le agregan como opciones los agentes y repos del usuario.
@@ -38,6 +39,7 @@ final class ExecutionPlanTool extends Tool
         private readonly PlanCatalog $catalog,
         private readonly PlanValidator $validator,
         private readonly PlanRegistry $registry,
+        private readonly PlanExecution $execution,
     ) {
         // Sin `assoc`: los objetos del esquema siguen siendo objetos, así un `{}` no se envía como `[]`.
         $this->definition = json_decode((string) file_get_contents($definitionPath), false, 512, JSON_THROW_ON_ERROR);
@@ -89,6 +91,8 @@ final class ExecutionPlanTool extends Tool
             $validation = $this->validator->validate($plan, $this->currentCatalog());
             // Idempotente: si el proceso muere después de registrar, al retomar devuelve el mismo registro.
             $record = $this->registry->register($plan, $validation, $this->context);
+            // También repetible: si el proceso murió después de registrar, no duplica ni reencola etapas.
+            $this->execution->start($record);
         } catch (PlanRejected $rejection) {
             return self::failure($rejection->errorCode, $rejection->getMessage(), $rejection->details);
         }
@@ -98,6 +102,7 @@ final class ExecutionPlanTool extends Tool
             'registrado' => true,
             'autorizado' => true,
             'ejecutado' => false,
+            'enEjecucion' => true,
             'validacion' => $record->validacion,
         ], self::JSON_FLAGS);
     }

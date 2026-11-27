@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Agent;
 
+use App\Enums\StageStatus;
 use App\Models\AgentRun;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
@@ -48,7 +49,12 @@ class PlanApprovalTest extends TestCase
     }
     public function test_a_valid_plan_waits_for_the_user_and_is_registered_once_approved(): void
     {
-        $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Listo, el plan quedó registrado.'));
+        // La cola de los tests es síncrona: la etapa del plan corre al aprobarlo, antes de que el agente responda.
+        $model = $this->fakeModel(
+            $this->proposes($this->plan()),
+            new AssistantMessage('Formulario actualizado.'),
+            new AssistantMessage('Listo, el plan quedó registrado.'),
+        );
 
         $this->send('Actualiza la web')
             ->assertOk()
@@ -69,6 +75,7 @@ class PlanApprovalTest extends TestCase
         $plan = ExecutionPlan::withoutTenantScope()->sole();
         $this->assertSame(['web-1', $this->conversation->id, $this->tenant->id], [$plan->pipeline_id, $plan->conversacion_id, $plan->tenant_id]);
         $this->assertStringContainsString('"registrado":true', $this->toolResultSentTo($model));
+        $this->assertSame([StageStatus::Completed], $plan->stages()->pluck('estado')->all());
     }
     public function test_a_rejected_plan_is_not_registered_and_the_model_receives_the_reason(): void
     {

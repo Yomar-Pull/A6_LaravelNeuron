@@ -1,0 +1,212 @@
+<?php
+
+namespace Tests\Feature\Plans;
+
+use App\Enums\PlanStatus;
+use App\Enums\StageStatus;
+use App\Jobs\RunStageJob;
+use App\Models\AgentMessage;
+use App\Models\AgentRun;
+use App\Models\Conversation;
+use App\Models\ExecutionPlan;
+use App\Models\ExecutionStage;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Services\Agent\RunContext;
+use App\Services\Agent\StageAgent;
+use App\Services\Plans\PlanCatalog;
+use App\Services\Plans\PlanExecution;
+use App\Services\Plans\PlanRegistry;
+use App\Services\Plans\PlanValidator;
+use App\Tenancy\TenantContext;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use NeuronAI\Agent\Events\AgentStartEvent;
+use NeuronAI\Chat\Messages\AssistantMessage;
+use NeuronAI\Chat\Messages\UserMessage;
+use NeuronAI\Exceptions\ProviderException;
+use NeuronAI\Testing\RequestRecord;
+use NeuronAI\Workflow\Executor\ExecutionRequest;
+use Tests\TestCase;
+
+/**
+ * Un plan aprobado corre por etapas: las que no dependen de nadie se encolan juntas (y corren a la
+ * vez, cada una en su worker), y una etapa se encola cuando todas sus dependencias terminaron, una
+ * sola vez. El plan de los tests: `api` y `web` en paralelo, `integrar` después de las dos.
+ */
+class PlanExecutionTest extends TestCase
+{
+    use RefreshDatabase;
+    private Tenant $tenant;
+    private Conversation $conversation;
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed();
+        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
+        app(TenantContext::class)->set($this->tenant);
+        $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->conversation = Conversation::factory()->for($this->tenant)->for($luis)->create();
+    }
+    public function test_independent_stages_are_queued_together_and_the_dependent_one_waits_for_both(): void
+    {
+        Queue::fake();
+        $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'));
+
+        $plan = $this->startPlan();
+
+        $this->assertSame(['api', 'web'], $this->queuedStages());
+        $this->assertSame(PlanStatus::Running, $plan->fresh()->estado);
+
+        $this->runStage('api');
+        $this->assertSame(['api', 'web'], $this->queuedStages());
+
+        $this->runStage('web');
+        $this->assertSame(['api', 'web', 'integrar'], $this->queuedStages());
+    }
+    public function test_a_stage_whose_dependencies_finish_twice_is_queued_only_once(): void
+    {
+        Queue::fake();
+        $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'));
+        $this->startPlan();
+        $this->runStage('api');
+        $this->runStage('web');
+
+        // Como si las dos dependencias avisaran a la vez: la etapa ya salió de `pendiente`.
+        app(PlanExecution::class)->complete($this->stage('web'), 'Web lista');
+        app(PlanExecution::class)->start(ExecutionPlan::query()->sole());
+
+        $this->assertSame(['api', 'web', 'integrar'], $this->queuedStages());
+    }
+    public function test_the_dependent_stage_works_with_the_results_of_its_dependencies(): void
+    {
+        $model = $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'), new AssistantMessage('Integrado'));
+
+        $plan = $this->startPlan();
+
+        $this->assertSame(PlanStatus::Completed, $plan->fresh()->estado);
+        $this->assertSame(
+            ['api' => 'API lista', 'integrar' => 'Integrado', 'web' => 'Web lista'],
+            ExecutionStage::query()->orderBy('etapa_id')->pluck('respuesta', 'etapa_id')->all(),
+        );
+        $model->assertSent(fn (RequestRecord $record) => $record->messages[0]->getContent() === 'Integra api y web'
+            && str_contains((string) $record->systemPrompt?->getContent(), "### api\n\nAPI lista")
+            && str_contains((string) $record->systemPrompt?->getContent(), "### web\n\nWeb lista"));
+        $integrate = $this->stage('integrar');
+        $this->assertTrue($integrate->iniciada_en->gte($this->stage('api')->terminada_en));
+        $this->assertTrue($integrate->iniciada_en->gte($this->stage('web')->terminada_en));
+    }
+    public function test_a_failed_stage_cancels_the_ones_waiting_and_fails_the_plan(): void
+    {
+        Queue::fake();
+        $plan = $this->startPlan();
+
+        $this->jobFor('api')->failed();
+
+        $this->assertSame(StageStatus::Failed, $this->stage('api')->estado);
+        $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
+        // La que ya estaba en cola sigue: otro worker puede estar ejecutándola.
+        $this->assertSame(StageStatus::Queued, $this->stage('web')->estado);
+        $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+    }
+    public function test_a_retry_continues_the_same_run_of_the_stage_instead_of_starting_another(): void
+    {
+        Queue::fake();
+        // Sin respuestas, el proveedor falso falla como un proveedor caído a mitad de la etapa.
+        $model = $this->fakeModel();
+        $this->startPlan();
+
+        try {
+            $this->runStage('api');
+            $this->fail('La etapa debía fallar.');
+        } catch (ProviderException) {
+        }
+        $this->assertSame(StageStatus::Running, $this->stage('api')->estado);
+
+        $model->addResponses(new AssistantMessage('API lista'));
+        $this->runStage('api');
+
+        $this->assertSame(StageStatus::Completed, $this->stage('api')->estado);
+        // El mensaje de la tarea no se repite en el hilo: es la misma ejecución, retomada.
+        $this->assertSame(['user', 'assistant'], AgentMessage::query()->where('thread_id', $this->stage('api')->id)->orderBy('id')->pluck('role')->all());
+    }
+    public function test_a_worker_that_dies_after_the_agent_answered_does_not_call_the_model_again(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        // El agente responde, pero el worker muere antes de guardar la etapa como completada.
+        app(StageAgent::class)->for($this->stage('api'))->run(ExecutionRequest::start(
+            new AgentStartEvent([new UserMessage('Expón el endpoint')]),
+            runId: $this->stage('api')->id,
+        ));
+
+        $this->runStage('api');
+
+        $model->assertCallCount(1);
+        $this->assertSame([StageStatus::Completed, 'API lista'], [$this->stage('api')->estado, $this->stage('api')->respuesta]);
+        $this->assertSame(0, AgentRun::query()->count());
+    }
+    public function test_a_repeated_delivery_of_a_finished_stage_does_nothing(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        $this->runStage('api');
+
+        $this->runStage('api');
+
+        $model->assertCallCount(1);
+        $this->assertSame('API lista', $this->stage('api')->respuesta);
+    }
+    public function test_stages_and_their_history_stay_in_the_tenant_and_go_with_the_conversation(): void
+    {
+        $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'), new AssistantMessage('Integrado'));
+        $this->startPlan();
+        $threads = ExecutionStage::query()->pluck('id')->all();
+
+        $this->assertSame([$this->tenant->id], ExecutionStage::withoutTenantScope()->distinct()->pluck('tenant_id')->all());
+        $this->assertSame([$this->tenant->id], AgentMessage::withoutTenantScope()->whereIn('thread_id', $threads)->distinct()->pluck('tenant_id')->all());
+
+        $this->conversation->delete();
+
+        $this->assertSame(0, ExecutionStage::withoutTenantScope()->count());
+        $this->assertSame(0, AgentMessage::withoutTenantScope()->whereIn('thread_id', $threads)->count());
+    }
+    private function startPlan(): ExecutionPlan
+    {
+        $plan = ['pipelineId' => 'web-api', 'stages' => [
+            ['id' => 'api', 'prompt' => 'Expón el endpoint', 'agent' => 'coder', 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']],
+            ['id' => 'web', 'prompt' => 'Agrega el formulario', 'agent' => 'coder', 'repository' => 'web', 'dependsOn' => [], 'paths' => ['src/']],
+            ['id' => 'integrar', 'prompt' => 'Integra api y web', 'agent' => 'coder', 'repository' => 'web', 'dependsOn' => ['api', 'web'], 'paths' => ['src/']],
+        ]];
+        $context = RunContext::for($this->conversation);
+        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
+        $record = app(PlanRegistry::class)->register($plan, $validation, $context);
+        app(PlanExecution::class)->start($record);
+
+        return $record;
+    }
+    /** @return list<string> las etapas encoladas, en el orden en que se encolaron */
+    private function queuedStages(): array
+    {
+        $ids = Queue::pushed(RunStageJob::class)->map(fn (RunStageJob $job) => $job->stageId)->all();
+
+        return array_map(fn (string $id) => ExecutionStage::query()->findOrFail($id)->etapa_id, $ids);
+    }
+    /** Lo que hace un worker con el job de la etapa. */
+    private function runStage(string $stageId): void
+    {
+        app()->call([$this->jobFor($stageId), 'handle']);
+        // El worker termina el job y el siguiente empieza con un contexto nuevo.
+        app(TenantContext::class)->set($this->tenant);
+    }
+    private function jobFor(string $stageId): RunStageJob
+    {
+        return new RunStageJob($this->stage($stageId)->id, $this->tenant->id);
+    }
+    private function stage(string $stageId): ExecutionStage
+    {
+        return ExecutionStage::query()->where('etapa_id', $stageId)->firstOrFail();
+    }
+}

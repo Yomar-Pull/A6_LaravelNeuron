@@ -1,6 +1,6 @@
 {
   "name": "registrar_plan",
-  "description": "Propone un plan con etapas, agentes, repositorios, rutas y dependencias. Laravel comprueba su estructura y los permisos vigentes del usuario; si es válido, el usuario lo aprueba o lo rechaza antes de registrarlo, sin ejecutar etapas. Si Laravel o el usuario lo rechazan, devuelve los motivos.",
+  "description": "Propone un plan con etapas, agentes, repositorios, rutas y dependencias. Laravel comprueba su estructura y los permisos vigentes del usuario; si es válido, el usuario lo aprueba o lo rechaza antes de registrarlo; al registrarse, sus etapas se ejecutan en segundo plano. Si Laravel o el usuario lo rechazan, devuelve los motivos.",
   "parameters": {
     "type": "object",
     "additionalProperties": false,
@@ -28,7 +28,7 @@
               "type": "string",
               "minLength": 1,
               "pattern": "\\S",
-              "description": "Objetivo, contexto disponible, alcance y resultado esperado de esta subtarea. No es una orden de ejecución en este prototipo."
+              "description": "Objetivo, contexto disponible, alcance y resultado esperado de esta subtarea. Es la tarea que recibirá el agente de la etapa."
             },
             "agent": {
               "type": "string",

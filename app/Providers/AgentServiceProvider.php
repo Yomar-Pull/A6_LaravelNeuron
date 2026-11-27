@@ -4,8 +4,10 @@ namespace App\Providers;
 
 use App\Services\Agent\ConversationAgent;
 use App\Services\Agent\ConversationTurn;
+use App\Services\Agent\StageAgent;
 use App\Services\Agent\Tools\ExecutionPlanTool;
 use App\Services\Plans\PlanCatalog;
+use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
 use Illuminate\Contracts\Foundation\Application;
@@ -32,6 +34,7 @@ class AgentServiceProvider extends ServiceProvider
             catalog: $app->make(PlanCatalog::class),
             validator: $app->make(PlanValidator::class),
             registry: $app->make(PlanRegistry::class),
+            execution: $app->make(PlanExecution::class),
         ));
         $this->app->bind(ConversationAgent::class, fn (Application $app) => new ConversationAgent(
             provider: $app->make(AIProviderInterface::class),
@@ -39,6 +42,12 @@ class AgentServiceProvider extends ServiceProvider
             contextWindow: config('agent.model.context_window'),
             historyTrimRatio: config('agent.model.history_trim_ratio'),
             planTool: $app->make(ExecutionPlanTool::class),
+        ));
+        $this->app->bind(StageAgent::class, fn (Application $app) => new StageAgent(
+            provider: $app->make(AIProviderInterface::class),
+            instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-etapa.md')),
+            contextWindow: config('agent.model.context_window'),
+            historyTrimRatio: config('agent.model.history_trim_ratio'),
         ));
         $this->app->bind(ConversationTurn::class, fn (Application $app) => new ConversationTurn(
             agents: $app->make(ConversationAgent::class),

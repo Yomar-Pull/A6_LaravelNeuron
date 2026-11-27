@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Enums\PlanStatus;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** Un plan que el agente propuso y Laravel aprobó; todavía no se ejecuta. */
+/** Un plan que el agente propuso, Laravel validó y el usuario aprobó; sus etapas corren en workers. */
 #[Fillable(['conversacion_id', 'pipeline_id', 'huella', 'plan', 'validacion'])]
 class ExecutionPlan extends Model
 {
@@ -20,6 +22,13 @@ class ExecutionPlan extends Model
         return [
             'plan' => 'array',
             'validacion' => 'array',
+            'estado' => PlanStatus::class,
         ];
+    }
+
+    /** @return HasMany<ExecutionStage, $this> */
+    public function stages(): HasMany
+    {
+        return $this->hasMany(ExecutionStage::class, 'plan_id');
     }
 }
