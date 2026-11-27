@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\Agent\AnthropicProvider;
 use App\Services\Agent\ConversationAgent;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\StageAgent;
@@ -13,7 +14,6 @@ use App\Services\Plans\PlanValidator;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use NeuronAI\Providers\AIProviderInterface;
-use NeuronAI\Providers\Anthropic\Anthropic;
 
 /**
  * Cómo se construye el agente. Se usa bind (no singleton): cada turno lee la configuración vigente y
@@ -23,10 +23,11 @@ class AgentServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->bind(AIProviderInterface::class, fn () => new Anthropic(
+        $this->app->bind(AIProviderInterface::class, fn () => new AnthropicProvider(
             key: (string) config('agent.model.key'),
             model: config('agent.model.name'),
-            max_tokens: config('agent.model.max_tokens'),
+            maxTokens: config('agent.model.max_tokens'),
+            baseUri: config('agent.model.base_url'),
         ));
         $this->app->bind(PlanValidator::class, fn () => new PlanValidator(config('agent.plan_tool')));
         $this->app->bind(ExecutionPlanTool::class, fn (Application $app) => new ExecutionPlanTool(

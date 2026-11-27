@@ -28,6 +28,8 @@ return [
         'provider' => env('AGENT_PROVIDER', 'anthropic'),
         'name' => env('AGENT_MODEL', 'claude-opus-5-5'),
         'key' => env('ANTHROPIC_API_KEY'),
+        // Vacía: la de Anthropic. Sirve para pasar por un proxy o gateway de LLM.
+        'base_url' => env('AGENT_BASE_URL'),
         'max_tokens' => (int) env('AGENT_MAX_TOKENS', 8192),
         'context_window' => (int) env('AGENT_CONTEXT_WINDOW', 200000),
         'history_trim_ratio' => 0.5,

@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Agent;
 
+use App\Enums\PlanStatus;
 use App\Enums\StageStatus;
+use App\Jobs\RunStageJob;
 use App\Models\AgentRun;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
@@ -14,6 +16,7 @@ use App\Tenancy\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -76,6 +79,31 @@ class PlanApprovalTest extends TestCase
         $this->assertSame(['web-1', $this->conversation->id, $this->tenant->id], [$plan->pipeline_id, $plan->conversacion_id, $plan->tenant_id]);
         $this->assertStringContainsString('"registrado":true', $this->toolResultSentTo($model));
         $this->assertSame([StageStatus::Completed], $plan->stages()->pluck('estado')->all());
+    }
+    public function test_a_second_plan_is_proposed_and_approved_while_the_first_one_is_still_running(): void
+    {
+        // Las etapas quedan en la cola sin correr: el plan A sigue en curso todo el test.
+        Queue::fake();
+        $planB = ['pipelineId' => 'api-1', 'stages' => [
+            ['id' => 'api', 'prompt' => 'Expón el endpoint', 'agent' => 'coder', 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']],
+        ]];
+        $this->fakeModel(
+            $this->proposes($this->plan()),
+            new AssistantMessage('Plan A en marcha.'),
+            new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-2', $planB)]),
+            new AssistantMessage('Plan B en marcha.'),
+        );
+        $this->send('Actualiza la web')->assertOk();
+        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])->assertOk();
+
+        $this->send('Mientras tanto, expón el endpoint en la api')->assertOk()->assertJsonPath('aprobacionesPendientes.0.id', 'call-2');
+        $this->decide(['id' => 'call-2', 'decision' => 'aprobar'])->assertOk()->assertJsonPath('respuesta', 'Plan B en marcha.');
+
+        $this->assertSame(
+            ['api-1' => PlanStatus::Running, 'web-1' => PlanStatus::Running],
+            ExecutionPlan::withoutTenantScope()->orderBy('pipeline_id')->pluck('estado', 'pipeline_id')->all(),
+        );
+        Queue::assertPushed(RunStageJob::class, 2);
     }
     public function test_a_rejected_plan_is_not_registered_and_the_model_receives_the_reason(): void
     {
