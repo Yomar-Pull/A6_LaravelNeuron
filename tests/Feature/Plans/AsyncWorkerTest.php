@@ -24,9 +24,10 @@ use Tests\TestCase;
 
 /**
  * El worker asíncrono (`queue:work-async`) corre muchas etapas a la vez en un solo proceso, con etapas
- * de dos tenants mezcladas, y se lo mata a mitad (SIGKILL). Un worker nuevo termina el trabajo:
- * las etapas que ya habían terminado no vuelven a llamar al modelo, ninguna se duplica, cada respuesta
- * llega a su etapa y cada historial queda en su tenant.
+ * de tres usuarios (dos del mismo tenant y uno de otro) mezcladas, y se lo mata a mitad (SIGKILL). Un
+ * worker nuevo termina el trabajo: las etapas que ya habían terminado no vuelven a llamar al modelo,
+ * ninguna se duplica, cada respuesta llega a su etapa, cada historial queda en su tenant y cada llamada
+ * al modelo sale con la clave de IA de quien pidió el plan.
  *
  * Sin llave ni red: el modelo es tests/Support/fake-anthropic-async.php. Base SQLite en archivo, porque
  * el worker es otro proceso.
@@ -37,6 +38,9 @@ class AsyncWorkerTest extends TestCase
     private const CONCURRENCY = 100;
     private string $database;
     private string $log;
+    private string $keyLog;
+    /** @var array<int, string> la clave de cada usuario */
+    private array $keys = [];
     /** @var array<string, string> */
     private array $env;
     /** @var list<Process> */
@@ -46,6 +50,7 @@ class AsyncWorkerTest extends TestCase
         parent::setUp();
         $this->database = tempnam(sys_get_temp_dir(), 'a6-async-').'.sqlite';
         $this->log = tempnam(sys_get_temp_dir(), 'a6-async-llamadas-');
+        $this->keyLog = tempnam(sys_get_temp_dir(), 'a6-async-claves-');
         touch($this->database);
         $port = self::freePort();
         $this->env = [
@@ -59,13 +64,12 @@ class AsyncWorkerTest extends TestCase
             'AGENT_LEASE_SECONDS' => '5',
             'AGENT_HTTP_CLIENT' => 'amp',
             'AGENT_BASE_URL' => "http://127.0.0.1:{$port}/v1",
-            // Reemplaza cualquier llave del .env: el worker solo habla con el servidor falso.
-            'ANTHROPIC_API_KEY' => 'clave-de-prueba',
         ];
         (new Process(['php', 'artisan', 'migrate:fresh', '--seed', '--force'], base_path(), $this->env))->mustRun();
         $this->start(['php', base_path('tests/Support/fake-anthropic-async.php'), (string) $port], [
             'FAKE_ANTHROPIC_DELAY' => (string) self::MODEL_SECONDS,
             'FAKE_ANTHROPIC_LOG' => $this->log,
+            'FAKE_ANTHROPIC_KEY_LOG' => $this->keyLog,
         ]);
         config(['database.connections.sqlite.database' => $this->database, 'queue.default' => 'database']);
         DB::purge('sqlite');
@@ -80,15 +84,18 @@ class AsyncWorkerTest extends TestCase
             @unlink($this->database.$suffix);
         }
         @unlink($this->log);
+        @unlink($this->keyLog);
         parent::tearDown();
     }
     public function test_one_process_runs_two_hundred_stages_of_two_tenants_and_a_new_one_finishes_after_a_kill(): void
     {
-        $yomar = $this->conversationOf(Tenant::query()->where('slug', 'yomar')->firstOrFail(), User::query()->where('email', 'luis@example.com')->firstOrFail());
+        $yomar = Tenant::query()->where('slug', 'yomar')->firstOrFail();
+        $luis = $this->conversationOf($yomar, User::query()->where('email', 'luis@example.com')->firstOrFail());
+        $demo = $this->conversationOf($yomar, User::query()->where('email', 'demo@example.com')->firstOrFail());
         $otro = $this->conversationOf($tenant = Tenant::query()->where('slug', 'otro-tenant')->firstOrFail(), $this->grantCoderOnApi($tenant));
-        // Los planes se alternan entre tenants: cada tanda del worker mezcla jobs de los dos.
+        // Los planes se alternan entre usuarios y tenants: cada tanda del worker mezcla jobs de los tres.
         foreach (range(1, 5) as $plan) {
-            $this->createPlan($yomar, $plan);
+            $this->createPlan($plan % 2 === 1 ? $luis : $demo, $plan);
             $this->createPlan($otro, $plan);
         }
         $this->assertSame(200, ExecutionStage::withoutTenantScope()->count());
@@ -121,10 +128,30 @@ class AsyncWorkerTest extends TestCase
             $this->assertSame([$stage->tenant_id], $messages->pluck('tenant_id')->unique()->values()->all());
         }
         $this->assertSame(10, ExecutionPlan::withoutTenantScope()->where('estado', 'completado')->count());
+        $this->assertEachCallUsedTheKeyOfItsUser();
     }
+    /** Cada llamada al modelo llegó con la clave de quien pidió el plan de esa etapa, nunca con otra. */
+    private function assertEachCallUsedTheKeyOfItsUser(): void
+    {
+        $expected = [];
+        foreach (ExecutionStage::withoutTenantScope()->get() as $stage) {
+            $plan = ExecutionPlan::withoutTenantScope()->findOrFail($stage->plan_id);
+            $expected[$stage->prompt] = $this->keys[Conversation::withoutTenantScope()->findOrFail($plan->conversacion_id)->user_id];
+        }
+        $calls = array_filter(explode("\n", (string) file_get_contents($this->keyLog)));
+        $this->assertGreaterThanOrEqual(200, count($calls));
+        foreach ($calls as $call) {
+            [$prompt, $key] = explode("\t", $call);
+            $this->assertSame($expected[$prompt], $key, "La etapa \"{$prompt}\" llamó al modelo con la clave de otro usuario.");
+        }
+        $this->assertCount(3, array_unique(array_values($expected)));
+    }
+    /** Una conversación del usuario, que antes configura su propia clave de IA. */
     private function conversationOf(Tenant $tenant, User $user): Conversation
     {
         app(TenantContext::class)->set($tenant);
+        $this->keys[$user->id] = "clave-de-{$user->id}-".str_repeat('x', 20);
+        $this->giveAiKey($user, $this->keys[$user->id]);
 
         return Conversation::factory()->for($tenant)->for($user)->create();
     }

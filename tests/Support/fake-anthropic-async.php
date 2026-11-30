@@ -4,7 +4,8 @@
  * Como fake-anthropic.php, pero atiende muchas peticiones a la vez en un solo proceso (Amp): cada
  * conexión espera FAKE_ANTHROPIC_DELAY segundos sin bloquear a las demás. Así el servidor nunca es el
  * cuello de botella de una prueba de concurrencia. Con FAKE_ANTHROPIC_LOG anota el primer mensaje de cada
- * petición, para contar cuántas veces se llamó al modelo por tarea. Uso: php fake-anthropic-async.php <puerto>
+ * petición, para contar cuántas veces se llamó al modelo por tarea, y con FAKE_ANTHROPIC_KEY_LOG ese mensaje
+ * junto a la clave con la que llegó, para comprobar de quién era cada llamada. Uso: php fake-anthropic-async.php <puerto>
  */
 
 require __DIR__.'/../../vendor/autoload.php';
@@ -37,6 +38,10 @@ while ($client = $server->accept()) {
         $text = is_array($first) ? ($first[0]['text'] ?? '') : $first;
         if ($log = getenv('FAKE_ANTHROPIC_LOG')) {
             file_put_contents($log, $text."\n", FILE_APPEND | LOCK_EX);
+        }
+        if ($log = getenv('FAKE_ANTHROPIC_KEY_LOG')) {
+            preg_match('/^x-api-key:\s*(\S+)/im', substr($buffer, 0, (int) $headerEnd), $key);
+            file_put_contents($log, $text."\t".($key[1] ?? '')."\n", FILE_APPEND | LOCK_EX);
         }
 
         // Con FAKE_ANTHROPIC_TOOL=bash, la primera respuesta pide correr un comando que tarda
