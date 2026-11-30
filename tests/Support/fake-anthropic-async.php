@@ -39,15 +39,31 @@ while ($client = $server->accept()) {
             file_put_contents($log, $text."\n", FILE_APPEND | LOCK_EX);
         }
 
+        // Con FAKE_ANTHROPIC_TOOL=bash, la primera respuesta pide correr un comando que tarda
+        // FAKE_ANTHROPIC_COMMAND_SECONDS y repite el texto del usuario; la segunda devuelve lo que dio.
+        $toolResult = null;
+        foreach ($request['messages'] ?? [] as $message) {
+            foreach (is_array($message['content']) ? $message['content'] : [] as $block) {
+                if (($block['type'] ?? null) === 'tool_result') {
+                    $result = $block['content'];
+                    $toolResult = is_array($result) ? implode('', array_column($result, 'text')) : (string) $result;
+                }
+            }
+        }
+        $asksForCommand = getenv('FAKE_ANTHROPIC_TOOL') === 'bash' && $toolResult === null;
+
         delay($delay);
 
+        $seconds = (int) (getenv('FAKE_ANTHROPIC_COMMAND_SECONDS') ?: 2);
         $body = json_encode([
             'id' => 'msg_'.bin2hex(random_bytes(8)),
             'type' => 'message',
             'role' => 'assistant',
             'model' => 'fake',
-            'content' => [['type' => 'text', 'text' => "Hecho: {$text}"]],
-            'stop_reason' => 'end_turn',
+            'content' => $asksForCommand
+                ? [['type' => 'tool_use', 'id' => 'toolu_'.bin2hex(random_bytes(8)), 'name' => 'bash', 'input' => ['command' => "sleep {$seconds}; echo ".escapeshellarg($text)]]]
+                : [['type' => 'text', 'text' => 'Hecho: '.($toolResult ?? $text)]],
+            'stop_reason' => $asksForCommand ? 'tool_use' : 'end_turn',
             'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
         ]);
         $client->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ".strlen($body)."\r\nConnection: close\r\n\r\n".$body);
