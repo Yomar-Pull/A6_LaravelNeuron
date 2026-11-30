@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AiKeyController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\ConversationApprovalController;
@@ -28,6 +29,9 @@ Route::prefix('v1')->group(function () {
             Route::get('/conversaciones/{conversation}/planes', ConversationPlanController::class)
                 ->can('view', 'conversation');
             Route::get('/catalogo', CatalogController::class);
+            Route::get('/clave-ia', [AiKeyController::class, 'show']);
+            Route::put('/clave-ia', [AiKeyController::class, 'update']);
+            Route::delete('/clave-ia', [AiKeyController::class, 'destroy']);
         });
     });
 });
