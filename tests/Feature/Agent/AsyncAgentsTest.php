@@ -40,6 +40,7 @@ class AsyncAgentsTest extends TestCase
         parent::setUp();
         $this->tenant = Tenant::factory()->create();
         $this->user = User::factory()->for($this->tenant)->create();
+        $this->giveAiKey($this->user);
         app(TenantContext::class)->set($this->tenant);
         $this->port = self::freePort();
         $this->server = new Process(['php', base_path('tests/Support/fake-anthropic-async.php'), (string) $this->port], base_path(), [

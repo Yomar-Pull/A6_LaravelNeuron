@@ -7,6 +7,7 @@ use App\Enums\StageStatus;
 use App\Jobs\RunStageJob;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
+use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
@@ -46,6 +47,7 @@ class PlanExecutionTest extends TestCase
         $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
         app(TenantContext::class)->set($this->tenant);
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->giveAiKey($luis);
         $this->conversation = Conversation::factory()->for($this->tenant)->for($luis)->create();
     }
     public function test_independent_stages_are_queued_together_and_the_dependent_one_waits_for_both(): void
@@ -108,6 +110,19 @@ class PlanExecutionTest extends TestCase
         // La que ya estaba en cola sigue: otro worker puede estar ejecutándola.
         $this->assertSame(StageStatus::Queued, $this->stage('web')->estado);
         $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+    }
+    public function test_without_the_ai_key_of_who_asked_for_the_plan_its_stages_fail_without_calling_the_model(): void
+    {
+        $model = $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'));
+        AiKey::withoutTenantScope()->delete();
+
+        $plan = $this->startPlan();
+
+        $this->assertSame(StageStatus::Failed, $this->stage('api')->estado);
+        $this->assertSame(StageStatus::Failed, $this->stage('web')->estado);
+        $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
+        $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+        $model->assertCallCount(0);
     }
     public function test_a_retry_continues_the_same_run_of_the_stage_instead_of_starting_another(): void
     {

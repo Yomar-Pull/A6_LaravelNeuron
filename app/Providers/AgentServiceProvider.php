@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\Agent\AiProviders;
 use App\Services\Agent\AnthropicProvider;
 use App\Services\Agent\ConversationAgent;
 use App\Services\Agent\ConversationTurn;
@@ -13,20 +14,23 @@ use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
+use LogicException;
 use NeuronAI\HttpClient\Amp\AmpHttpClient;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
  * Cómo se construye el agente. Se usa bind (no singleton): cada turno lee la configuración vigente y
- * no comparte estado con otro. Los tests reemplazan el proveedor por el FakeAIProvider de NeuronAI.
+ * no comparte estado con otro. El proveedor de IA lleva la clave del usuario del turno o de la etapa.
+ * Los tests reemplazan el proveedor por el FakeAIProvider de NeuronAI.
  */
 class AgentServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->bind(AIProviderInterface::class, function () {
+        // Siempre con la clave de un usuario: se pide a través de AiProviders, nunca sin ella.
+        $this->app->bind(AIProviderInterface::class, function (Application $app, array $parameters) {
             $provider = new AnthropicProvider(
-                key: (string) config('agent.model.key'),
+                key: $parameters['key'] ?? throw new LogicException('El proveedor de IA se crea con la clave de un usuario: usa AiProviders.'),
                 model: config('agent.model.name'),
                 maxTokens: config('agent.model.max_tokens'),
                 baseUri: config('agent.model.base_url'),
@@ -34,6 +38,7 @@ class AgentServiceProvider extends ServiceProvider
 
             return config('agent.model.http_client') === 'amp' ? $provider->setHttpClient(new AmpHttpClient) : $provider;
         });
+        $this->app->bind(AiProviders::class, fn (Application $app) => new AiProviders($app, config('agent.model.provider')));
         $this->app->bind(PlanValidator::class, fn () => new PlanValidator(config('agent.plan_tool')));
         $this->app->bind(ExecutionPlanTool::class, fn (Application $app) => new ExecutionPlanTool(
             definitionPath: config('agent.plan_tool'),
@@ -43,7 +48,7 @@ class AgentServiceProvider extends ServiceProvider
             execution: $app->make(PlanExecution::class),
         ));
         $this->app->bind(ConversationAgent::class, fn (Application $app) => new ConversationAgent(
-            provider: $app->make(AIProviderInterface::class),
+            providers: $app->make(AiProviders::class),
             instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-planificacion.md')),
             contextWindow: config('agent.model.context_window'),
             historyTrimRatio: config('agent.model.history_trim_ratio'),
@@ -51,7 +56,7 @@ class AgentServiceProvider extends ServiceProvider
             planTool: $app->make(ExecutionPlanTool::class),
         ));
         $this->app->bind(StageAgent::class, fn (Application $app) => new StageAgent(
-            provider: $app->make(AIProviderInterface::class),
+            providers: $app->make(AiProviders::class),
             instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-etapa.md')),
             contextWindow: config('agent.model.context_window'),
             historyTrimRatio: config('agent.model.history_trim_ratio'),

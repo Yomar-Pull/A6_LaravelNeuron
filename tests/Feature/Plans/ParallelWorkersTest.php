@@ -47,8 +47,6 @@ class ParallelWorkersTest extends TestCase
             'QUEUE_CONNECTION' => 'database',
             'CACHE_STORE' => 'array',
             'DB_QUEUE_RETRY_AFTER' => '660',
-            // Reemplaza cualquier llave del .env: los workers solo hablan con el servidor falso.
-            'ANTHROPIC_API_KEY' => 'clave-de-prueba',
         ];
         (new Process(['php', 'artisan', 'migrate:fresh', '--seed', '--force'], base_path(), $this->env))->mustRun();
         config(['database.connections.sqlite.database' => $this->database, 'queue.default' => 'database']);
@@ -70,6 +68,7 @@ class ParallelWorkersTest extends TestCase
     {
         $this->startWorkers(3);
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->giveAiKey($luis);
         $conversation = Conversation::factory()->for($luis->tenant)->for($luis)->create();
 
         $this->startPlan($conversation, 'plan-a', ['a1' => 'api', 'a2' => 'web']);
@@ -106,6 +105,7 @@ class ParallelWorkersTest extends TestCase
         foreach (range(1, $people) as $person) {
             $user = User::factory()->for($tenant)->create();
             $user->roles()->attach($dev);
+            $this->giveAiKey($user);
             $conversation = Conversation::factory()->for($tenant)->for($user)->create();
             $this->startPlan($conversation, "plan-{$person}", array_fill_keys(array_map(fn ($task) => "p{$person}-t{$task}", range(1, $tasks)), 'api'));
         }

@@ -1,0 +1,14 @@
+<?php
+
+namespace App\Services\Agent;
+
+use RuntimeException;
+
+/** El usuario no configuró su clave de IA: no se llama al modelo con ninguna otra. */
+final class MissingAiKey extends RuntimeException
+{
+    public function __construct()
+    {
+        parent::__construct('Configura tu clave de IA antes de usar el agente.');
+    }
+}

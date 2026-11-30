@@ -2,6 +2,8 @@
 
 namespace Tests;
 
+use App\Models\AiKey;
+use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Providers\AIProviderInterface;
@@ -13,8 +15,15 @@ abstract class TestCase extends BaseTestCase
     protected function fakeModel(Message ...$responses): FakeAIProvider
     {
         $provider = new FakeAIProvider(...$responses);
-        $this->app->instance(AIProviderInterface::class, $provider);
+        // bind y no instance: el proveedor se pide con la clave del usuario, y con parámetros el
+        // contenedor ignora las instancias.
+        $this->app->bind(AIProviderInterface::class, fn () => $provider);
 
         return $provider;
+    }
+    /** El usuario configura su clave de IA (nunca una real en los tests). */
+    protected function giveAiKey(User $user, string $key = 'clave-de-prueba-0000000000'): AiKey
+    {
+        return AiKey::forceCreate(['tenant_id' => $user->tenant_id, 'user_id' => $user->id, 'proveedor' => 'anthropic', 'clave' => $key]);
     }
 }

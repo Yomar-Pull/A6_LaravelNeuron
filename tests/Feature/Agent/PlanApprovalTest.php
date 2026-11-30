@@ -47,6 +47,7 @@ class PlanApprovalTest extends TestCase
         $this->seed();
         $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->giveAiKey($this->luis);
         $this->conversation = Conversation::factory()->for($this->tenant)->for($this->luis)->create();
         Passport::actingAs($this->luis);
     }

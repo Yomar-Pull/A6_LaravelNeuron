@@ -4,6 +4,7 @@ use App\Http\Middleware\EnsureTenantMember;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
+use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\NoPendingApproval;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -33,6 +34,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // Un fallo del agente se reporta (con su detalle) en el log y al cliente solo le llega el motivo.
         $exceptions->dontReport(AgentTurnFailed::class);
         $exceptions->render(fn (AgentTurnFailed $exception) => response()->json(['message' => $exception->getMessage()], 502));
+        $exceptions->dontReport(MissingAiKey::class);
+        $exceptions->render(fn (MissingAiKey $exception) => response()->json(['message' => $exception->getMessage()], 422));
         $exceptions->render(fn (ConversationBusyException $exception) => response()->json(['message' => $exception->getMessage()], 409));
         $exceptions->render(fn (ConversationAwaitingApproval $exception) => response()->json(['message' => $exception->getMessage()], 409));
         $exceptions->render(fn (NoPendingApproval $exception) => response()->json(['message' => $exception->getMessage()], 409));

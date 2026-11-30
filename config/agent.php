@@ -19,7 +19,8 @@ return [
     | Modelo
     |--------------------------------------------------------------------------
     |
-    | El proveedor con el que responde el agente. La llave nunca sale de PHP. La ventana de contexto
+    | El proveedor con el que responde el agente. La clave es la de cada usuario (tabla `claves_ia`) y
+| nunca sale de PHP. La ventana de contexto
     | y el recorte se fijan aquí y no se dejan al valor por defecto de NeuronAI, que cambió en parches.
     |
     */
@@ -27,7 +28,6 @@ return [
     'model' => [
         'provider' => env('AGENT_PROVIDER', 'anthropic'),
         'name' => env('AGENT_MODEL', 'claude-opus-5-5'),
-        'key' => env('ANTHROPIC_API_KEY'),
         // Vacía: la de Anthropic. Sirve para pasar por un proxy o gateway de LLM.
         'base_url' => env('AGENT_BASE_URL'),
         'max_tokens' => (int) env('AGENT_MAX_TOKENS', 8192),

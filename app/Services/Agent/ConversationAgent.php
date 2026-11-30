@@ -9,7 +9,6 @@ use App\Services\Agent\Tools\ExecutionPlanTool;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Exceptions\ToolException;
-use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Tools\ToolCall;
 use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Workflow\Persistence\EloquentPersistence;
@@ -24,7 +23,7 @@ use Throwable;
 final readonly class ConversationAgent
 {
     public function __construct(
-        private AIProviderInterface $provider,
+        private AiProviders $providers,
         private string $instructions,
         private int $contextWindow,
         private float $historyTrimRatio,
@@ -35,7 +34,7 @@ final readonly class ConversationAgent
     {
         return Agent::make()
             ->setThreadId($conversation->getKey())
-            ->setAiProvider($this->provider)
+            ->setAiProvider($this->providers->for($conversation->user_id))
             ->setInstructions($this->instructions)
             ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
             ->setPersistence(new EloquentPersistence(AgentRun::class))

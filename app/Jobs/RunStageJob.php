@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\ExecutionStage;
 use App\Models\Tenant;
+use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\StageAgent;
 use App\Services\Plans\PlanExecution;
 use App\Tenancy\TenantContext;
@@ -41,8 +42,15 @@ class RunStageJob implements ShouldQueue
         if ($stage->estado->isFinished()) {
             return;
         }
+        try {
+            $agent = $agents->for($stage);
+        } catch (MissingAiKey $missing) {
+            // Sin la clave de quien pidió el plan no hay a quién cobrarle: falla ya, sin reintentos.
+            $this->fail($missing);
+
+            return;
+        }
         $execution->begin($stage);
-        $agent = $agents->for($stage);
         try {
             $state = $agent->run(ExecutionRequest::start(
                 new AgentStartEvent([new UserMessage($stage->prompt)]),

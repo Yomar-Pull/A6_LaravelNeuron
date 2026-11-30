@@ -5,21 +5,22 @@ namespace App\Services\Agent;
 use App\Models\Agent as CatalogAgent;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
+use App\Models\Conversation;
+use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\History\EloquentMessageStore;
-use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Workflow\Persistence\EloquentPersistence;
 
 /**
  * Arma el agente de NeuronAI que ejecuta una etapa: un hilo propio por etapa (su id), así varias
  * etapas corren a la vez sin compartir historial. Lo que produjeron sus dependencias le llega en las
- * instrucciones.
+ * instrucciones. Llama al modelo con la clave de quien pidió el plan.
  */
 final readonly class StageAgent
 {
     public function __construct(
-        private AIProviderInterface $provider,
+        private AiProviders $providers,
         private string $instructions,
         private int $contextWindow,
         private float $historyTrimRatio,
@@ -29,7 +30,7 @@ final readonly class StageAgent
     {
         return Agent::make()
             ->setThreadId($stage->getKey())
-            ->setAiProvider($this->provider)
+            ->setAiProvider($this->providers->for($this->userOf($stage)))
             ->setInstructions($this->instructionsFor($stage))
             ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
             ->setPersistence(new EloquentPersistence(AgentRun::class))
@@ -37,6 +38,13 @@ final readonly class StageAgent
             ->setHistoryTrimRatio($this->historyTrimRatio)
             ->setLeaseTimeout($this->leaseSeconds)
             ->retainCompletionUntilAcknowledged();
+    }
+    /** Quien pidió el plan: la etapa llama al modelo con su clave. */
+    private function userOf(ExecutionStage $stage): int
+    {
+        return (int) Conversation::query()
+            ->whereIn('id', ExecutionPlan::query()->whereKey($stage->plan_id)->select('conversacion_id'))
+            ->value('user_id');
     }
     private function instructionsFor(ExecutionStage $stage): string
     {

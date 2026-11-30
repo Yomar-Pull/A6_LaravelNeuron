@@ -3,6 +3,7 @@
 namespace Tests\Feature\Agent;
 
 use App\Models\AgentMessage;
+use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\Tenant;
 use App\Models\User;
@@ -30,6 +31,7 @@ class ConversationMemoryTest extends TestCase
         parent::setUp();
         $this->tenant = Tenant::factory()->create(['slug' => 'yomar']);
         $this->user = User::factory()->for($this->tenant)->create();
+        $this->giveAiKey($this->user);
         $this->conversation = Conversation::factory()->for($this->tenant)->for($this->user)->create();
         Passport::actingAs($this->user);
     }
@@ -118,6 +120,18 @@ class ConversationMemoryTest extends TestCase
         $this->conversation->delete();
 
         $this->assertSame(0, AgentMessage::withoutTenantScope()->count());
+    }
+    public function test_without_an_ai_key_the_user_is_asked_to_configure_it_and_the_model_is_not_called(): void
+    {
+        $model = $this->fakeModel(new AssistantMessage('Hola'));
+        AiKey::withoutTenantScope()->delete();
+
+        $this->send('Hola')->assertUnprocessable()->assertJsonPath('message', 'Configura tu clave de IA antes de usar el agente.');
+        $model->assertCallCount(0);
+
+        // La conversación queda libre: con la clave configurada, el siguiente mensaje responde.
+        $this->giveAiKey($this->user);
+        $this->send('Hola')->assertOk()->assertJsonPath('respuesta', 'Hola');
     }
     private function send(string $message): TestResponse
     {
