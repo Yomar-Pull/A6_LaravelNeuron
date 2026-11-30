@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "79c4576c-20eb-4dc7-baff-4548bba63a90",
     "name": "A6_LaravelNeuron — prueba con NeuronAI",
-    "description": "Prueba manual de A6 con el modelo real. Necesita el servidor (`php artisan serve --port=9292`) y workers de una de estas dos formas:\n\n- **Síncrono:** al menos dos `php artisan queue:work`. Cada uno corre una etapa a la vez.\n- **Asíncrono (Amp):** un solo `AGENT_HTTP_CLIENT=amp php artisan queue:work-async --concurrency=100`. Un proceso corre muchas etapas a la vez. Ejecuta las carpetas en orden: cada una deja listas las variables (tokens, conversaciones, id de la aprobación) que usan las siguientes.\n\nLas respuestas son del modelo real: su texto cambia en cada ejecución, y si el modelo pide una aclaración en lugar de proponer el plan, el test de \"esperando tu aprobación\" falla; repite el mensaje o aclara.",
+    "description": "Prueba manual de A6 con el modelo real. Necesita el servidor (`php artisan serve --port=9292`) y workers de una de estas dos formas:\n\n- **Síncrono:** al menos dos `php artisan queue:work`. Cada uno corre una etapa a la vez.\n- **Asíncrono (Amp):** un solo `AGENT_HTTP_CLIENT=amp php artisan queue:work-async --concurrency=100`. Un proceso corre muchas etapas a la vez. Antes de empezar, pon tu clave de IA en la variable `claveIa` (Current value): luis y demo la configuran en la carpeta 00 y la 04. Ejecuta las carpetas en orden: cada una deja listas las variables (tokens, conversaciones, id de la aprobación) que usan las siguientes.\n\nLas respuestas son del modelo real: su texto cambia en cada ejecución, y si el modelo pide una aclaración en lugar de proponer el plan, el test de \"esperando tu aprobación\" falla; repite el mensaje o aclara.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -17,6 +17,11 @@
     {
       "key": "tenant",
       "value": "yomar"
+    },
+    {
+      "key": "claveIa",
+      "value": "",
+      "type": "secret"
     },
     {
       "key": "token",
@@ -143,6 +148,105 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('200: responde el usuario', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Configurar mi clave de IA",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "clave-ia"
+              ]
+            },
+            "description": "Cada usuario llama al modelo con su propia clave. Pon tu clave en la variable `claveIa` (en Current value, para que no se guarde ni se comparta con la colección).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clave\": \"{{claveIa}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: la clave queda configurada', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().configurada).to.eql(true);",
+                  "});",
+                  "pm.test('la respuesta nunca trae la clave', () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('claveIa') || pm.environment.get('claveIa')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "¿Tengo clave de IA?",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "clave-ia"
+              ]
+            },
+            "description": "Solo dice si está configurada: la API nunca devuelve la clave."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: configurada, sin mostrar la clave', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.have.keys('proveedor', 'configurada', 'actualizadaEn');",
+                  "  pm.expect(pm.response.json().configurada).to.eql(true);",
+                  "});"
                 ]
               }
             }
@@ -974,6 +1078,62 @@
                 "exec": [
                   "pm.test('201: entrega un token', () => pm.response.to.have.status(201));",
                   "pm.collectionVariables.set('tokenDemo', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Demo configura su clave de IA",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "clave-ia"
+              ]
+            },
+            "description": "Cada usuario llama al modelo con su propia clave. Pon tu clave en la variable `claveIa` (en Current value, para que no se guarde ni se comparta con la colección).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clave\": \"{{claveIa}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: la clave queda configurada', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().configurada).to.eql(true);",
+                  "});",
+                  "pm.test('la respuesta nunca trae la clave', () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('claveIa') || pm.environment.get('claveIa')));"
                 ]
               }
             }
