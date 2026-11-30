@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "79c4576c-20eb-4dc7-baff-4548bba63a90",
     "name": "A6_LaravelNeuron — prueba con NeuronAI",
-    "description": "Prueba manual de A6 con el modelo real. Necesita el servidor (`php artisan serve --port=9292`) y al menos dos workers (`php artisan queue:work`). Ejecuta las carpetas en orden: cada una deja listas las variables (tokens, conversaciones, id de la aprobación) que usan las siguientes.\n\nLas respuestas son del modelo real: su texto cambia en cada ejecución, y si el modelo pide una aclaración en lugar de proponer el plan, el test de \"esperando tu aprobación\" falla; repite el mensaje o aclara.",
+    "description": "Prueba manual de A6 con el modelo real. Necesita el servidor (`php artisan serve --port=9292`) y workers de una de estas dos formas:\n\n- **Síncrono:** al menos dos `php artisan queue:work`. Cada uno corre una etapa a la vez.\n- **Asíncrono (Amp):** un solo `AGENT_HTTP_CLIENT=amp php artisan queue:work-async --concurrency=100`. Un proceso corre muchas etapas a la vez. Ejecuta las carpetas en orden: cada una deja listas las variables (tokens, conversaciones, id de la aprobación) que usan las siguientes.\n\nLas respuestas son del modelo real: su texto cambia en cada ejecución, y si el modelo pide una aclaración en lugar de proponer el plan, el test de \"esperando tu aprobación\" falla; repite el mensaje o aclara.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -1090,7 +1090,7 @@
     },
     {
       "name": "05 · Tareas en paralelo",
-      "description": "Un plan de 8 etapas independientes: con 8 workers o más, corren todas a la vez. Aprueba y repite \"Ver avance\" hasta que terminen; el test calcula cuántas corrieron a la vez y la pestaña Visualize muestra la tabla. Con menos workers que etapas, el máximo a la vez es el número de workers.",
+      "description": "Un plan de 8 etapas independientes. Aprueba y repite \"Ver avance\" hasta que terminen; el test calcula cuántas corrieron a la vez y la pestaña Visualize muestra la tabla.\n\n- **Síncrono:** con 8 workers o más corren todas a la vez; con menos, el máximo a la vez es el número de workers.\n- **Asíncrono:** con un solo `AGENT_HTTP_CLIENT=amp php artisan queue:work-async` corren las 8 a la vez en un proceso.",
       "item": [
         {
           "name": "Crear conversación para el paralelo",
