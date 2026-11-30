@@ -1,0 +1,52 @@
+<?php
+
+/*
+ * Como fake-anthropic.php, pero atiende muchas peticiones a la vez en un solo proceso (Amp): cada
+ * conexión espera FAKE_ANTHROPIC_DELAY segundos sin bloquear a las demás. Así el servidor nunca es el
+ * cuello de botella de una prueba de concurrencia. Uso: php fake-anthropic-async.php <puerto>
+ */
+
+require __DIR__.'/../../vendor/autoload.php';
+
+use Amp\Socket\Socket;
+
+use function Amp\async;
+use function Amp\delay;
+use function Amp\Socket\listen;
+
+$server = listen('127.0.0.1:'.$argv[1]);
+$delay = (float) (getenv('FAKE_ANTHROPIC_DELAY') ?: 4);
+
+while ($client = $server->accept()) {
+    async(function (Socket $client) use ($delay): void {
+        $buffer = '';
+        $headerEnd = false;
+        while (($chunk = $client->read()) !== null) {
+            $buffer .= $chunk;
+            $headerEnd = strpos($buffer, "\r\n\r\n");
+            if ($headerEnd !== false) {
+                preg_match('/content-length:\s*(\d+)/i', substr($buffer, 0, $headerEnd), $length);
+                if (strlen($buffer) - $headerEnd - 4 >= (int) ($length[1] ?? 0)) {
+                    break;
+                }
+            }
+        }
+        $request = json_decode(substr($buffer, (int) $headerEnd + 4), true) ?? [];
+        $first = $request['messages'][0]['content'] ?? '';
+        $text = is_array($first) ? ($first[0]['text'] ?? '') : $first;
+
+        delay($delay);
+
+        $body = json_encode([
+            'id' => 'msg_'.bin2hex(random_bytes(8)),
+            'type' => 'message',
+            'role' => 'assistant',
+            'model' => 'fake',
+            'content' => [['type' => 'text', 'text' => "Hecho: {$text}"]],
+            'stop_reason' => 'end_turn',
+            'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
+        ]);
+        $client->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ".strlen($body)."\r\nConnection: close\r\n\r\n".$body);
+        $client->end();
+    }, $client);
+}
