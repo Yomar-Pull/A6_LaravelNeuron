@@ -28,6 +28,7 @@ final readonly class ConversationAgent
         private string $instructions,
         private int $contextWindow,
         private float $historyTrimRatio,
+        private int $leaseSeconds,
         private ExecutionPlanTool $planTool,
     ) {}
     public function for(Conversation $conversation): Agent
@@ -40,6 +41,7 @@ final readonly class ConversationAgent
             ->setPersistence(new EloquentPersistence(AgentRun::class))
             ->setContextWindow($this->contextWindow)
             ->setHistoryTrimRatio($this->historyTrimRatio)
+            ->setLeaseTimeout($this->leaseSeconds)
             ->addTool($this->planTool->for(RunContext::for($conversation)))
             ->toolErrorHandler(self::toolFailure(...));
     }

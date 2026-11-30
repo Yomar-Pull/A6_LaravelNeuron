@@ -23,6 +23,7 @@ final readonly class StageAgent
         private string $instructions,
         private int $contextWindow,
         private float $historyTrimRatio,
+        private int $leaseSeconds,
     ) {}
     public function for(ExecutionStage $stage): Agent
     {
@@ -34,6 +35,7 @@ final readonly class StageAgent
             ->setPersistence(new EloquentPersistence(AgentRun::class))
             ->setContextWindow($this->contextWindow)
             ->setHistoryTrimRatio($this->historyTrimRatio)
+            ->setLeaseTimeout($this->leaseSeconds)
             ->retainCompletionUntilAcknowledged();
     }
     private function instructionsFor(ExecutionStage $stage): string
