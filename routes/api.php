@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\ConversationPlanController;
 use App\Http\Controllers\Frontend\AuthController as FrontendAuthController;
 use App\Http\Controllers\Frontend\ChatController as FrontendChatController;
 use App\Http\Controllers\Frontend\ConversationController as FrontendConversationController;
+use App\Http\Controllers\Frontend\MemoryController as FrontendMemoryController;
 use App\Http\Controllers\Frontend\PlanController as FrontendPlanController;
 use App\Http\Controllers\Frontend\StatusController as FrontendStatusController;
 use Illuminate\Support\Facades\Route;
@@ -26,6 +27,11 @@ Route::middleware('tenant.header')->name('frontend.')->group(function () {
     Route::middleware('auth:api')->group(function () {
         Route::post('/auth/logout', [FrontendAuthController::class, 'logout'])->name('auth.logout');
         Route::get('/me', [FrontendAuthController::class, 'me'])->name('me');
+        Route::get('/me/memories', [FrontendMemoryController::class, 'index'])->name('memories.index');
+        Route::delete('/me/memories/{memory}', [FrontendMemoryController::class, 'destroy'])
+            ->whereNumber('memory')
+            ->can('delete', 'memory')
+            ->name('memories.destroy');
         Route::post('/chat', FrontendChatController::class)->middleware('throttle:chat')->name('chat');
         Route::get('/conversations', [FrontendConversationController::class, 'index'])->name('conversations.index');
         Route::get('/conversations/{conversation}/messages', [FrontendConversationController::class, 'messages'])
