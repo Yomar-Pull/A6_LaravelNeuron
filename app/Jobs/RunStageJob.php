@@ -41,6 +41,11 @@ class RunStageJob implements ShouldQueue
     {
         $this->timeout = (int) config('agent.lease_seconds');
     }
+    /** En el dashboard de Horizon: filtrar por tenant o por etapa. @return list<string> */
+    public function tags(): array
+    {
+        return ["tenant:{$this->tenantId}", "etapa:{$this->stageId}"];
+    }
     public function handle(TenantContext $context, StageAgent $agents, PlanExecution $execution): void
     {
         $context->set(Tenant::query()->findOrFail($this->tenantId));

@@ -13,7 +13,8 @@ return [
     |
     */
 
-    'default' => env('QUEUE_CONNECTION', 'database'),
+    // Redis, para Horizon. Los tests usan `sync` (phpunit.xml).
+    'default' => env('QUEUE_CONNECTION', 'redis'),
 
     /*
     |--------------------------------------------------------------------------
@@ -70,7 +71,8 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
+            // Mayor que el timeout de RunStageJob (el lease del agente), igual que en `database`.
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', (int) env('AGENT_LEASE_SECONDS', 600) + 60),
             'block_for' => null,
             'after_commit' => false,
         ],

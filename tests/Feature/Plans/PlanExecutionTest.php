@@ -67,6 +67,14 @@ class PlanExecutionTest extends TestCase
         $this->runStage('web');
         $this->assertSame(['api', 'web', 'integrar'], $this->queuedStages());
     }
+    public function test_each_stage_is_tagged_with_its_tenant_for_horizon(): void
+    {
+        Queue::fake();
+
+        $this->startPlan();
+
+        Queue::assertPushed(RunStageJob::class, fn (RunStageJob $job) => in_array("tenant:{$this->tenant->id}", $job->tags(), true));
+    }
     public function test_a_stage_whose_dependencies_finish_twice_is_queued_only_once(): void
     {
         Queue::fake();

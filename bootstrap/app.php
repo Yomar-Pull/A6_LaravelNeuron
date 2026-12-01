@@ -22,6 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    // Autorización de los canales privados: POST /api/broadcasting/auth con el token de la API.
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api', 'middleware' => ['auth:api']])
     ->withMiddleware(function (Middleware $middleware): void {
         // Laravel no tiene página de login: a un invitado se le responde 401, no se le redirige.
         $middleware->redirectGuestsTo(fn () => null);

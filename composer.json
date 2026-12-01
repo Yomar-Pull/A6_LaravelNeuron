@@ -6,9 +6,8 @@
     "license": "proprietary",
     "require": {
         "php": "^8.3",
-        "amphp/amp": "^3.1.1",
-        "amphp/http-client": "^5.3",
         "laravel/framework": "^13.17",
+        "laravel/horizon": "^5.52",
         "laravel/passport": "^13.12",
         "laravel/tinker": "^3.0",
         "neuron-core/neuron-ai": "4.1.29",
