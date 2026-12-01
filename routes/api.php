@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\ConversationPlanController;
 use App\Http\Controllers\Frontend\AuthController as FrontendAuthController;
 use App\Http\Controllers\Frontend\ChatController as FrontendChatController;
 use App\Http\Controllers\Frontend\ConversationController as FrontendConversationController;
+use App\Http\Controllers\Frontend\PlanController as FrontendPlanController;
 use App\Http\Controllers\Frontend\StatusController as FrontendStatusController;
 use Illuminate\Support\Facades\Route;
 
@@ -33,6 +34,13 @@ Route::middleware('tenant.header')->name('frontend.')->group(function () {
         Route::delete('/conversations/{conversation}', [FrontendConversationController::class, 'destroy'])
             ->can('view', 'conversation')
             ->name('conversations.destroy');
+
+        Route::get('/conversations/{conversation}/plans', [FrontendPlanController::class, 'forConversation'])
+            ->can('view', 'conversation')
+            ->name('conversations.plans');
+        Route::get('/plans/{plan}', [FrontendPlanController::class, 'show'])->whereNumber('plan')->can('view', 'plan')->name('plans.show');
+        Route::post('/plans/{plan}/approve', [FrontendPlanController::class, 'approve'])->whereNumber('plan')->can('view', 'plan')->name('plans.approve');
+        Route::post('/plans/{plan}/reject', [FrontendPlanController::class, 'reject'])->whereNumber('plan')->can('view', 'plan')->name('plans.reject');
     });
 });
 

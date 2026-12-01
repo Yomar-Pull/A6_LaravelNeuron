@@ -21,10 +21,11 @@ use Throwable;
  *
  * | Evento     | Datos              |                                                              |
  * |------------|--------------------|--------------------------------------------------------------|
- * | `delta`    | `text`             | un trozo de la respuesta, en orden                           |
- * | `approval` | `approvals`        | el turno quedó en pausa esperando que el usuario decida      |
- * | `done`     | `conversationId`   | terminó y quedó guardada; se envía ese id en el siguiente    |
- * | `error`    | `code`, `message`  | falló después de empezar el stream                           |
+ * | `delta`  | `text`             | un trozo de la respuesta, en orden                                  |
+ * | `plan`   | `id`               | el agente propuso un plan: se pide con GET /api/plans/{id} y se    |
+ * |          |                    | aprueba o rechaza; hasta entonces la conversación espera           |
+ * | `done`   | `conversationId`   | terminó y quedó guardada; se envía ese id en el siguiente mensaje  |
+ * | `error`  | `code`, `message`  | falló después de empezar el stream                                 |
  *
  * Lo que falla antes de empezar (validación, conversación ajena, sin clave de IA, conversación
  * ocupada o en espera de una decisión) es un error JSON normal (FrontendError).
@@ -86,9 +87,10 @@ class ChatController extends Controller
             foreach ($answer as $text) {
                 self::event('delta', ['text' => $text]);
             }
-            $result = $answer->getReturn();
-            if ($result->pendingApprovals !== []) {
-                self::event('approval', ['approvals' => $result->pendingApprovals]);
+            foreach ($answer->getReturn()->pendingApprovals as $approval) {
+                if ($approval['planId'] !== null) {
+                    self::event('plan', ['id' => $approval['planId']]);
+                }
             }
             self::event('done', ['conversationId' => $conversation->id]);
         } catch (Throwable $exception) {

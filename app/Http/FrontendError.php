@@ -7,6 +7,8 @@ use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
 use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\NoPendingApproval;
+use App\Services\Plans\PlanNotApprovable;
+use App\Services\Plans\PlanNotPending;
 use App\Tenancy\TenantNotFound;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
@@ -37,7 +39,7 @@ final class FrontendError
      * El estado HTTP y el cuerpo del error. Lo usa también el chat para los errores que ocurren
      * cuando el stream ya empezó, que llegan como evento `error` con el mismo `code`.
      *
-     * @return array{status: int, error: array{code: string, message: string, details?: array<string, list<string>>}}
+     * @return array{status: int, error: array{code: string, message: string, details?: array<string, mixed>}}
      */
     public static function describe(Throwable $exception): array
     {
@@ -50,6 +52,8 @@ final class FrontendError
             $exception instanceof ConversationAwaitingApproval => [409, 'AWAITING_APPROVAL', $exception->getMessage()],
             $exception instanceof NoPendingApproval => [409, 'CONFLICT', $exception->getMessage()],
             $exception instanceof AgentTurnFailed => [502, 'AI_PROVIDER_ERROR', $exception->getMessage()],
+            $exception instanceof PlanNotPending => [409, 'PLAN_NOT_PENDING', $exception->getMessage()],
+            $exception instanceof PlanNotApprovable => [403, 'PLAN_NOT_APPROVABLE', $exception->getMessage()],
             $exception instanceof HttpExceptionInterface => self::http($exception),
             default => [500, 'SERVER_ERROR', config('app.debug') ? $exception->getMessage() : 'Error interno del servidor.'],
         };
@@ -57,6 +61,8 @@ final class FrontendError
         $error = ['code' => $code, 'message' => $message];
         if ($exception instanceof ValidationException) {
             $error['details'] = $exception->errors();
+        } elseif ($exception instanceof PlanNotApprovable) {
+            $error['details'] = $exception->details;
         }
 
         return ['status' => $status, 'error' => $error];

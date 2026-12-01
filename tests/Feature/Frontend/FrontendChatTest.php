@@ -4,6 +4,7 @@ namespace Tests\Feature\Frontend;
 
 use App\Models\AiKey;
 use App\Models\Conversation;
+use App\Models\PlanProposal;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,14 +18,14 @@ use NeuronAI\Tools\ToolCall;
 use Tests\TestCase;
 
 /**
- * POST /api/chat del frontend: la respuesta llega en server-sent events (`delta`, `approval`, `done`,
+ * POST /api/chat del frontend: la respuesta llega en server-sent events (`delta`, `plan`, `done`,
  * `error`). Lo que falla antes de empezar el stream es un error JSON con su `code`.
  *
  * Con los datos del seeder, luis tiene el agente coder y el repo web.
  */
 class FrontendChatTest extends TestCase
 {
-    use RefreshDatabase;
+    use ReadsServerEvents, RefreshDatabase;
     private Tenant $tenant;
     private User $luis;
     protected function setUp(): void
@@ -65,7 +66,7 @@ class FrontendChatTest extends TestCase
         $this->assertSame(1, Conversation::withoutTenantScope()->count());
         $model->assertSent(fn (RequestRecord $record) => count($record->messages) === 3 && $record->messages[0]->getContent() === 'Me llamo Ana');
     }
-    public function test_a_proposed_plan_ends_the_stream_with_the_approval_it_waits_for(): void
+    public function test_a_proposed_plan_sends_its_id_before_the_end_of_the_stream(): void
     {
         $plan = ['pipelineId' => 'web-1', 'stages' => [
             ['id' => 'web', 'prompt' => 'Actualiza el formulario', 'agent' => 'coder', 'repository' => 'web', 'dependsOn' => [], 'paths' => ['src/']],
@@ -74,9 +75,9 @@ class FrontendChatTest extends TestCase
 
         $events = self::events($this->chat('Actualiza la web'));
 
-        $approval = array_values(array_filter($events, fn (array $event) => $event[0] === 'approval'))[0][1];
-        $this->assertSame(['call-1', 'registrar_plan', $plan], [$approval['approvals'][0]['id'], $approval['approvals'][0]['herramienta'], $approval['approvals'][0]['argumentos']]);
-        $this->assertSame('done', end($events)[0]);
+        $proposal = PlanProposal::withoutTenantScope()->sole();
+        $this->assertSame(['call-1', $plan], [$proposal->accion_id, $proposal->plan]);
+        $this->assertSame([['plan', ['id' => $proposal->id]], ['done', ['conversationId' => $proposal->conversacion_id]]], array_slice($events, -2));
 
         // Mientras espera la decisión, un mensaje nuevo se rechaza antes de empezar el stream.
         $this->chat('Otra cosa', end($events)[1]['conversationId'])->assertConflict()->assertJsonPath('error.code', 'AWAITING_APPROVAL');
@@ -129,20 +130,5 @@ class FrontendChatTest extends TestCase
     private function chat(string $message, ?string $conversationId = null): TestResponse
     {
         return $this->postJson('/api/chat', ['message' => $message, 'conversationId' => $conversationId], ['X-Tenant' => 'yomar']);
-    }
-    /**
-     * Los eventos del stream en orden, como los lee el frontend: bloques separados por una línea en blanco.
-     *
-     * @return list<array{string, array<string, mixed>}>
-     */
-    private static function events(TestResponse $response): array
-    {
-        $blocks = array_filter(explode("\n\n", $response->streamedContent()));
-
-        return array_values(array_map(function (string $block) {
-            preg_match('/^event: (.+)\ndata: (.+)$/', $block, $parts);
-
-            return [$parts[1], json_decode($parts[2], true)];
-        }, $blocks));
     }
 }
