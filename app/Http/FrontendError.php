@@ -79,6 +79,8 @@ final class FrontendError
             405 => [405, 'METHOD_NOT_ALLOWED', 'Método no permitido en esta ruta.'],
             409 => [409, 'CONFLICT', $exception->getMessage() ?: 'El recurso ya existe.'],
             429 => [429, 'TOO_MANY_REQUESTS', 'Demasiados intentos. Inténtalo de nuevo más tarde.'],
+            // Una ruta del contrato de A5 que A6 no tiene (GitHub): el mensaje dice por qué.
+            501 => [501, 'NOT_IMPLEMENTED', $exception->getMessage() ?: 'No disponible en A6.'],
             default => [$status, $status >= 500 ? 'SERVER_ERROR' : 'HTTP_ERROR', $exception->getMessage() ?: 'Error.'],
         };
     }

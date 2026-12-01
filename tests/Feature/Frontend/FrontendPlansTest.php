@@ -151,6 +151,16 @@ class FrontendPlansTest extends TestCase
             ->assertJsonPath('data.*.id', [$second, $first])
             ->assertJsonPath('data.*.status', ['pending_approval', 'rejected']);
     }
+    /** A6 todavía no registra la actividad de los agentes (T11): la tarjeta recibe una lista vacía. */
+    public function test_the_plan_has_no_recorded_activity_yet(): void
+    {
+        $this->fakeModel($this->proposes());
+        $id = $this->propose();
+
+        $this->getJson("/api/plans/{$id}/events?after=0", ['X-Tenant' => 'yomar'])
+            ->assertOk()
+            ->assertExactJson(['data' => []]);
+    }
     public function test_the_plan_of_another_member_does_not_exist(): void
     {
         $this->fakeModel($this->proposes());
@@ -158,6 +168,7 @@ class FrontendPlansTest extends TestCase
         Passport::actingAs(User::query()->where('email', 'demo@example.com')->firstOrFail());
 
         $this->getJson("/api/plans/{$id}", ['X-Tenant' => 'yomar'])->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND');
+        $this->getJson("/api/plans/{$id}/events", ['X-Tenant' => 'yomar'])->assertNotFound();
         $this->approve($id)->assertNotFound();
         $this->assertSame('pendiente', PlanProposal::withoutTenantScope()->sole()->estado->value);
     }

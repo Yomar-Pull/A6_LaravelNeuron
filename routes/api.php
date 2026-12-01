@@ -11,6 +11,8 @@ use App\Http\Controllers\Frontend\ApiKeyController as FrontendApiKeyController;
 use App\Http\Controllers\Frontend\AuthController as FrontendAuthController;
 use App\Http\Controllers\Frontend\ChatController as FrontendChatController;
 use App\Http\Controllers\Frontend\ConversationController as FrontendConversationController;
+use App\Http\Controllers\Frontend\GithubController as FrontendGithubController;
+use App\Http\Controllers\Frontend\MemoryController as FrontendMemoryController;
 use App\Http\Controllers\Frontend\PlanController as FrontendPlanController;
 use App\Http\Controllers\Frontend\ProviderController as FrontendProviderController;
 use App\Http\Controllers\Frontend\StatusController as FrontendStatusController;
@@ -35,6 +37,13 @@ Route::middleware('tenant.header')->name('frontend.')->group(function () {
             ->whereNumber('apiKey')->can('manage', 'apiKey')->name('me.api-keys.update');
         Route::delete('/me/api-keys/{apiKey}', [FrontendApiKeyController::class, 'destroy'])
             ->whereNumber('apiKey')->can('manage', 'apiKey')->name('me.api-keys.destroy');
+        // Memoria y GitHub: A6 no los tiene todavía; responden lo que hay (ver sus controladores).
+        Route::get('/me/memories', [FrontendMemoryController::class, 'index'])->name('me.memories.index');
+        Route::delete('/me/memories/{memory}', [FrontendMemoryController::class, 'destroy'])
+            ->whereNumber('memory')->name('me.memories.destroy');
+        Route::get('/me/github', [FrontendGithubController::class, 'show'])->name('me.github.show');
+        Route::post('/me/github/connect', [FrontendGithubController::class, 'connect'])->name('me.github.connect');
+        Route::delete('/me/github', [FrontendGithubController::class, 'destroy'])->name('me.github.destroy');
         Route::post('/chat', FrontendChatController::class)->middleware('throttle:chat')->name('chat');
         Route::get('/conversations', [FrontendConversationController::class, 'index'])->name('conversations.index');
         Route::get('/conversations/{conversation}/messages', [FrontendConversationController::class, 'messages'])
@@ -48,6 +57,7 @@ Route::middleware('tenant.header')->name('frontend.')->group(function () {
             ->can('view', 'conversation')
             ->name('conversations.plans');
         Route::get('/plans/{plan}', [FrontendPlanController::class, 'show'])->whereNumber('plan')->can('view', 'plan')->name('plans.show');
+        Route::get('/plans/{plan}/events', [FrontendPlanController::class, 'events'])->whereNumber('plan')->can('view', 'plan')->name('plans.events');
         Route::post('/plans/{plan}/approve', [FrontendPlanController::class, 'approve'])->whereNumber('plan')->can('view', 'plan')->name('plans.approve');
         Route::post('/plans/{plan}/reject', [FrontendPlanController::class, 'reject'])->whereNumber('plan')->can('view', 'plan')->name('plans.reject');
     });

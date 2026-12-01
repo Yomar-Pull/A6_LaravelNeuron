@@ -12,6 +12,7 @@ use App\Services\Agent\NoPendingApproval;
 use App\Services\Plans\PlanNotApprovable;
 use App\Services\Plans\PlanNotPending;
 use App\Services\Plans\PlanProposals;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +38,16 @@ class PlanController extends Controller
         return PlanResource::collection(
             PlanProposal::query()->where('conversacion_id', $conversation->id)->orderByDesc('id')->get()
         );
+    }
+
+    /**
+     * Lo que hicieron los agentes del plan (GET /api/plans/{id}/events). A6 todavía no registra esa
+     * actividad (llega con T11), así que la lista va vacía; el estado de cada tarea sí llega con show().
+     * Sin esta ruta, la tarjeta del frontend deja de actualizar el plan: pide los eventos antes que el plan.
+     */
+    public function events(PlanProposal $plan): JsonResponse
+    {
+        return response()->json(['data' => []]);
     }
 
     /**
