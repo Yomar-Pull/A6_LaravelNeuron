@@ -4,7 +4,8 @@ namespace App\Services\Plans;
 
 /**
  * Las rutas que declara una etapa: relativas al repositorio y concretas. Es una comprobación léxica
- * (no toca el disco ni resuelve enlaces): la ruta real la confina el bridge al ejecutar.
+ * (no toca el disco ni resuelve enlaces). En A6 las etapas no tocan archivos todavía; la herramienta
+ * que lo haga tendrá que confinar la ruta real al ejecutar.
  */
 final class PathRules
 {
