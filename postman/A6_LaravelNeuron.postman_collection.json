@@ -122,6 +122,42 @@
     {
       "key": "claveCifradaId",
       "value": ""
+    },
+    {
+      "key": "claveGemini",
+      "value": ""
+    },
+    {
+      "key": "tokenCambio",
+      "value": ""
+    },
+    {
+      "key": "cambioPrincipalId",
+      "value": ""
+    },
+    {
+      "key": "cambioApagadas",
+      "value": "[]"
+    },
+    {
+      "key": "claveGemini2",
+      "value": ""
+    },
+    {
+      "key": "modeloOcupado",
+      "value": "gemini-3.7-flash"
+    },
+    {
+      "key": "modeloDisponible",
+      "value": "gemini-3.5-flash-lite"
+    },
+    {
+      "key": "tokenGemini",
+      "value": ""
+    },
+    {
+      "key": "geminiApagadas",
+      "value": "[]"
     }
   ],
   "item": [
@@ -3293,6 +3329,819 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 · Ver el cambio de proveedor (Gemini)",
+      "description": "Ver en el chat el cambio de proveedor: primero responde la clave principal (Anthropic falso) y, cuando se cae, responde Gemini de verdad con la clave de respaldo.\n\nNecesita: el entorno local con `claveGemini` (A6 · local con Gemini, que no se sube al repo), el backend con `AGENT_BASE_URL` apuntando al servidor falso, y Gemini habilitado:\n\n```\nphp artisan ia:proveedores gemini --modelo=gemini-3.5-flash-lite --habilitar\n```\n\nCorrer en orden. \"Restaurar\" deja las claves de demo como estaban.",
+      "item": [
+        {
+          "name": "Login demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/auth/login",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenCambio', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preparar: solo las claves de esta prueba",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCambio}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base = pm.variables.get('apiUrl');",
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: base + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenCambio'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "(async () => {",
+                  "  const off = [];",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('Cambio')) { await call('DELETE', '/me/api-keys/' + key.id); continue; }",
+                  "    if (key.isEnabled) { await call('PATCH', '/me/api-keys/' + key.id, { isEnabled: false }); off.push(key.id); }",
+                  "  }",
+                  "  pm.collectionVariables.set('cambioApagadas', JSON.stringify(off));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ninguna otra clave encendida', () => pm.expect(pm.response.json().data.filter(k => k.isEnabled)).to.have.length(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Clave principal (Anthropic falso)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCambio}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"Cambio principal\",\n  \"key\": \"sk-ant-principal-funciona-0000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('cambioPrincipalId', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Clave de respaldo (Gemini real)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCambio}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "description": "Si responde 422 en provider: habilita Gemini en el backend (ver la descripción de la carpeta).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"gemini\",\n  \"label\": \"Cambio Gemini\",\n  \"key\": \"{{claveGemini}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201: Gemini habilitado y la clave guardada', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat: responde la principal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCambio}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/chat",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola, ¿quién responde?\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const text = pm.response.text().split('\\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)).text || '').join('');",
+                  "console.log('Respuesta:', text);",
+                  "pm.test('responde el Anthropic falso', () => pm.expect(text).to.include('[Anthropic falso]'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tumbar la principal",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCambio}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{cambioPrincipalId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{cambioPrincipalId}}"
+              ]
+            },
+            "description": "El servidor falso responde 503 a las claves que empiezan con \"caida-\": el proveedor está caído.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"caida-anthropic-principal-0000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat: ahora responde Gemini",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCambio}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/chat",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "description": "La respuesta la da Gemini (mírala en Body o en la consola de Postman). En storage/logs/laravel.log queda \"se prueba la siguiente clave\". Si falla con AI_PROVIDER_ERROR, Google está saturado (503): repite en unos segundos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola. Contesta en una frase: ¿qué modelo de IA eres?\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const text = pm.response.text().split('\\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)).text || '').join('');",
+                  "console.log('Respuesta:', text);",
+                  "pm.test('sin error', () => pm.expect(pm.response.text()).to.not.include('event: error'));",
+                  "pm.test('ya no responde el Anthropic falso', () => pm.expect(text).to.not.include('[Anthropic falso]'));",
+                  "pm.test('hay respuesta de Gemini', () => pm.expect(text.trim()).to.not.be.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restaurar las claves de demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCambio}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base = pm.variables.get('apiUrl');",
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: base + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenCambio'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "(async () => {",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('Cambio')) await call('DELETE', '/me/api-keys/' + key.id);",
+                  "  }",
+                  "  for (const id of JSON.parse(pm.collectionVariables.get('cambioApagadas') || '[]')) {",
+                  "    await call('PATCH', '/me/api-keys/' + id, { isEnabled: true });",
+                  "  }",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sin claves de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('Cambio'))).to.have.length(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10 · Gemini ocupado → Gemini disponible",
+      "description": "Dos claves de Gemini, cada una con su modelo: la 1 con un modelo saturado (`modeloOcupado`, 503 de Google) y la 2 con uno disponible (`modeloDisponible`). El agente prueba la 1, recibe 503 y responde con la 2; el evento `done` del chat dice qué modelo respondió.\n\nNecesita el entorno local con `claveGemini` y `claveGemini2` (A6 · local con Gemini, que no se sube) y Gemini habilitado: `php artisan ia:proveedores gemini --modelo=gemini-3.5-flash-lite --habilitar`.\n\nQué modelo está saturado depende de Google en ese momento: si cambia, ajusta `modeloOcupado` y `modeloDisponible`.",
+      "item": [
+        {
+          "name": "Login demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/auth/login",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenGemini', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preparar: solo las claves de esta prueba",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenGemini}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base = pm.variables.get('apiUrl');",
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: base + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenGemini'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "(async () => {",
+                  "  const off = [];",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('Gemini')) { await call('DELETE', '/me/api-keys/' + key.id); continue; }",
+                  "    if (key.isEnabled) { await call('PATCH', '/me/api-keys/' + key.id, { isEnabled: false }); off.push(key.id); }",
+                  "  }",
+                  "  pm.collectionVariables.set('geminiApagadas', JSON.stringify(off));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ninguna otra clave encendida', () => pm.expect(pm.response.json().data.filter(k => k.isEnabled)).to.have.length(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Clave 1: Gemini con el modelo ocupado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenGemini}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"gemini\",\n  \"label\": \"Gemini ocupado\",\n  \"key\": \"{{claveGemini}}\",\n  \"model\": \"{{modeloOcupado}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 con su modelo', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().data.model).to.eql(pm.variables.get('modeloOcupado')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Clave 2: Gemini con el modelo disponible",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenGemini}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"gemini\",\n  \"label\": \"Gemini disponible\",\n  \"key\": \"{{claveGemini2}}\",\n  \"model\": \"{{modeloDisponible}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 con su modelo', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().data.model).to.eql(pm.variables.get('modeloDisponible')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat: responde el modelo disponible",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenGemini}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/chat",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "description": "El evento `done` dice qué modelo respondió. Si dice el ocupado, ese modelo no estaba saturado en ese momento: no es un error del respaldo, solo que no hizo falta. En storage/logs/laravel.log queda \"se prueba la siguiente clave\" con el id de la clave 1.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola. Contesta en una frase: ¿qué modelo de IA eres?\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const events = pm.response.text().split('\\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));",
+                  "const text = events.map(e => e.text || '').join('');",
+                  "const done = events.find(e => 'conversationId' in e) || {};",
+                  "console.log('Respondió', done.model, '→', text);",
+                  "pm.test('sin error', () => pm.expect(pm.response.text()).to.not.include('event: error'));",
+                  "pm.test('hay respuesta', () => pm.expect(text.trim()).to.not.be.empty);",
+                  "pm.test('respondió el modelo disponible (el ocupado dio 503)', () => pm.expect(done.model).to.eql(pm.variables.get('modeloDisponible')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restaurar las claves de demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenGemini}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base = pm.variables.get('apiUrl');",
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: base + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenGemini'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "(async () => {",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('Gemini')) await call('DELETE', '/me/api-keys/' + key.id);",
+                  "  }",
+                  "  for (const id of JSON.parse(pm.collectionVariables.get('geminiApagadas') || '[]')) {",
+                  "    await call('PATCH', '/me/api-keys/' + id, { isEnabled: true });",
+                  "  }",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sin claves de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('Gemini'))).to.have.length(0));"
                 ]
               }
             }

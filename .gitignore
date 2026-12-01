@@ -2,6 +2,8 @@
 .DS_Store
 .env
 .env.backup
+# Entornos de Postman con claves reales: solo locales, nunca al repo.
+/postman/*.local.postman_environment.json
 .env.production
 .phpactor.json
 .phpunit.result.cache
