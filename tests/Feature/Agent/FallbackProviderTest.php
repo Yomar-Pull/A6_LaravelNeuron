@@ -139,6 +139,34 @@ class FallbackProviderTest extends TestCase
             $this->assertSame(["falla-{$name}-0000000000", "ok-{$name}-00000000000000"], $this->built, "El agente de {$name} usó claves que no son suyas.");
         }
     }
+    /**
+     * Dos claves del mismo proveedor con modelos distintos: si el modelo de la primera está saturado
+     * (503), responde el de la segunda, y el chat dice cuál respondió.
+     */
+    public function test_a_busy_model_passes_to_another_model_and_the_chat_says_which_one_answered(): void
+    {
+        $this->enableProviders('gemini');
+        $tenant = Tenant::factory()->create(['slug' => 'yomar']);
+        $user = User::factory()->for($tenant)->create();
+        $this->key($user, 'gemini', 'clave-gemini-ocupado-000', ['etiqueta' => 'Ocupado', 'modelo' => 'gemini-ocupado']);
+        $this->key($user, 'gemini', 'clave-gemini-libre-00000', ['etiqueta' => 'Libre', 'modelo' => 'gemini-libre']);
+        $this->app->bind(AIProviderInterface::class, fn ($app, array $parameters) => $parameters['aiKey']->modelo === 'gemini-ocupado'
+            ? self::failing(503)
+            : new class(new AssistantMessage('Respondo yo')) extends FakeAIProvider
+            {
+                public function getModel(): string
+                {
+                    return 'gemini-libre';
+                }
+            });
+        Passport::actingAs($user);
+
+        $stream = $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null], ['X-Tenant' => 'yomar'])->assertOk()->streamedContent();
+
+        $this->assertStringNotContainsString('event: error', $stream);
+        preg_match('/event: done\ndata: (.+)/', $stream, $done);
+        $this->assertSame(['gemini-libre', true], [json_decode($done[1], true)['model'], json_decode($done[1], true)['fallback']]);
+    }
     public function test_a_rejected_key_is_only_invalid_for_its_owner_and_is_skipped_afterwards(): void
     {
         $tenant = Tenant::factory()->create(['slug' => 'yomar']);

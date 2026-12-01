@@ -51,7 +51,7 @@ class FrontendChatTest extends TestCase
         $this->assertSame('Tienes acceso a api y web.', implode('', array_map(fn (array $event) => $event[1]['text'], $deltas)));
 
         $conversation = Conversation::withoutTenantScope()->sole();
-        $this->assertSame(['done', ['conversationId' => $conversation->id]], end($events));
+        $this->assertSame(['done', ['conversationId' => $conversation->id, 'model' => 'fake', 'fallback' => false]], end($events));
         $this->assertSame([$this->luis->id, $this->tenant->id, '¿A qué repositorios tengo acceso?'], [$conversation->user_id, $conversation->tenant_id, $conversation->titulo]);
     }
     public function test_a_message_with_the_conversation_id_continues_it(): void
@@ -62,7 +62,7 @@ class FrontendChatTest extends TestCase
 
         $second = self::events($this->chat('¿Cómo me llamo?', $id));
 
-        $this->assertSame(['done', ['conversationId' => $id]], end($second));
+        $this->assertSame(['done', ['conversationId' => $id, 'model' => 'fake', 'fallback' => false]], end($second));
         $this->assertSame(1, Conversation::withoutTenantScope()->count());
         $model->assertSent(fn (RequestRecord $record) => count($record->messages) === 3 && $record->messages[0]->getContent() === 'Me llamo Ana');
     }
@@ -77,7 +77,7 @@ class FrontendChatTest extends TestCase
 
         $proposal = PlanProposal::withoutTenantScope()->sole();
         $this->assertSame(['call-1', $plan], [$proposal->accion_id, $proposal->plan]);
-        $this->assertSame([['plan', ['id' => $proposal->id]], ['done', ['conversationId' => $proposal->conversacion_id]]], array_slice($events, -2));
+        $this->assertSame([['plan', ['id' => $proposal->id]], ['done', ['conversationId' => $proposal->conversacion_id, 'model' => 'fake', 'fallback' => false]]], array_slice($events, -2));
 
         // Mientras espera la decisión, un mensaje nuevo se rechaza antes de empezar el stream.
         $this->chat('Otra cosa', end($events)[1]['conversationId'])->assertConflict()->assertJsonPath('error.code', 'AWAITING_APPROVAL');

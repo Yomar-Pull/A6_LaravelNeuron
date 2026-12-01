@@ -24,7 +24,8 @@ use Throwable;
  * | `delta`  | `text`             | un trozo de la respuesta, en orden                                  |
  * | `plan`   | `id`               | el agente propuso un plan: se pide con GET /api/plans/{id} y se    |
  * |          |                    | aprueba o rechaza; hasta entonces la conversación espera           |
- * | `done`   | `conversationId`   | terminó y quedó guardada; se envía ese id en el siguiente mensaje  |
+ * | `done`   | `conversationId`,  | terminó y quedó guardada; se envía ese id en el siguiente mensaje. |
+ * |          | `model`, `fallback`| el modelo que respondió y si fue una clave de respaldo            |
  * | `error`  | `code`, `message`  | falló después de empezar el stream                                 |
  *
  * Lo que falla antes de empezar (validación, conversación ajena, sin clave de IA, conversación
@@ -87,12 +88,15 @@ class ChatController extends Controller
             foreach ($answer as $text) {
                 self::event('delta', ['text' => $text]);
             }
-            foreach ($answer->getReturn()->pendingApprovals as $approval) {
+            $result = $answer->getReturn();
+            foreach ($result->pendingApprovals as $approval) {
                 if ($approval['planId'] !== null) {
                     self::event('plan', ['id' => $approval['planId']]);
                 }
             }
-            self::event('done', ['conversationId' => $conversation->id]);
+            // `model` y `fallback` se agregan al contrato de A5: qué modelo respondió y si fue una clave de
+            // respaldo porque la primera falló.
+            self::event('done', ['conversationId' => $conversation->id, 'model' => $result->model, 'fallback' => $result->fromBackup]);
         } catch (Throwable $exception) {
             // AgentTurnFailed ya se reportó con su causa; cualquier otro error es nuestro.
             if (! $exception instanceof AgentTurnFailed) {

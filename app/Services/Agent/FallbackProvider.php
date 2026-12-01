@@ -46,6 +46,11 @@ final class FallbackProvider implements AIProviderInterface
     {
         return $this->providers[$this->current][1]->getModel();
     }
+    /** Si la última llamada la respondió una clave de respaldo (la primera falló). */
+    public function answeredByBackup(): bool
+    {
+        return $this->current > 0;
+    }
     public function systemPrompt(SystemMessage|string|null $prompt): AIProviderInterface
     {
         foreach ($this->providers as [, $provider]) {
