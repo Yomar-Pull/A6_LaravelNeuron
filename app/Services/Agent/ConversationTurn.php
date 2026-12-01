@@ -121,11 +121,45 @@ final readonly class ConversationTurn
         try {
             try {
                 $events = $agent->stream(new UserMessage($prompt));
+                $buffer = '';
+                $inThinking = false;
+
                 foreach ($events as $event) {
                     if ($event instanceof TextChunk && $event->content !== '') {
-                        yield $event->content;
+                        $buffer .= $event->content;
+
+                        while ($buffer !== '') {
+                            if ($inThinking) {
+                                $endPos = strpos($buffer, '</thinking>');
+                                if ($endPos !== false) {
+                                    $buffer = substr($buffer, $endPos + 11);
+                                    $inThinking = false;
+                                } else {
+                                    break;
+                                }
+                            } else {
+                                $startPos = strpos($buffer, '<thinking>');
+                                if ($startPos !== false) {
+                                    $visible = substr($buffer, 0, $startPos);
+                                    if ($visible !== '') {
+                                        yield $visible;
+                                    }
+                                    $buffer = substr($buffer, $startPos + 10);
+                                    $inThinking = true;
+                                } else {
+                                    yield $buffer;
+                                    $buffer = '';
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
+
+                if ($buffer !== '' && ! $inThinking) {
+                    yield $buffer;
+                }
+
                 $state = $events->getReturn();
             } catch (Throwable $exception) {
                 throw self::translated($exception);
@@ -140,6 +174,9 @@ final readonly class ConversationTurn
      * Toma la conversación y arma su agente. Si el agente no se puede armar (falta la clave de IA), la
      * conversación se libera antes de propagar el error.
      *
+     * El turno puede durar tanto como su lock: el límite de PHP (max_execution_time, 30 s por defecto)
+     * cortaría una respuesta larga, o una clave caída que tarda en fallar antes de pasar a la siguiente.
+     *
      * @return array{Lock, Agent}
      */
     private function acquire(Conversation $conversation): array
@@ -148,6 +185,7 @@ final readonly class ConversationTurn
         if (! $lock->get()) {
             throw new ConversationBusyException;
         }
+        set_time_limit($this->lockSeconds);
         try {
             return [$lock, $this->agents->for($conversation)];
         } catch (Throwable $exception) {
@@ -195,6 +233,8 @@ final readonly class ConversationTurn
                 'argumentos' => $action->inputs,
                 'planId' => ($plans[$action->id] ?? null)?->id,
             ], $pending),
+            model: $agent->getProvider()->getModel(),
+            fromBackup: $agent->getProvider() instanceof FallbackProvider && $agent->getProvider()->answeredByBackup(),
         );
     }
 }
