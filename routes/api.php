@@ -7,7 +7,34 @@ use App\Http\Controllers\Api\ConversationApprovalController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\ConversationMessageController;
 use App\Http\Controllers\Api\ConversationPlanController;
+use App\Http\Controllers\Frontend\AuthController as FrontendAuthController;
+use App\Http\Controllers\Frontend\ChatController as FrontendChatController;
+use App\Http\Controllers\Frontend\ConversationController as FrontendConversationController;
+use App\Http\Controllers\Frontend\StatusController as FrontendStatusController;
 use Illuminate\Support\Facades\Route;
+
+/*
+ * Contrato del frontend compartido con A5 (docs/api.md de ese repo): el mismo frontend habla con las
+ * dos alternativas. El tenant viaja en el header `X-Tenant` y los errores tienen el formato
+ * `{"error": {"code", "message"}}` (FrontendError). Usa los mismos servicios que /api/v1.
+ */
+Route::middleware('tenant.header')->name('frontend.')->group(function () {
+    Route::get('/status', FrontendStatusController::class)->name('status');
+    Route::post('/auth/login', [FrontendAuthController::class, 'login'])->middleware('throttle:login')->name('auth.login');
+
+    Route::middleware('auth:api')->group(function () {
+        Route::post('/auth/logout', [FrontendAuthController::class, 'logout'])->name('auth.logout');
+        Route::get('/me', [FrontendAuthController::class, 'me'])->name('me');
+        Route::post('/chat', FrontendChatController::class)->middleware('throttle:chat')->name('chat');
+        Route::get('/conversations', [FrontendConversationController::class, 'index'])->name('conversations.index');
+        Route::get('/conversations/{conversation}/messages', [FrontendConversationController::class, 'messages'])
+            ->can('view', 'conversation')
+            ->name('conversations.messages');
+        Route::delete('/conversations/{conversation}', [FrontendConversationController::class, 'destroy'])
+            ->can('view', 'conversation')
+            ->name('conversations.destroy');
+    });
+});
 
 Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');

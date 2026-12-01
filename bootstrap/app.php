@@ -1,11 +1,14 @@
 <?php
 
+use App\Http\FrontendError;
+use App\Http\Middleware\EnsureTenantFromHeader;
 use App\Http\Middleware\EnsureTenantMember;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
 use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\NoPendingApproval;
+use App\Tenancy\TenantNotFound;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -22,14 +25,20 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Laravel no tiene página de login: a un invitado se le responde 401, no se le redirige.
         $middleware->redirectGuestsTo(fn () => null);
-        $middleware->alias(['tenant.member' => EnsureTenantMember::class]);
+        $middleware->alias(['tenant.member' => EnsureTenantMember::class, 'tenant.header' => EnsureTenantFromHeader::class]);
         // El tenant se fija antes de resolver {conversation} y demás modelos de la ruta.
         $middleware->prependToPriorityList(SubstituteBindings::class, EnsureTenantMember::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureTenantFromHeader::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // La API responde siempre JSON (errores de validación, 401, 404…), aunque el cliente no envíe
         // `Accept: application/json`: nunca páginas HTML ni redirecciones.
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+
+        // Las rutas del frontend responden con el formato de su contrato; va primero para ganarle a los
+        // de abajo, que son los de /api/v1.
+        $exceptions->dontReport(TenantNotFound::class);
+        $exceptions->render(fn (Throwable $exception, Request $request) => FrontendError::appliesTo($request) ? FrontendError::response($exception) : null);
 
         // Un fallo del agente se reporta (con su detalle) en el log y al cliente solo le llega el motivo.
         $exceptions->dontReport(AgentTurnFailed::class);

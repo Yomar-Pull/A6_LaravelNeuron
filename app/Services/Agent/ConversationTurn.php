@@ -4,17 +4,21 @@ namespace App\Services\Agent;
 
 use App\Models\Conversation;
 use Closure;
+use Generator;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\AgentState;
 use NeuronAI\Agent\Interrupt\Action;
 use NeuronAI\Chat\Messages\Message;
+use NeuronAI\Chat\Messages\Stream\Chunks\TextChunk;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\NeuronException;
 use NeuronAI\Exceptions\RunInFlightException;
 use NeuronAI\Exceptions\WorkflowRefusedException;
 use NeuronAI\Workflow\WorkflowStatus;
+use Throwable;
 
 /**
  * Un mensaje del usuario dentro de una conversación, o su decisión sobre un plan pendiente. NeuronAI
@@ -32,6 +36,34 @@ final readonly class ConversationTurn
     public function send(Conversation $conversation, string $prompt): TurnResult
     {
         return $this->locked($conversation, fn (Agent $agent) => $agent->chat(new UserMessage($prompt)));
+    }
+    /**
+     * El mismo turno que send(), pero la respuesta llega por partes mientras el modelo la escribe; el
+     * generador devuelve el TurnResult al terminar.
+     *
+     * El lock y el agente se toman al llamar, no al recorrer el generador: una conversación ocupada, en
+     * espera de una decisión o sin clave de IA falla antes de que el cliente reciba nada. Recorrerlo
+     * hasta el final libera la conversación; si nadie lo recorre, el lock vence solo.
+     *
+     * @return Generator<int, string, mixed, TurnResult>
+     *
+     * @throws ConversationBusyException
+     * @throws ConversationAwaitingApproval
+     * @throws MissingAiKey
+     */
+    public function stream(Conversation $conversation, string $prompt): Generator
+    {
+        [$lock, $agent] = $this->acquire($conversation);
+        try {
+            if ($agent->pendingApprovals() !== []) {
+                throw new ConversationAwaitingApproval;
+            }
+        } catch (Throwable $exception) {
+            $lock->release();
+            throw $exception;
+        }
+
+        return $this->streamed($conversation, $agent, $lock, $prompt);
     }
     /**
      * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
@@ -62,40 +94,95 @@ final readonly class ConversationTurn
     /** @param  Closure(Agent): AgentState  $step */
     private function locked(Conversation $conversation, Closure $step): TurnResult
     {
+        [$lock, $agent] = $this->acquire($conversation);
+        try {
+            try {
+                $state = $step($agent);
+            } catch (Throwable $exception) {
+                throw self::translated($exception);
+            }
+
+            return $this->result($conversation, $agent, $state);
+        } finally {
+            $lock->release();
+        }
+    }
+    /** @return Generator<int, string, mixed, TurnResult> */
+    private function streamed(Conversation $conversation, Agent $agent, Lock $lock, string $prompt): Generator
+    {
+        try {
+            try {
+                $events = $agent->stream(new UserMessage($prompt));
+                foreach ($events as $event) {
+                    if ($event instanceof TextChunk && $event->content !== '') {
+                        yield $event->content;
+                    }
+                }
+                $state = $events->getReturn();
+            } catch (Throwable $exception) {
+                throw self::translated($exception);
+            }
+
+            return $this->result($conversation, $agent, $state);
+        } finally {
+            $lock->release();
+        }
+    }
+    /**
+     * Toma la conversación y arma su agente. Si el agente no se puede armar (falta la clave de IA), la
+     * conversación se libera antes de propagar el error.
+     *
+     * @return array{Lock, Agent}
+     */
+    private function acquire(Conversation $conversation): array
+    {
         $lock = Cache::lock("agente.conversacion.{$conversation->getKey()}", $this->lockSeconds);
         if (! $lock->get()) {
             throw new ConversationBusyException;
         }
         try {
-            $agent = $this->agents->for($conversation);
-            try {
-                $state = $step($agent);
-            } catch (RunInFlightException $refused) {
-                // El hilo lo ocupa un turno en pausa (espera una decisión) o uno que otro proceso ejecuta.
-                throw $refused->status === WorkflowStatus::Suspended ? new ConversationAwaitingApproval : new ConversationBusyException;
-            } catch (WorkflowRefusedException) {
-                throw new ConversationBusyException;
-            } catch (NeuronException $exception) {
-                report($exception);
-                throw new AgentTurnFailed($exception);
-            }
-            $conversation->touch();
-
-            return new TurnResult(
-                answer: (string) $state->getMessage()?->getContent(),
-                messages: array_map(fn (Message $message) => [
-                    'role' => $message->getRole(),
-                    'content' => $message->getContent(),
-                ], $agent->getChatHistory()->getMessages()),
-                pendingApprovals: $state->isInterrupted() ? array_map(fn (Action $action) => [
-                    'id' => $action->id,
-                    'herramienta' => $action->name,
-                    'motivo' => $action->reason,
-                    'argumentos' => $action->inputs,
-                ], $agent->pendingApprovals()) : [],
-            );
-        } finally {
+            return [$lock, $this->agents->for($conversation)];
+        } catch (Throwable $exception) {
             $lock->release();
+            throw $exception;
         }
+    }
+    /**
+     * Los errores de NeuronAI que el cliente entiende: el hilo lo ocupa un turno en pausa (espera una
+     * decisión) u otro proceso; cualquier otro fallo del agente se reporta y llega sin detalles.
+     */
+    private static function translated(Throwable $exception): Throwable
+    {
+        if ($exception instanceof RunInFlightException) {
+            return $exception->status === WorkflowStatus::Suspended ? new ConversationAwaitingApproval : new ConversationBusyException;
+        }
+        if ($exception instanceof WorkflowRefusedException) {
+            return new ConversationBusyException;
+        }
+        if ($exception instanceof NeuronException) {
+            report($exception);
+
+            return new AgentTurnFailed($exception);
+        }
+
+        return $exception;
+    }
+    private function result(Conversation $conversation, Agent $agent, AgentState $state): TurnResult
+    {
+        $conversation->touch();
+
+        return new TurnResult(
+            answer: (string) $state->getMessage()?->getContent(),
+            messages: array_map(fn (Message $message) => [
+                'role' => $message->getRole(),
+                'content' => $message->getContent(),
+            ], $agent->getChatHistory()->getMessages()),
+            pendingApprovals: $state->isInterrupted() ? array_map(fn (Action $action) => [
+                'id' => $action->id,
+                'herramienta' => $action->name,
+                'motivo' => $action->reason,
+                'argumentos' => $action->inputs,
+            ], $agent->pendingApprovals()) : [],
+        );
     }
 }
