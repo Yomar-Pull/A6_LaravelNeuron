@@ -8,7 +8,6 @@ use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Providers\Alibaba\DashScopeOpenAI;
 use NeuronAI\Providers\Cohere\Cohere;
 use NeuronAI\Providers\Deepseek\Deepseek;
-use NeuronAI\Providers\Gemini\Gemini;
 use NeuronAI\Providers\HuggingFace\HuggingFace;
 use NeuronAI\Providers\Mistral\Mistral;
 use NeuronAI\Providers\Ollama\Ollama;
@@ -46,7 +45,8 @@ final readonly class ProviderFactory
         return match ($provider->conector) {
             'anthropic' => new AnthropicProvider($key, $model, config('agent.model.max_tokens'), $url ?? config('agent.model.base_url')),
             'openai' => new OpenAI($key, $model),
-            'gemini' => $url === null ? new Gemini($key, $model) : new Gemini($key, $model, baseUri: $url),
+            // Con el esquema de las herramientas completo (ver GeminiProvider).
+            'gemini' => new GeminiProvider($key, $model, $url),
             'mistral' => new Mistral($key, $model),
             'deepseek' => new Deepseek($key, $model),
             'grok' => new Grok($key, $model),
