@@ -20,7 +20,7 @@ Passport, conversaciones, permisos y validación del plan se traen tal cual). Ne
 | `feature/prueba-paralelo` ✅ | Avance del plan por API; varias etapas a la vez con workers reales | `ParallelWorkersTest` |
 | `feature/prueba-async` ✅ | Muchos agentes en un proceso (Amp) y worker asíncrono `queue:work-async` | `AsyncAgentsTest`, `NonBlockingCommandsTest`, `AsyncWorkerTest` |
 | `feature/clave-por-usuario` ✅ | Clave de IA por usuario, cifrada; sin clave global | `AiKeyTest`, más casos en `ConversationMemoryTest`, `PlanExecutionTest`, `AsyncWorkerTest` |
-| `feature/solo-backend` | Sin frontend, README y comparación con A1 | Toda la suite: 118 pasan, 1 se salta (escala) |
+| `feature/solo-backend` | Sin frontend, README y comparación con A1; etapas de un usuario suspendido y `retry_after` alineado con el lease | Toda la suite: 121 pasan, 1 se salta (escala) |
 
 Lo que demuestran los tests:
 
@@ -144,9 +144,12 @@ sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
   reintento continúa la misma ejecución, y si el worker murió después de que el agente respondió,
   se toma ese resultado. Una ejecución tomada por un worker muerto se libera al vencer el lease
   (`AGENT_LEASE_SECONDS`, 600 s).
-- **Tiempos:** `DB_QUEUE_RETRY_AFTER` (660) tiene que ser mayor que el timeout de `RunStageJob`
-  (600); si no, la cola entrega la misma etapa a otro worker. El lock de un turno dura
-  `AGENT_TURN_LOCK_SECONDS` (660).
+- **Tiempos:** el timeout de `RunStageJob` es el lease (`AGENT_LEASE_SECONDS`), y
+  `DB_QUEUE_RETRY_AFTER` tiene que ser mayor; si no se define, vale el lease más 60 s. Si fuera
+  menor, la cola entregaría la misma etapa a otro worker mientras la primera sigue corriendo. El lock
+  de un turno dura `AGENT_TURN_LOCK_SECONDS` (660).
+- **Quien pidió el plan:** cada etapa comprueba que el usuario y su tenant sigan activos antes de
+  llamar al modelo con su clave; si no, falla sin reintentos y cancela las que esperaban.
 - **SQLite** (`config/database.php`): `busy_timeout` 5 s, WAL y transacciones `IMMEDIATE`, para que
   varios workers escriban a la vez.
 
