@@ -3,6 +3,7 @@
 namespace Tests\Feature\Agent;
 
 use App\Models\AiKey;
+use App\Models\AiProvider;
 use App\Models\Conversation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -45,9 +46,8 @@ class ProviderSwitchTest extends TestCase
         $this->port = self::freePort();
         config([
             'agent.model.base_url' => "http://127.0.0.1:{$this->port}/v1",
-            'agent.providers.enabled' => ['anthropic', 'openai_compatible'],
-            'agent.providers.models.openai_compatible' => 'gpt-fake',
         ]);
+        AiProvider::query()->where('nombre', 'openai_compatible')->update(['habilitado' => true, 'modelo' => 'gpt-fake']);
         Passport::actingAs($this->luis);
     }
     protected function tearDown(): void

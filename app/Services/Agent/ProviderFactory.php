@@ -2,45 +2,68 @@
 
 namespace App\Services\Agent;
 
+use App\Models\AiProvider;
 use LogicException;
 use NeuronAI\Providers\AIProviderInterface;
+use NeuronAI\Providers\Alibaba\DashScopeOpenAI;
+use NeuronAI\Providers\Cohere\Cohere;
 use NeuronAI\Providers\Deepseek\Deepseek;
 use NeuronAI\Providers\Gemini\Gemini;
+use NeuronAI\Providers\HuggingFace\HuggingFace;
 use NeuronAI\Providers\Mistral\Mistral;
 use NeuronAI\Providers\Ollama\Ollama;
+use NeuronAI\Providers\OpenAI\AzureOpenAI;
 use NeuronAI\Providers\OpenAI\OpenAI;
 use NeuronAI\Providers\OpenAILike;
+use NeuronAI\Providers\XAI\Grok;
+use NeuronAI\Providers\ZAI\ZAI;
 
 /**
- * Arma el proveedor de NeuronAI de una clave: el de su proveedor, con el modelo configurado para él
- * (config/agent.php) y, en Ollama y las APIs compatibles con OpenAI, con la URL de la clave.
+ * Arma el proveedor de NeuronAI de una clave a partir de su proveedor en el catálogo (proveedores_ia):
+ * el conector dice qué clase usar; el modelo y la URL son los de la clave o, si no trae, los del
+ * proveedor. Para Anthropic sin URL en el catálogo se usa AGENT_BASE_URL (un proxy o un servidor falso).
+ *
+ * AWS Bedrock no está: no usa una clave de API sino credenciales de IAM y el SDK de AWS.
  */
 final readonly class ProviderFactory
 {
-    /** Los proveedores que esta clase sabe armar. */
-    public const PROVIDERS = ['anthropic', 'openai', 'gemini', 'mistral', 'deepseek', 'ollama', 'openai_compatible'];
-    /** Los que necesitan la URL de su servidor en la clave. */
-    public const NEED_URL = ['ollama', 'openai_compatible'];
+    /** Los conectores de NeuronAI que esta clase sabe armar. */
+    public const CONNECTORS = [
+        'anthropic', 'openai', 'gemini', 'mistral', 'deepseek', 'grok', 'cohere', 'huggingface', 'zai',
+        'alibaba', 'azure_openai', 'ollama', 'openai_compatible',
+    ];
 
     // La clave no aparece en las trazas de error (los argumentos se muestran como SensitiveParameterValue).
-    public function make(string $provider, #[\SensitiveParameter] string $key, ?string $url = null): AIProviderInterface
+    public function make(AiProvider $provider, #[\SensitiveParameter] string $key, ?string $url = null, ?string $model = null): AIProviderInterface
     {
-        $model = config("agent.providers.models.{$provider}")
-            ?? throw new LogicException("El proveedor {$provider} no tiene modelo configurado (config/agent.php).");
-        if (in_array($provider, self::NEED_URL, true) && ($url === null || $url === '')) {
-            throw new LogicException("Una clave de {$provider} necesita la URL de su servidor.");
+        $model = self::filled($model) ?? self::filled($provider->modelo)
+            ?? throw new LogicException("El proveedor {$provider->nombre} no tiene modelo: configúralo con php artisan ia:proveedores.");
+        $url = self::filled($url) ?? self::filled($provider->url);
+        if ($url === null && in_array($provider->conector, ['ollama', 'openai_compatible', 'azure_openai'], true)) {
+            throw new LogicException("Una clave de {$provider->nombre} necesita la URL de su servidor.");
         }
 
-        return match ($provider) {
-            'anthropic' => new AnthropicProvider($key, $model, config('agent.model.max_tokens'), config('agent.model.base_url')),
+        return match ($provider->conector) {
+            'anthropic' => new AnthropicProvider($key, $model, config('agent.model.max_tokens'), $url ?? config('agent.model.base_url')),
             'openai' => new OpenAI($key, $model),
-            'gemini' => new Gemini($key, $model),
+            'gemini' => $url === null ? new Gemini($key, $model) : new Gemini($key, $model, baseUri: $url),
             'mistral' => new Mistral($key, $model),
             'deepseek' => new Deepseek($key, $model),
-            // Ollama no usa clave: la URL apunta al servidor del usuario.
+            'grok' => new Grok($key, $model),
+            'cohere' => $url === null ? new Cohere($key, $model) : new Cohere($key, $model, baseUri: $url),
+            'huggingface' => new HuggingFace($key, $model),
+            'zai' => $url === null ? new ZAI($key, $model) : new ZAI($key, $model, baseUri: $url),
+            'alibaba' => $url === null ? new DashScopeOpenAI($key, $model) : new DashScopeOpenAI($key, $model, baseUri: $url),
+            // La URL es el endpoint del recurso de Azure.
+            'azure_openai' => new AzureOpenAI($key, $url, $model),
+            // Ollama no usa clave: la URL apunta al servidor.
             'ollama' => new Ollama($url, $model),
             'openai_compatible' => new OpenAILike($url, $key, $model),
-            default => throw new LogicException("Proveedor de IA desconocido: {$provider}."),
+            default => throw new LogicException("Conector de IA desconocido: {$provider->conector}."),
         };
+    }
+    private static function filled(?string $value): ?string
+    {
+        return $value === null || trim($value) === '' ? null : $value;
     }
 }

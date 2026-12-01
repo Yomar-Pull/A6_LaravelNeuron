@@ -2,33 +2,36 @@
 
 namespace Tests\Feature\Agent;
 
+use App\Models\AiProvider;
 use App\Services\Agent\AnthropicProvider;
 use App\Services\Agent\ProviderFactory;
 use LogicException;
+use NeuronAI\Providers\Alibaba\DashScopeOpenAI;
+use NeuronAI\Providers\Cohere\Cohere;
 use NeuronAI\Providers\Deepseek\Deepseek;
 use NeuronAI\Providers\Gemini\Gemini;
+use NeuronAI\Providers\HuggingFace\HuggingFace;
 use NeuronAI\Providers\Mistral\Mistral;
 use NeuronAI\Providers\Ollama\Ollama;
+use NeuronAI\Providers\OpenAI\AzureOpenAI;
 use NeuronAI\Providers\OpenAI\OpenAI;
 use NeuronAI\Providers\OpenAILike;
+use NeuronAI\Providers\XAI\Grok;
+use NeuronAI\Providers\ZAI\ZAI;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionProperty;
 use Tests\TestCase;
 use Throwable;
 
-/** T03: cada clave se convierte en el proveedor de NeuronAI de su proveedor, con su modelo configurado. */
+/**
+ * Cada clave se convierte en el proveedor de NeuronAI de su conector en el catálogo, con el modelo y la
+ * URL de la clave o, si no trae, los del proveedor.
+ */
 class ProviderFactoryTest extends TestCase
 {
     private const SECRET = 'sk-clave-secreta-que-no-debe-salir';
-    protected function setUp(): void
-    {
-        parent::setUp();
-        config(['agent.providers.models' => [
-            'anthropic' => 'claude-fake', 'openai' => 'gpt-fake', 'gemini' => 'gemini-fake', 'mistral' => 'mistral-fake',
-            'deepseek' => 'deepseek-fake', 'ollama' => 'llama-fake', 'openai_compatible' => 'compatible-fake',
-        ]]);
-    }
     /** @return array<string, array{string, class-string, ?string}> */
-    public static function providers(): array
+    public static function connectors(): array
     {
         return [
             'anthropic' => ['anthropic', AnthropicProvider::class, null],
@@ -36,27 +39,50 @@ class ProviderFactoryTest extends TestCase
             'gemini' => ['gemini', Gemini::class, null],
             'mistral' => ['mistral', Mistral::class, null],
             'deepseek' => ['deepseek', Deepseek::class, null],
+            'grok' => ['grok', Grok::class, null],
+            'cohere' => ['cohere', Cohere::class, null],
+            'huggingface' => ['huggingface', HuggingFace::class, null],
+            'zai' => ['zai', ZAI::class, null],
+            'alibaba' => ['alibaba', DashScopeOpenAI::class, null],
+            'azure_openai' => ['azure_openai', AzureOpenAI::class, 'https://mi-recurso.openai.azure.com'],
             'ollama' => ['ollama', Ollama::class, 'http://localhost:11434/api'],
             'openai_compatible' => ['openai_compatible', OpenAILike::class, 'https://llm.interno.test/v1'],
         ];
     }
     /** @param  class-string  $class */
-    #[DataProvider('providers')]
-    public function test_each_provider_gets_its_neuron_class_and_its_model(string $provider, string $class, ?string $url): void
+    #[DataProvider('connectors')]
+    public function test_each_connector_gets_its_neuron_class_with_the_model_of_the_provider(string $connector, string $class, ?string $url): void
     {
+        $provider = new AiProvider(['nombre' => $connector, 'conector' => $connector, 'modelo' => "modelo-de-{$connector}"]);
+
         $instance = app(ProviderFactory::class)->make($provider, self::SECRET, $url);
 
         $this->assertInstanceOf($class, $instance);
-        $this->assertSame(config("agent.providers.models.{$provider}"), $instance->getModel());
+        $this->assertSame("modelo-de-{$connector}", $instance->getModel());
     }
-    public function test_a_provider_without_a_model_or_a_url_it_needs_is_a_configuration_error_that_never_shows_the_key(): void
+    public function test_the_key_can_bring_its_own_model_and_a_provider_its_own_url(): void
     {
-        config(['agent.providers.models.openai' => null]);
+        $openrouter = new AiProvider(['nombre' => 'openrouter', 'conector' => 'openai_compatible', 'modelo' => 'modelo-por-defecto', 'url' => 'https://openrouter.ai/api/v1']);
 
-        foreach ([['openai', null], ['openai_compatible', null]] as [$provider, $url]) {
+        $byDefault = app(ProviderFactory::class)->make($openrouter, self::SECRET);
+        $ownModel = app(ProviderFactory::class)->make($openrouter, self::SECRET, model: 'otro-modelo');
+
+        $this->assertSame('modelo-por-defecto', $byDefault->getModel());
+        $this->assertSame('otro-modelo', $ownModel->getModel());
+        // La URL del catálogo: el usuario de OpenRouter no tiene que escribirla.
+        $this->assertSame('https://openrouter.ai/api/v1', (new ReflectionProperty(OpenAILike::class, 'baseUri'))->getValue($byDefault));
+    }
+    public function test_without_a_model_or_a_url_it_needs_it_is_a_configuration_error_that_never_shows_the_key(): void
+    {
+        $cases = [
+            new AiProvider(['nombre' => 'openai', 'conector' => 'openai']),
+            new AiProvider(['nombre' => 'openai_compatible', 'conector' => 'openai_compatible', 'modelo' => 'gpt-fake']),
+        ];
+
+        foreach ($cases as $provider) {
             try {
-                app(ProviderFactory::class)->make($provider, self::SECRET, $url);
-                $this->fail("Se armó {$provider} sin su configuración.");
+                app(ProviderFactory::class)->make($provider, self::SECRET);
+                $this->fail("Se armó {$provider->nombre} sin su configuración.");
             } catch (LogicException $exception) {
                 $this->assertStringNotContainsString(self::SECRET, self::described($exception));
             }

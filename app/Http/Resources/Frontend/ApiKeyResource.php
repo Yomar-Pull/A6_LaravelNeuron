@@ -24,6 +24,8 @@ class ApiKeyResource extends JsonResource
             'label' => $this->etiqueta,
             'maskedKey' => $this->masked(),
             'url' => $this->url,
+            // Agregado al contrato de A5: el modelo propio de la clave (null: el de su proveedor).
+            'model' => $this->modelo,
             'isEnabled' => $this->habilitada,
             'isInvalid' => $this->invalida,
             'isOwner' => true,

@@ -18,7 +18,7 @@ final readonly class AiProviders
     /** @throws MissingAiKey si el usuario no tiene ninguna clave usable */
     public function for(int $userId): AIProviderInterface
     {
-        $keys = AiKey::query()->where('user_id', $userId)->usable()->get();
+        $keys = AiKey::query()->where('user_id', $userId)->usable()->with('provider')->get();
         if ($keys->isEmpty()) {
             throw new MissingAiKey;
         }

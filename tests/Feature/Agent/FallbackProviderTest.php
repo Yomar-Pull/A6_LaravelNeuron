@@ -38,7 +38,7 @@ class FallbackProviderTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['agent.providers.enabled' => ['anthropic', 'openai']]);
+        $this->enableProviders('openai');
     }
     #[TestWith([503])]
     #[TestWith([529])]

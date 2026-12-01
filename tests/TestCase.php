@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Models\AiKey;
+use App\Models\AiProvider;
 use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use NeuronAI\Chat\Messages\Message;
@@ -20,6 +21,12 @@ abstract class TestCase extends BaseTestCase
         $this->app->bind(AIProviderInterface::class, fn () => $provider);
 
         return $provider;
+    }
+    /** Habilita esos proveedores del catálogo, con un modelo de prueba si no tienen (la migración solo habilita anthropic). */
+    protected function enableProviders(string ...$names): void
+    {
+        AiProvider::query()->whereIn('nombre', $names)->whereNull('modelo')->update(['modelo' => 'modelo-de-prueba']);
+        AiProvider::query()->whereIn('nombre', $names)->update(['habilitado' => true]);
     }
     /** El usuario configura su clave de IA (nunca una real en los tests). */
     protected function giveAiKey(User $user, string $key = 'clave-de-prueba-0000000000'): AiKey

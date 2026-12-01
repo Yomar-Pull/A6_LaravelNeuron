@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Frontend;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Frontend\ApiKeyResource;
 use App\Models\AiKey;
-use App\Services\Agent\ProviderFactory;
+use App\Models\AiProvider;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -28,14 +28,20 @@ class ApiKeyController extends Controller
         );
     }
 
-    /** Ollama no usa clave; Ollama y las APIs compatibles con OpenAI necesitan la URL de su servidor. */
+    /**
+     * El proveedor tiene que estar habilitado en el catálogo. La URL solo es obligatoria si el proveedor
+     * no trae una (Ollama, Azure o una API compatible con OpenAI propia); Ollama no usa clave. `model`
+     * es opcional: sin él, la clave usa el modelo del proveedor.
+     */
     public function store(Request $request): ApiKeyResource
     {
+        $provider = AiProvider::query()->enabled()->where('nombre', (string) $request->input('provider'))->first();
         $validated = $request->validate([
-            'provider' => ['required', 'string', Rule::in(config('agent.providers.enabled'))],
+            'provider' => ['required', 'string', Rule::in($provider === null ? [] : [$provider->nombre])],
             'label' => ['nullable', 'string', 'max:100'],
-            'key' => ['required_unless:provider,ollama', 'nullable', 'string', 'min:8', 'max:500'],
-            'url' => [Rule::requiredIf(in_array($request->input('provider'), ProviderFactory::NEED_URL, true)), 'nullable', 'url', 'max:500'],
+            'key' => [Rule::requiredIf($provider?->conector !== 'ollama'), 'nullable', 'string', 'min:8', 'max:500'],
+            'url' => [Rule::requiredIf((bool) $provider?->needsKeyUrl()), 'nullable', 'url', 'max:500'],
+            'model' => ['nullable', 'string', 'max:200'],
         ]);
 
         $key = new AiKey([
@@ -43,6 +49,7 @@ class ApiKeyController extends Controller
             'etiqueta' => $validated['label'] ?? 'Personal',
             'clave' => $validated['key'] ?? '',
             'url' => $validated['url'] ?? null,
+            'modelo' => $validated['model'] ?? null,
         ]);
         $key->user_id = $request->user()->id;
 
@@ -57,6 +64,7 @@ class ApiKeyController extends Controller
             'isEnabled' => ['sometimes', 'boolean'],
             'key' => ['sometimes', 'string', 'min:8', 'max:500'],
             'url' => ['sometimes', 'nullable', 'url', 'max:500'],
+            'model' => ['sometimes', 'nullable', 'string', 'max:200'],
         ]);
 
         $apiKey->fill(array_filter([
@@ -66,6 +74,9 @@ class ApiKeyController extends Controller
         ], fn (mixed $value) => $value !== null));
         if (array_key_exists('url', $validated)) {
             $apiKey->url = $validated['url'];
+        }
+        if (array_key_exists('model', $validated)) {
+            $apiKey->modelo = $validated['model'];
         }
         if (isset($validated['key'])) {
             $apiKey->invalida = false;

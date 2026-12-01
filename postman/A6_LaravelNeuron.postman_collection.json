@@ -102,6 +102,26 @@
     {
       "key": "planT03",
       "value": ""
+    },
+    {
+      "key": "tokenCifrado",
+      "value": ""
+    },
+    {
+      "key": "tokenLuisCifrado",
+      "value": ""
+    },
+    {
+      "key": "secretoCifrado",
+      "value": ""
+    },
+    {
+      "key": "secretoCifradoAnterior",
+      "value": ""
+    },
+    {
+      "key": "claveCifradaId",
+      "value": ""
     }
   ],
   "item": [
@@ -1691,7 +1711,7 @@
     },
     {
       "name": "07 · Claves de IA y respaldo (T03)",
-      "description": "T03: claves de IA de cada usuario, cifradas, y un proveedor de respaldo si el principal falla. Usa el contrato del frontend (`{{apiUrl}}`, el tenant en `X-Tenant`), no /api/v1. Correr la carpeta en orden.\n\n**Gratis, con los proveedores falsos:** `apiUrl` apuntando al backend, `AGENT_BASE_URL` del backend al servidor falso, `claveIa` y `claveRespaldo` con cualquier texto de 8+ caracteres, `proveedorRespaldo` = `openai_compatible` y `urlRespaldo` = la URL del servidor falso. Las respuestas dicen qué proveedor contestó.\n\n**Con claves reales (gasta):** sin `AGENT_BASE_URL` en el backend, `claveIa` = tu clave de Anthropic, `claveRespaldo` = tu clave de OpenAI, `proveedorRespaldo` = `openai`, `urlRespaldo` vacía, y `AGENT_PROVIDERS=anthropic,openai` con `AGENT_OPENAI_MODEL` en el backend.\n\n\"Aprobar el plan\" prueba el riesgo 1: el turno sigue en otro proveedor con la llamada a herramienta de Anthropic en el historial. \"Restaurar\" deja las claves de demo como estaban.",
+      "description": "T03: claves de IA de cada usuario, cifradas, y un proveedor de respaldo si el principal falla. Usa el contrato del frontend (`{{apiUrl}}`, el tenant en `X-Tenant`), no /api/v1. Correr la carpeta en orden.\n\n**Gratis, con los proveedores falsos:** `apiUrl` apuntando al backend, `AGENT_BASE_URL` del backend al servidor falso, `claveIa` y `claveRespaldo` con cualquier texto de 8+ caracteres, `proveedorRespaldo` = `openai_compatible` y `urlRespaldo` = la URL del servidor falso (habilítalo con `php artisan ia:proveedores openai_compatible --modelo=gpt-fake --habilitar`). Las respuestas dicen qué proveedor contestó.\n\n**Con claves reales (gasta):** sin `AGENT_BASE_URL` en el backend, `claveIa` = tu clave de Anthropic, `claveRespaldo` = tu clave de OpenAI, `proveedorRespaldo` = `openai`, `urlRespaldo` vacía, y en el backend `php artisan ia:proveedores openai --modelo=<modelo> --habilitar`. Con OpenRouter: `proveedorRespaldo` = `openrouter` (su URL ya está en el catálogo).\n\n\"Aprobar el plan\" prueba el riesgo 1: el turno sigue en otro proveedor con la llamada a herramienta de Anthropic en el historial. \"Restaurar\" deja las claves de demo como estaban.",
       "item": [
         {
           "name": "Login demo",
@@ -1772,7 +1792,7 @@
                 "providers"
               ]
             },
-            "description": "Los de AGENT_PROVIDERS. El del respaldo (variable proveedorRespaldo) tiene que estar habilitado."
+            "description": "Los habilitados en el catálogo (php artisan ia:proveedores). El del respaldo (variable proveedorRespaldo) tiene que estar habilitado."
           },
           "event": [
             {
@@ -2792,6 +2812,487 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('sin claves de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('T03'))).to.have.length(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 · Clave cifrada (T03)",
+      "description": "T03: la clave de IA se guarda cifrada y nunca sale por la API. Cada corrida inventa un secreto nuevo y lo busca en todas las respuestas: al crearla, en la lista, al reemplazarla, en /api/v1 y como otro usuario. Solo debe aparecer enmascarado (los primeros 7 caracteres y los últimos 4).\n\nPostman no ve la base. Para ver que está cifrada ahí, después de \"Guardar una clave con un secreto conocido\" (antes de borrarla), en el Mac:\n\n```\nsqlite3 database/database.sqlite \"select id, etiqueta, substr(clave, 1, 60) from claves_ia\"\n```\n\nLa clave aparece como `eyJpdiI6…` (el cifrado de Laravel con la APP_KEY), nunca como `sk-ant-cifrado-…`.",
+      "item": [
+        {
+          "name": "Login demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/auth/login",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenCifrado', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guardar una clave con un secreto conocido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCifrado}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "description": "El pre-request inventa un secreto nuevo en cada corrida (sk-ant-cifrado-<uuid>), para buscarlo después en todas las respuestas.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"T03 cifrado\",\n  \"key\": \"{{secretoCifrado}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('secretoCifrado', 'sk-ant-cifrado-' + pm.variables.replaceIn('{{$randomUUID}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "const secret = pm.collectionVariables.get('secretoCifrado');",
+                  "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));",
+                  "const mask = s => s.slice(0, 7) + '…' + s.slice(-4);",
+                  "const key = pm.response.json().data;",
+                  "pm.test('solo vuelve enmascarada: el principio y el final', () => pm.expect(key.maskedKey).to.eql(mask(secret)));",
+                  "pm.test('no hay ningún campo con la clave', () => { pm.expect(key).to.not.have.property('key'); pm.expect(key).to.not.have.property('clave'); });",
+                  "pm.collectionVariables.set('claveCifradaId', key.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La lista tampoco la devuelve",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCifrado}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.collectionVariables.get('secretoCifrado');",
+                  "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));",
+                  "const mask = s => s.slice(0, 7) + '…' + s.slice(-4);",
+                  "const key = pm.response.json().data.find(k => k.id == pm.collectionVariables.get('claveCifradaId'));",
+                  "pm.test('está en la lista, enmascarada', () => pm.expect(key.maskedKey).to.eql(mask(secret)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reemplazarla",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCifrado}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{claveCifradaId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{claveCifradaId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"{{secretoCifrado}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('secretoCifradoAnterior', pm.collectionVariables.get('secretoCifrado'));",
+                  "pm.collectionVariables.set('secretoCifrado', 'sk-ant-cifrado-' + pm.variables.replaceIn('{{$randomUUID}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const secret = pm.collectionVariables.get('secretoCifrado');",
+                  "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));",
+                  "const mask = s => s.slice(0, 7) + '…' + s.slice(-4);",
+                  "pm.test('tampoco la anterior', () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('secretoCifradoAnterior')));",
+                  "pm.test('la máscara es la de la nueva', () => pm.expect(pm.response.json().data.maskedKey).to.eql(mask(secret)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La API v1 tampoco la devuelve",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCifrado}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tenants",
+                "{{tenant}}",
+                "clave-ia"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const secret = pm.collectionVariables.get('secretoCifrado');",
+                  "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));",
+                  "pm.test('solo dice si hay clave', () => pm.expect(pm.response.json()).to.have.keys('proveedor', 'configurada', 'actualizadaEn'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login luis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/auth/login",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"luis@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenLuisCifrado', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Luis no ve la clave de demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLuisCifrado}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.collectionVariables.get('secretoCifrado');",
+                  "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));",
+                  "pm.test('no está en su lista', () => pm.expect(pm.response.json().data.map(k => k.id)).to.not.include(Number(pm.collectionVariables.get('claveCifradaId'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Luis no puede cambiarla",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLuisCifrado}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{claveCifradaId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{claveCifradaId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isEnabled\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404: no existe para él', () => pm.response.to.have.status(404));",
+                  "const secret = pm.collectionVariables.get('secretoCifrado');",
+                  "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Borrar la clave de la prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenCifrado}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{claveCifradaId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{claveCifradaId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204', () => pm.response.to.have.status(204));"
                 ]
               }
             }

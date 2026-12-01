@@ -11,12 +11,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Una clave de IA de un usuario: un proveedor, una etiqueta y, para Ollama o APIs compatibles con
- * OpenAI, la URL del servidor. Cifrada en la base y nunca serializada; hacia afuera solo sale enmascarada.
+ * Una clave de IA de un usuario: un proveedor del catálogo (proveedores_ia), una etiqueta y,
+ * opcionalmente, su propio modelo y la URL de su servidor (si el proveedor la requiere). Cifrada en la
+ * base y nunca serializada; hacia afuera solo sale enmascarada.
  *
  * `invalida` no es asignable: la pone el agente cuando el proveedor la rechaza, y se quita al reemplazarla.
  */
-#[Fillable(['proveedor', 'etiqueta', 'clave', 'url', 'habilitada'])]
+#[Fillable(['proveedor', 'etiqueta', 'clave', 'url', 'modelo', 'habilitada'])]
 #[Hidden(['clave'])]
 class AiKey extends Model
 {
@@ -34,9 +35,15 @@ class AiKey extends Model
     {
         return $this->belongsTo(User::class);
     }
+    /** @return BelongsTo<AiProvider, $this> */
+    public function provider(): BelongsTo
+    {
+        return $this->belongsTo(AiProvider::class, 'proveedor', 'nombre');
+    }
     /**
      * Las claves con las que el agente puede llamar al modelo, en el orden en que las prueba: habilitadas,
-     * no rechazadas por su proveedor, de los proveedores activos, de la más antigua a la más nueva.
+     * no rechazadas por su proveedor, de proveedores habilitados en el catálogo, de la más antigua a la
+     * más nueva.
      *
      * @param  Builder<self>  $query
      */
@@ -45,7 +52,7 @@ class AiKey extends Model
     {
         $query->where('habilitada', true)
             ->where('invalida', false)
-            ->whereIn('proveedor', config('agent.providers.enabled'))
+            ->whereHas('provider', fn (Builder $provider) => $provider->where('habilitado', true))
             ->orderBy('id');
     }
     /** El principio y el final de la clave, para que el usuario la reconozca sin exponerla. */

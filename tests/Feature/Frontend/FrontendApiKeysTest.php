@@ -26,7 +26,7 @@ class FrontendApiKeysTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['agent.providers.enabled' => ['anthropic', 'openai', 'ollama', 'openai_compatible']]);
+        $this->enableProviders('openai', 'ollama', 'openai_compatible');
         $this->tenant = Tenant::factory()->create(['slug' => 'yomar']);
         $this->ana = User::factory()->for($this->tenant)->create();
         Passport::actingAs($this->ana);
@@ -35,7 +35,8 @@ class FrontendApiKeysTest extends TestCase
     {
         $this->getJson('/api/providers', ['X-Tenant' => 'yomar'])
             ->assertOk()
-            ->assertExactJson(['data' => [['name' => 'anthropic'], ['name' => 'openai'], ['name' => 'ollama'], ['name' => 'openai_compatible']]]);
+            ->assertJsonPath('data.*.name', ['anthropic', 'openai', 'openai_compatible', 'ollama'])
+            ->assertJsonPath('data.2', ['name' => 'openai_compatible', 'needsUrl' => true, 'defaultModel' => 'modelo-de-prueba']);
     }
     public function test_a_key_is_stored_encrypted_and_only_its_mask_comes_back(): void
     {
