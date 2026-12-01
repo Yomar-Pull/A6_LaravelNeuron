@@ -1,10 +1,9 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "yomar-pull/a6-laravel-neuron",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
-    "license": "MIT",
+    "description": "Alternativa 6: agente con NeuronAI dentro de Laravel, sin Pi ni bridge.",
+    "license": "proprietary",
     "require": {
         "php": "^8.3",
         "amphp/amp": "^3.1.1",
