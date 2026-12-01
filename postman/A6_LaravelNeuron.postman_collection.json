@@ -62,6 +62,46 @@
     {
       "key": "approvalParalelo",
       "value": ""
+    },
+    {
+      "key": "apiUrl",
+      "value": "http://localhost:9292/api"
+    },
+    {
+      "key": "claveRespaldo",
+      "value": ""
+    },
+    {
+      "key": "proveedorRespaldo",
+      "value": "openai_compatible"
+    },
+    {
+      "key": "urlRespaldo",
+      "value": "http://127.0.0.1:8090/v1"
+    },
+    {
+      "key": "tokenT03",
+      "value": ""
+    },
+    {
+      "key": "tokenLuisT03",
+      "value": ""
+    },
+    {
+      "key": "clavePrincipalId",
+      "value": ""
+    },
+    {
+      "key": "claveRespaldoId",
+      "value": ""
+    },
+    {
+      "key": "clavesApagadas",
+      "value": "[]"
+    },
+    {
+      "key": "planT03",
+      "value": ""
     }
   ],
   "item": [
@@ -1642,6 +1682,1116 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('403: no es su tenant', () => pm.expect(pm.response.code).to.be.oneOf([403, 404]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 · Claves de IA y respaldo (T03)",
+      "description": "T03: claves de IA de cada usuario, cifradas, y un proveedor de respaldo si el principal falla. Usa el contrato del frontend (`{{apiUrl}}`, el tenant en `X-Tenant`), no /api/v1. Correr la carpeta en orden.\n\n**Gratis, con los proveedores falsos:** `apiUrl` apuntando al backend, `AGENT_BASE_URL` del backend al servidor falso, `claveIa` y `claveRespaldo` con cualquier texto de 8+ caracteres, `proveedorRespaldo` = `openai_compatible` y `urlRespaldo` = la URL del servidor falso. Las respuestas dicen qué proveedor contestó.\n\n**Con claves reales (gasta):** sin `AGENT_BASE_URL` en el backend, `claveIa` = tu clave de Anthropic, `claveRespaldo` = tu clave de OpenAI, `proveedorRespaldo` = `openai`, `urlRespaldo` vacía, y `AGENT_PROVIDERS=anthropic,openai` con `AGENT_OPENAI_MODEL` en el backend.\n\n\"Aprobar el plan\" prueba el riesgo 1: el turno sigue en otro proveedor con la llamada a herramienta de Anthropic en el historial. \"Restaurar\" deja las claves de demo como estaban.",
+      "item": [
+        {
+          "name": "Login demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/auth/login",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login del contrato del frontend: el tenant va en el header X-Tenant.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: entrega un token', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenT03', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Proveedores habilitados",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/providers",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "providers"
+              ]
+            },
+            "description": "Los de AGENT_PROVIDERS. El del respaldo (variable proveedorRespaldo) tiene que estar habilitado."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const names = pm.response.json().data.map(p => p.name);",
+                  "pm.test('incluye anthropic y el del respaldo', () => {",
+                  "  pm.expect(names).to.include('anthropic');",
+                  "  pm.expect(names).to.include(pm.collectionVariables.get('proveedorRespaldo'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preparar: apagar mis otras claves",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "description": "Apaga las claves que ya tenía demo (para que el agente use solo las de esta prueba) y borra las de una corrida anterior. \"Restaurar\" las vuelve a encender."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.collectionVariables.get('apiUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.collectionVariables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT03'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "(async () => {",
+                  "  const keys = (await call('GET', '/me/api-keys')).json().data;",
+                  "  const off = [];",
+                  "  for (const key of keys) {",
+                  "    if (key.label.startsWith('T03')) { await call('DELETE', '/me/api-keys/' + key.id); continue; }",
+                  "    if (key.isEnabled) { await call('PATCH', '/me/api-keys/' + key.id, { isEnabled: false }); off.push(key.id); }",
+                  "  }",
+                  "  pm.collectionVariables.set('clavesApagadas', JSON.stringify(off));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ninguna otra clave queda encendida', () => pm.expect(pm.response.json().data.filter(k => k.isEnabled)).to.have.length(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear la clave principal (Anthropic)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"T03 principal\",\n  \"key\": \"{{claveIa}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "const key = pm.response.json().data;",
+                  "pm.test('solo devuelve la clave enmascarada', () => {",
+                  "  pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('claveIa'));",
+                  "  pm.expect(key.maskedKey).to.include('…');",
+                  "});",
+                  "pm.collectionVariables.set('clavePrincipalId', key.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear la clave de respaldo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"{{proveedorRespaldo}}\",\n  \"label\": \"T03 respaldo\",\n  \"key\": \"{{claveRespaldo}}\",\n  \"url\": \"{{urlRespaldo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('claveRespaldoId', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La misma etiqueta otra vez",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"T03 principal\",\n  \"key\": \"{{claveIa}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 CONFLICT', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('CONFLICT');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat con la principal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/chat",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "description": "Con los servidores falsos, la respuesta empieza con [Anthropic falso].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola, ¿quién responde?\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 en streaming, sin error', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.text()).to.include('event: done');",
+                  "  pm.expect(pm.response.text()).to.not.include('event: error');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Romper la principal (clave mala)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{clavePrincipalId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{clavePrincipalId}}"
+              ]
+            },
+            "description": "El proveedor la rechazará (401): el agente debe marcarla inválida y pasar al respaldo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"mala-clave-de-prueba-0000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat: responde el respaldo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/chat",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "description": "Con los servidores falsos, la respuesta empieza con [OpenAI falso]. En storage/logs/laravel.log queda \"se prueba la siguiente clave\".",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola otra vez\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 en streaming, sin error', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.text()).to.include('event: done');",
+                  "  pm.expect(pm.response.text()).to.not.include('event: error');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La principal quedó inválida",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const keys = Object.fromEntries(pm.response.json().data.map(k => [k.id, k]));",
+                  "pm.test('la principal está inválida', () => pm.expect(keys[pm.collectionVariables.get('clavePrincipalId')].isInvalid).to.be.true);",
+                  "pm.test('el respaldo sigue válido', () => pm.expect(keys[pm.collectionVariables.get('claveRespaldoId')].isInvalid).to.be.false);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reemplazar la principal",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{clavePrincipalId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{clavePrincipalId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"{{claveIa}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 y ya no está inválida', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.isInvalid).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedir un plan con la principal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/chat",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "description": "Con un modelo real puede pedir una aclaración en lugar de proponer el plan: repite o aclara el pedido.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hazme un plan: agrega un endpoint de salud en el repo api, con su prueba.\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 y propone un plan', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.text()).to.include('event: plan');",
+                  "});",
+                  "const match = pm.response.text().match(/event: plan\\ndata: (\\{.*\\})/);",
+                  "if (match) pm.collectionVariables.set('planT03', JSON.parse(match[1]).id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Apagar la principal",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{clavePrincipalId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{clavePrincipalId}}"
+              ]
+            },
+            "description": "Desde aquí todo lo responde el respaldo: el turno que sigue a la aprobación y las etapas.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isEnabled\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 y apagada', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.isEnabled).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aprobar el plan (sigue el respaldo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/plans/{{planT03}}/approve",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planT03}}",
+                "approve"
+              ]
+            },
+            "description": "Riesgo 1: el historial tiene la llamada a registrar_plan de Anthropic y el turno continúa en el otro proveedor. Si responde 200 sin error, el historial se tradujo bien."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 y en marcha', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(['running', 'completed']).to.include(pm.response.json().data.status);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver el plan (repetir hasta completed)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/plans/{{planT03}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planT03}}"
+              ]
+            },
+            "description": "Las etapas corren en los workers con la clave de respaldo. Si sale running, espera unos segundos y repite."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const plan = pm.response.json().data;",
+                  "pm.test('completed', () => pm.expect(plan.status).to.eql('completed'));",
+                  "pm.test('cada tarea tiene su resultado', () => plan.tasks.forEach(t => pm.expect(t.summary).to.be.a('string')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sin claves usables",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/chat",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "description": "El pre-request apaga también el respaldo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.collectionVariables.get('apiUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.collectionVariables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT03'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "call('PATCH', '/me/api-keys/' + pm.collectionVariables.get('claveRespaldoId'), { isEnabled: false });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 NO_AI_CREDENTIALS antes del stream', () => {",
+                  "  pm.response.to.have.status(422);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('NO_AI_CREDENTIALS');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login luis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/auth/login",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"luis@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenLuisT03', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Luis no ve las claves de demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLuisT03}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ids = pm.response.json().data.map(k => k.id);",
+                  "pm.test('ninguna de demo', () => {",
+                  "  pm.expect(ids).to.not.include(Number(pm.collectionVariables.get('clavePrincipalId')));",
+                  "  pm.expect(ids).to.not.include(Number(pm.collectionVariables.get('claveRespaldoId')));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Luis intenta cambiar una clave de demo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenLuisT03}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys/{{claveRespaldoId}}",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{claveRespaldoId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isEnabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404: no existe para él', () => {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restaurar las claves de demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT03}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiUrl}}/me/api-keys",
+              "host": [
+                "{{apiUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "description": "Borra las claves T03 y vuelve a encender las que demo tenía."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.collectionVariables.get('apiUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.collectionVariables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT03'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "(async () => {",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('T03')) await call('DELETE', '/me/api-keys/' + key.id);",
+                  "  }",
+                  "  for (const id of JSON.parse(pm.collectionVariables.get('clavesApagadas') || '[]')) {",
+                  "    await call('PATCH', '/me/api-keys/' + id, { isEnabled: true });",
+                  "  }",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sin claves de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('T03'))).to.have.length(0));"
                 ]
               }
             }

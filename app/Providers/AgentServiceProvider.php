@@ -2,10 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\AiKey;
 use App\Services\Agent\AiProviders;
-use App\Services\Agent\AnthropicProvider;
 use App\Services\Agent\ConversationAgent;
 use App\Services\Agent\ConversationTurn;
+use App\Services\Agent\ProviderFactory;
 use App\Services\Agent\StageAgent;
 use App\Services\Agent\Tools\ExecutionPlanTool;
 use App\Services\Plans\PlanCatalog;
@@ -29,14 +30,12 @@ class AgentServiceProvider extends ServiceProvider
     {
         // Siempre con la clave de un usuario: se pide a través de AiProviders, nunca sin ella.
         $this->app->bind(AIProviderInterface::class, function (Application $app, array $parameters) {
-            return new AnthropicProvider(
-                key: $parameters['key'] ?? throw new LogicException('El proveedor de IA se crea con la clave de un usuario: usa AiProviders.'),
-                model: config('agent.model.name'),
-                maxTokens: config('agent.model.max_tokens'),
-                baseUri: config('agent.model.base_url'),
-            );
+            /** @var AiKey $key */
+            $key = $parameters['aiKey'] ?? throw new LogicException('El proveedor de IA se crea con la clave de un usuario: usa AiProviders.');
+
+            return $app->make(ProviderFactory::class)->make($key->proveedor, (string) $key->clave, $key->url);
         });
-        $this->app->bind(AiProviders::class, fn (Application $app) => new AiProviders($app, config('agent.model.provider')));
+        $this->app->bind(AiProviders::class, fn (Application $app) => new AiProviders($app));
         $this->app->bind(PlanValidator::class, fn () => new PlanValidator(config('agent.plan_tool')));
         $this->app->bind(ExecutionPlanTool::class, fn (Application $app) => new ExecutionPlanTool(
             definitionPath: config('agent.plan_tool'),

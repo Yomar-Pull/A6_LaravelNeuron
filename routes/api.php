@@ -7,10 +7,12 @@ use App\Http\Controllers\Api\ConversationApprovalController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\ConversationMessageController;
 use App\Http\Controllers\Api\ConversationPlanController;
+use App\Http\Controllers\Frontend\ApiKeyController as FrontendApiKeyController;
 use App\Http\Controllers\Frontend\AuthController as FrontendAuthController;
 use App\Http\Controllers\Frontend\ChatController as FrontendChatController;
 use App\Http\Controllers\Frontend\ConversationController as FrontendConversationController;
 use App\Http\Controllers\Frontend\PlanController as FrontendPlanController;
+use App\Http\Controllers\Frontend\ProviderController as FrontendProviderController;
 use App\Http\Controllers\Frontend\StatusController as FrontendStatusController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +28,13 @@ Route::middleware('tenant.header')->name('frontend.')->group(function () {
     Route::middleware('auth:api')->group(function () {
         Route::post('/auth/logout', [FrontendAuthController::class, 'logout'])->name('auth.logout');
         Route::get('/me', [FrontendAuthController::class, 'me'])->name('me');
+        Route::get('/providers', FrontendProviderController::class)->name('providers');
+        Route::get('/me/api-keys', [FrontendApiKeyController::class, 'index'])->name('me.api-keys.index');
+        Route::post('/me/api-keys', [FrontendApiKeyController::class, 'store'])->name('me.api-keys.store');
+        Route::patch('/me/api-keys/{apiKey}', [FrontendApiKeyController::class, 'update'])
+            ->whereNumber('apiKey')->can('manage', 'apiKey')->name('me.api-keys.update');
+        Route::delete('/me/api-keys/{apiKey}', [FrontendApiKeyController::class, 'destroy'])
+            ->whereNumber('apiKey')->can('manage', 'apiKey')->name('me.api-keys.destroy');
         Route::post('/chat', FrontendChatController::class)->middleware('throttle:chat')->name('chat');
         Route::get('/conversations', [FrontendConversationController::class, 'index'])->name('conversations.index');
         Route::get('/conversations/{conversation}/messages', [FrontendConversationController::class, 'messages'])

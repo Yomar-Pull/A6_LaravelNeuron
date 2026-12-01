@@ -7,18 +7,26 @@ use Illuminate\Contracts\Container\Container;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
- * El proveedor de IA de un usuario, con SU clave. Se crea uno nuevo por agente: un mismo worker corre
- * una tras otra etapas de usuarios distintos, y ninguna reusa el proveedor ni la clave de la anterior.
- * La clave se busca en el tenant del contexto.
+ * El proveedor de IA de un usuario, con SUS claves: las usables en orden, unidas en un FallbackProvider
+ * que pasa a la siguiente si un proveedor falla. Se crea uno nuevo por agente: un mismo worker corre
+ * una tras otra etapas de usuarios distintos, y ninguna reusa el proveedor ni las claves de la anterior.
+ * Las claves se buscan en el tenant del contexto y solo las del usuario indicado.
  */
 final readonly class AiProviders
 {
-    public function __construct(private Container $container, private string $provider) {}
-    /** @throws MissingAiKey */
+    public function __construct(private Container $container) {}
+    /** @throws MissingAiKey si el usuario no tiene ninguna clave usable */
     public function for(int $userId): AIProviderInterface
     {
-        $key = AiKey::query()->where('user_id', $userId)->where('proveedor', $this->provider)->first()?->clave;
+        $keys = AiKey::query()->where('user_id', $userId)->usable()->get();
+        if ($keys->isEmpty()) {
+            throw new MissingAiKey;
+        }
 
-        return $this->container->make(AIProviderInterface::class, ['key' => $key ?? throw new MissingAiKey]);
+        // Se pasa el modelo y no la clave: así la clave descifrada no queda en los argumentos del contenedor.
+        return new FallbackProvider(
+            $keys->map(fn (AiKey $key) => [$key->id, $this->container->make(AIProviderInterface::class, ['aiKey' => $key])])->all(),
+            fn (int $keyId) => AiKey::query()->whereKey($keyId)->where('user_id', $userId)->update(['invalida' => true]),
+        );
     }
 }

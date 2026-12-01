@@ -9,11 +9,14 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * La clave de IA del usuario en el tenant de la ruta. Cada usuario gestiona solo la suya, y la API
- * nunca la devuelve: solo dice si está configurada.
+ * La clave 'Personal' del proveedor por defecto (AGENT_PROVIDER) del usuario, en el tenant de la ruta.
+ * Cada usuario gestiona solo la suya, y la API nunca la devuelve: solo dice si está configurada. Las
+ * demás claves (otros proveedores o etiquetas, para el respaldo) se gestionan en /api/me/api-keys.
  */
 class AiKeyController extends Controller
 {
+    private const LABEL = 'Personal';
+
     public function show(Request $request): JsonResponse
     {
         return self::respond($this->keyOf($request));
@@ -23,9 +26,11 @@ class AiKeyController extends Controller
         $validated = $request->validate([
             'clave' => ['required', 'string', 'min:20', 'max:500'],
         ]);
-        $key = $this->keyOf($request) ?? new AiKey(['proveedor' => config('agent.model.provider')]);
+        $key = $this->keyOf($request) ?? new AiKey(['proveedor' => config('agent.model.provider'), 'etiqueta' => self::LABEL]);
         $key->user_id = $request->user()->id;
         $key->clave = $validated['clave'];
+        // Una clave nueva vuelve a probarse aunque el proveedor haya rechazado la anterior.
+        $key->invalida = false;
         $key->save();
 
         return self::respond($key);
@@ -41,6 +46,7 @@ class AiKeyController extends Controller
         return AiKey::query()
             ->where('user_id', $request->user()->id)
             ->where('proveedor', config('agent.model.provider'))
+            ->where('etiqueta', self::LABEL)
             ->first();
     }
     private static function respond(?AiKey $key): JsonResponse

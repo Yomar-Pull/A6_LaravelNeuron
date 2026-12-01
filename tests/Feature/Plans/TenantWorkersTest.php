@@ -5,6 +5,7 @@ namespace Tests\Feature\Plans;
 use App\Enums\StageStatus;
 use App\Models\Agent;
 use App\Models\AgentMessage;
+use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
@@ -39,8 +40,10 @@ class TenantWorkersTest extends TestCase
     private string $database;
     private string $log;
     private string $keyLog;
-    /** @var array<int, string> la clave de cada usuario */
+    /** @var array<int, string> la clave que responde de cada usuario */
     private array $keys = [];
+    /** @var array<int, string> la clave de un proveedor caído de cada usuario, que el agente prueba primero */
+    private array $brokenKeys = [];
     /** @var array<string, string> */
     private array $env;
     /** @var list<Process> */
@@ -134,26 +137,41 @@ class TenantWorkersTest extends TestCase
         $this->assertSame(6, ExecutionPlan::withoutTenantScope()->where('estado', 'completado')->count());
         $this->assertEachCallUsedTheKeyOfItsUser();
     }
-    /** Cada llamada al modelo llegó con la clave de quien pidió el plan de esa etapa, nunca con otra. */
+    /**
+     * Cada llamada al modelo llegó con una clave de quien pidió el plan de esa etapa, nunca con la de otro:
+     * primero su clave caída (503) y, al fallar, su clave buena.
+     */
     private function assertEachCallUsedTheKeyOfItsUser(): void
     {
         $expected = [];
         foreach (ExecutionStage::withoutTenantScope()->get() as $stage) {
             $plan = ExecutionPlan::withoutTenantScope()->findOrFail($stage->plan_id);
-            $expected[$stage->prompt] = $this->keys[Conversation::withoutTenantScope()->findOrFail($plan->conversacion_id)->user_id];
+            $userId = Conversation::withoutTenantScope()->findOrFail($plan->conversacion_id)->user_id;
+            $expected[$stage->prompt] = [$this->brokenKeys[$userId], $this->keys[$userId]];
         }
         $calls = array_filter(explode("\n", (string) file_get_contents($this->keyLog)));
-        $this->assertGreaterThanOrEqual(24, count($calls));
+        // 24 etapas: cada una prueba su clave caída y después la buena.
+        $this->assertGreaterThanOrEqual(48, count($calls));
+        $broken = 0;
         foreach ($calls as $call) {
             [$prompt, $key] = explode("\t", $call);
-            $this->assertSame($expected[$prompt], $key, "La etapa \"{$prompt}\" llamó al modelo con la clave de otro usuario.");
+            $this->assertContains($key, $expected[$prompt], "La etapa \"{$prompt}\" llamó al modelo con la clave de otro usuario.");
+            $broken += (int) ($key === $expected[$prompt][0]);
         }
-        $this->assertCount(3, array_unique(array_values($expected)));
+        // Cada etapa probó antes la clave caída de su usuario: el respaldo sí se usó.
+        $this->assertGreaterThanOrEqual(24, $broken);
+        // Tres usuarios, dos claves cada uno.
+        $this->assertCount(6, array_unique(array_merge(...array_values($expected))));
     }
-    /** Una conversación del usuario, que antes configura su propia clave de IA. */
+    /**
+     * Una conversación del usuario, que antes configura dos claves de IA: una de un proveedor caído y,
+     * de respaldo, una que responde.
+     */
     private function conversationOf(Tenant $tenant, User $user): Conversation
     {
         app(TenantContext::class)->set($tenant);
+        $this->brokenKeys[$user->id] = "caida-de-{$user->id}-".str_repeat('x', 20);
+        AiKey::forceCreate(['tenant_id' => $tenant->id, 'user_id' => $user->id, 'proveedor' => 'anthropic', 'etiqueta' => 'Caida', 'clave' => $this->brokenKeys[$user->id]]);
         $this->keys[$user->id] = "clave-de-{$user->id}-".str_repeat('x', 20);
         $this->giveAiKey($user, $this->keys[$user->id]);
 
