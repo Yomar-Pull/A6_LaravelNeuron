@@ -29,7 +29,5 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
-        <!-- Un .env local no cambia el cliente de los tests; los que prueban Amp lo piden explícitamente. -->
-        <env name="AGENT_HTTP_CLIENT" value="curl"/>
     </php>
 </phpunit>
