@@ -8,6 +8,9 @@ use App\Services\Agent\ConversationAgent;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\StageAgent;
 use App\Services\Agent\Tools\ExecutionPlanTool;
+use App\Services\Agent\Tools\ReadMemoryTool;
+use App\Services\Agent\Tools\SaveMemoryTool;
+use App\Services\Agent\Tools\SearchMemoryTool;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanProposals;
@@ -52,6 +55,7 @@ class AgentServiceProvider extends ServiceProvider
             historyTrimRatio: config('agent.model.history_trim_ratio'),
             leaseSeconds: config('agent.lease_seconds'),
             planTool: $app->make(ExecutionPlanTool::class),
+            memoryTools: [$app->make(SaveMemoryTool::class), $app->make(SearchMemoryTool::class), $app->make(ReadMemoryTool::class)],
         ));
         $this->app->bind(StageAgent::class, fn (Application $app) => new StageAgent(
             providers: $app->make(AiProviders::class),

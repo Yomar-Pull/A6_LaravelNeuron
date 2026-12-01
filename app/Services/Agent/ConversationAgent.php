@@ -6,6 +6,7 @@ use App\Models\AgentMessage;
 use App\Models\AgentRun;
 use App\Models\Conversation;
 use App\Services\Agent\Tools\ExecutionPlanTool;
+use App\Services\Agent\Tools\MemoryTool;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Exceptions\ToolException;
@@ -29,9 +30,13 @@ final readonly class ConversationAgent
         private float $historyTrimRatio,
         private int $leaseSeconds,
         private ExecutionPlanTool $planTool,
+        /** @var list<MemoryTool> guardar_memoria, buscar_memoria y leer_memoria */
+        private array $memoryTools,
     ) {}
     public function for(Conversation $conversation): Agent
     {
+        $context = RunContext::for($conversation);
+
         return Agent::make()
             ->setThreadId($conversation->getKey())
             ->setAiProvider($this->providers->for($conversation->user_id))
@@ -41,7 +46,10 @@ final readonly class ConversationAgent
             ->setContextWindow($this->contextWindow)
             ->setHistoryTrimRatio($this->historyTrimRatio)
             ->setLeaseTimeout($this->leaseSeconds)
-            ->addTool($this->planTool->for(RunContext::for($conversation)))
+            ->addTool([
+                $this->planTool->for($context),
+                ...array_map(fn (MemoryTool $tool) => $tool->for($context), $this->memoryTools),
+            ])
             ->toolErrorHandler(self::toolFailure(...));
     }
     /**
