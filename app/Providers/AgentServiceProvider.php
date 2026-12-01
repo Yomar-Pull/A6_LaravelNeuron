@@ -10,6 +10,7 @@ use App\Services\Agent\StageAgent;
 use App\Services\Agent\Tools\ExecutionPlanTool;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
+use App\Services\Plans\PlanProposals;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
 use Illuminate\Contracts\Foundation\Application;
@@ -61,6 +62,7 @@ class AgentServiceProvider extends ServiceProvider
         ));
         $this->app->bind(ConversationTurn::class, fn (Application $app) => new ConversationTurn(
             agents: $app->make(ConversationAgent::class),
+            proposals: $app->make(PlanProposals::class),
             lockSeconds: config('agent.turn_lock_seconds'),
         ));
     }
