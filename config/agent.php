@@ -20,8 +20,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | El proveedor con el que responde el agente. La clave es la de cada usuario (tabla `claves_ia`) y
-| nunca sale de PHP. La ventana de contexto
-    | y el recorte se fijan aquí y no se dejan al valor por defecto de NeuronAI, que cambió en parches.
+    | nunca sale de PHP. Hoy solo se construye el proveedor de Anthropic (AgentServiceProvider). La
+    | ventana de contexto y el recorte se fijan aquí y no se dejan al valor por defecto de NeuronAI,
+    | que cambió en parches.
     |
     */
 

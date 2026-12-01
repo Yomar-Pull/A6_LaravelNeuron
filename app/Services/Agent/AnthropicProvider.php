@@ -10,7 +10,8 @@ use NeuronAI\Providers\Anthropic\Anthropic;
  */
 final class AnthropicProvider extends Anthropic
 {
-    public function __construct(string $key, string $model, int $maxTokens, ?string $baseUri = null)
+    // La clave no aparece en las trazas de error (los argumentos se muestran como SensitiveParameterValue).
+    public function __construct(#[\SensitiveParameter] string $key, string $model, int $maxTokens, ?string $baseUri = null)
     {
         parent::__construct(key: $key, model: $model, max_tokens: $maxTokens);
         if ($baseUri !== null && $baseUri !== '') {

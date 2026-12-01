@@ -5,10 +5,10 @@ namespace App\Services\Agent;
 use App\Models\Conversation;
 
 /**
- * Para quién corre una ejecución: tenant, usuario y conversación de la sesión de Laravel.
+ * Para quién corre una ejecución: tenant, usuario y conversación, tomados de la conversación.
  *
- * Lo fija PHP al arrancar y lo recibe cada herramienta; nunca pasa por JavaScript, así que ni el
- * modelo ni el runtime del agente pueden hacerse pasar por otro usuario.
+ * Lo fija Laravel al armar el agente y lo recibe cada herramienta; nunca sale de los argumentos del
+ * modelo, así que el modelo no puede hacerse pasar por otro usuario.
  */
 final readonly class RunContext
 {

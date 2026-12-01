@@ -1,58 +1,283 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# A6_LaravelNeuron
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Alternativa 6: **el agente corre en PHP con NeuronAI**, dentro de Laravel. No hay V8Js, ni Pi, ni
+servicio Node: Laravel llama al modelo directamente, guarda el historial en sus tablas y ejecuta el
+plan aprobado en workers de la cola. Laravel sigue siendo dueño de los permisos, las herramientas y
+las credenciales (cada usuario guarda su propia clave de IA, cifrada).
 
-## About Laravel
+Base: A1_LaravelP1 en `feature/endpoint-chat` sin lo que depende de Pi ni del bridge (tenancy,
+Passport, conversaciones, permisos y validación del plan se traen tal cual). NeuronAI fijado en
+`4.1.29`. Ver [Diferencias con A1](#diferencias-con-a1).
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Estado
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+| Rama | Qué cubre | Prueba |
+|---|---|---|
+| Heredado de A1 ✅ | Conversación ligada a usuario y tenant, login por token, permisos vigentes y validación del plan (T03, T04 de A1) | `AuthTest`, `ConversationTest`, `JsonErrorsTest`, `TenantAccessTest`, `TenantIsolationTest`, `PermissionSchemaTest`, `PlanCatalogTest`, `PlanValidatorTest`, `PlanRegistryTest` |
+| `feature/base-neuron` ✅ | Turno de conversación con NeuronAI: historial por tenant y un turno a la vez | `ConversationMemoryTest` |
+| `feature/plan-aprobacion` ✅ | Herramienta `registrar_plan` con aprobación del usuario; un error de herramienta vuelve al modelo | `PlanApprovalTest` |
+| `feature/etapas-paralelo` ✅ | Las etapas del plan aprobado corren en workers, en paralelo cuando no dependen entre sí | `PlanExecutionTest` |
+| `feature/prueba-paralelo` ✅ | Avance del plan por API; varias etapas a la vez con workers reales | `ParallelWorkersTest` |
+| `feature/prueba-async` ✅ | Muchos agentes en un proceso (Amp) y worker asíncrono `queue:work-async` | `AsyncAgentsTest`, `NonBlockingCommandsTest`, `AsyncWorkerTest` |
+| `feature/clave-por-usuario` ✅ | Clave de IA por usuario, cifrada; sin clave global | `AiKeyTest`, más casos en `ConversationMemoryTest`, `PlanExecutionTest`, `AsyncWorkerTest` |
+| `feature/solo-backend` | Sin frontend, README y comparación con A1; etapas de un usuario suspendido y `retry_after` alineado con el lease | Toda la suite: 121 pasan, 1 se salta (escala) |
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Lo que demuestran los tests:
 
-## Learning Laravel
+- **Conversación** (`ConversationMemoryTest`): el segundo mensaje continúa el primero (el modelo
+  recibe el historial); el historial queda en `mensajes_agente` con el `tenant_id` de la conversación y
+  otro tenant no lo ve; un segundo mensaje mientras la conversación responde da 409 sin llamar al
+  modelo, pero otras conversaciones del mismo usuario no esperan; un turno fallido da 502 sin
+  detalles y libera la conversación; borrar la conversación borra su historial; sin clave de IA, 422
+  y el modelo no se llama.
+- **Plan con aprobación** (`PlanApprovalTest`): un plan válido deja el turno en pausa hasta que el
+  usuario decide; aprobado, se registra y arranca; rechazado, no se registra y el modelo recibe el
+  motivo; uno inválido vuelve al modelo sin preguntar al usuario; un permiso quitado mientras espera
+  hace fallar la aprobación (`DESTINO_NO_AUTORIZADO`); un mensaje nuevo mientras espera da 409; una
+  decisión sin nada pendiente, 409; una herramienta inventada vuelve al modelo como error y el turno
+  sigue; un fallo interno se reporta y el modelo no ve detalles. El modelo solo ve sus agentes y
+  repositorios.
+- **Ejecución del plan** (`PlanExecutionTest`): las etapas independientes se encolan juntas y la que
+  depende de ellas espera a ambas y recibe sus respuestas; una etapa se encola una sola vez aunque
+  sus dependencias terminen dos veces; una etapa fallida cancela las que esperaban y falla el plan;
+  un reintento continúa la misma ejecución; un worker que muere después de que el agente respondió
+  no vuelve a llamar al modelo; sin la clave de quien pidió el plan, las etapas fallan sin llamar al
+  modelo; todo queda en el tenant y se borra con la conversación.
+- **Workers reales** (`ParallelWorkersTest`): con 3 `queue:work` las etapas de dos planes se
+  superponen en el tiempo. La prueba de 48 etapas en 48 workers solo corre con `PRUEBA_ESCALA=1`.
+- **Asíncrono** (`AsyncAgentsTest`, `NonBlockingCommandsTest`, `AsyncWorkerTest`): con el cliente
+  HTTP de Amp, 100 agentes corren a la vez en un proceso (~4,3 s con un modelo de 4 s); con curl van
+  en serie. `NonBlockingBashTool` deja correr 20 comandos de 3 s a la vez; el `BashTool` de NeuronAI
+  congela el proceso. `queue:work-async` corre 200 etapas de 2 tenants, sobrevive a un `SIGKILL` (otro
+  worker termina sin repetir lo hecho), cada historial queda en su tenant y cada llamada sale con la
+  clave de su usuario.
+- **Clave de IA** (`AiKeyTest`): la API nunca devuelve la clave, solo si está configurada; se guarda
+  cifrada en el tenant del usuario; configurarla otra vez la reemplaza; otro usuario del tenant no la
+  ve ni la borra.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+En los tests el modelo lo responde `FakeAIProvider` de NeuronAI (`TestCase::fakeModel()`), y la clave
+la pone `TestCase::giveAiKey()`. Las pruebas con procesos reales apuntan `AGENT_BASE_URL` a un
+servidor falso de Anthropic (`tests/Support/fake-anthropic.php`, `fake-anthropic-async.php`), sin red
+ni claves reales.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Cómo correrlo
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+Necesita PHP 8.4 o superior con `pdo_sqlite`, `pcntl` y `posix`. No hay Docker ni Node.
 
 ```bash
-composer require laravel/boost --dev
+composer setup                                # install, .env, key:generate, migrate
+php artisan passport:keys                     # claves en storage/ (fuera de git)
+php artisan migrate:fresh --seed              # yomar (demo, luis), otro-tenant (otro); contraseña `password`
+php artisan serve --port=9292                 # la API; Postman usa este puerto
+php artisan queue:work                        # uno o varios: cada uno corre una etapa a la vez
+AGENT_HTTP_CLIENT=amp php artisan queue:work-async --concurrency=100   # o uno asíncrono: muchas a la vez
 
-php artisan boost:install
+php artisan test                              # ParallelWorkersTest de escala: PRUEBA_ESCALA=1
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Sin PHP local, los tests corren en un contenedor con PHP 8.4:
 
-## Contributing
+```bash
+docker run --rm -v "$PWD":/app -w /app --entrypoint sh <imagen-php-8.4> -c 'php artisan test'
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## API (tokens de Passport)
 
-## Code of Conduct
+```bash
+TOKEN=$(curl -s -H 'Content-Type: application/json' -X POST http://127.0.0.1:9292/api/v1/auth/login \
+  -d '{"email":"luis@example.com","password":"password","cliente":"cli"}' | jq -r .token)
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  http://127.0.0.1:9292/api/v1/tenants/yomar/clave-ia -d '{"clave":"sk-ant-..."}'
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+| Ruta | Qué hace |
+|---|---|
+| `POST /api/v1/auth/login` | `{email, password, cliente}` → `{token, expiraEn, usuario}`: token de 8 h (igual que A1) |
+| `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | `{usuario, tenant}` del token; revocar ese token |
+| `GET/POST /api/v1/tenants/{slug}/conversaciones`, `GET …/conversaciones/{id}` | Conversaciones del usuario dentro de su tenant (igual que A1) |
+| `POST …/conversaciones/{id}/mensajes` | Un turno a partir de `{mensaje}` → `{conversacionId, respuesta, mensajes, aprobacionesPendientes}` (A1 devolvía `estado` y `motivo`) |
+| `POST …/conversaciones/{id}/aprobaciones` | `{decisiones: [{id, decision: aprobar\|rechazar, motivo?}]}` → retoma el turno en pausa; misma respuesta que `mensajes` |
+| `GET …/conversaciones/{id}/planes` | Planes de la conversación con cada etapa: `estado`, `iniciadaEn`, `terminadaEn`, `respuesta` |
+| `GET /api/v1/tenants/{slug}/catalogo` | Lo que el usuario puede delegar ahora (igual que A1) |
+| `GET/PUT/DELETE /api/v1/tenants/{slug}/clave-ia` | Clave de IA del usuario: `{clave}` al guardar; la respuesta solo dice `{proveedor, configurada, actualizadaEn}` |
 
-## Security Vulnerabilities
+Errores del agente (`bootstrap/app.php`): fallo del modelo → 502 con un motivo genérico (el detalle
+va al log); sin clave de IA → 422; conversación ocupada, esperando una decisión o sin nada que
+decidir → 409.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+La tenancy es la de A1 sin cambios (`EnsureTenantMember`, `BelongsToTenant`, claves compuestas,
+`ConversationPolicy`), con una diferencia: `TenantContext` guarda el tenant **por fiber**, para que
+los jobs que comparten proceso en `queue:work-async` no se crucen. Las herramientas reciben un
+`RunContext` (tenant, usuario, conversación) que fija Laravel, no el modelo.
 
-## License
+### Permisos y planes
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Igual que T04 de A1 (`permisos`, `PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`, mismos
+códigos de rechazo y huella). Cambia la herramienta:
+
+- **Herramienta `registrar_plan`** (`app/Services/Agent/Tools/ExecutionPlanTool.php`, antes
+  `pi_durable_pipeline`): el esquema solo admite los agentes y repositorios del usuario. Si el plan es
+  válido, NeuronAI pausa el turno (guardado en `ejecuciones_agente`) y pide aprobación; si no, el
+  rechazo vuelve al modelo sin pasar por el usuario. Al aprobarlo se vuelve a leer el catálogo y a
+  validar, se registra y arranca.
+- **Ejecución** (`app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`): el plan crea
+  sus etapas en `etapas_ejecucion` y encola las que no dependen de otras. Cada etapa se reclama con
+  un `UPDATE` condicionado, así se encola una sola vez. Al terminar una, se encolan las que ya tienen
+  todas sus dependencias y reciben sus respuestas. Si una falla, se cancelan las que esperaban.
+- **Agente de la etapa** (`StageAgent`): hilo propio con el id de la etapa, instrucciones de
+  `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Hoy no tiene
+  herramientas: responde con texto.
+
+### Clave de IA por usuario
+
+`claves_ia` guarda una clave por usuario y proveedor, cifrada con `APP_KEY` (cast `encrypted`) y
+oculta en la serialización. `AiProviders::for($userId)` la busca dentro del tenant y construye el
+proveedor con ella; el payload de la cola solo lleva ids, nunca la clave. No hay clave global:
+sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
+
+## Workers y concurrencia
+
+- **Síncrono:** `php artisan queue:work`, una etapa a la vez por proceso. Varias a la vez = varios workers.
+- **Asíncrono:** `AGENT_HTTP_CLIENT=amp php artisan queue:work-async`. Cada job corre en un fiber y
+  las llamadas al modelo no bloquean el proceso. `NonBlockingBashTool` hace lo mismo con comandos.
+- **Reintentos:** `RunStageJob` usa el id de la etapa como id de la ejecución de NeuronAI: un
+  reintento continúa la misma ejecución, y si el worker murió después de que el agente respondió,
+  se toma ese resultado. Una ejecución tomada por un worker muerto se libera al vencer el lease
+  (`AGENT_LEASE_SECONDS`, 600 s).
+- **Tiempos:** el timeout de `RunStageJob` es el lease (`AGENT_LEASE_SECONDS`), y
+  `DB_QUEUE_RETRY_AFTER` tiene que ser mayor; si no se define, vale el lease más 60 s. Si fuera
+  menor, la cola entregaría la misma etapa a otro worker mientras la primera sigue corriendo. El lock
+  de un turno dura `AGENT_TURN_LOCK_SECONDS` (660).
+- **Quien pidió el plan:** cada etapa comprueba que el usuario y su tenant sigan activos antes de
+  llamar al modelo con su clave; si no, falla sin reintentos y cancela las que esperaban.
+- **SQLite** (`config/database.php`): `busy_timeout` 5 s, WAL y transacciones `IMMEDIATE`, para que
+  varios workers escriban a la vez.
+
+## Postman
+
+`postman/A6_LaravelNeuron.postman_collection.json` prueba A6 con el modelo real (servidor en el
+puerto 9292 y al menos dos workers, o uno asíncrono). Antes de empezar, pon tu clave en la variable
+`claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
+aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
+paralelo`, `06 · Aislamiento`.
+
+## Componentes del diagrama → archivos
+
+| Componente | Archivo |
+|---|---|
+| Agente de la conversación | `app/Services/Agent/ConversationAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
+| Agente de una etapa | `app/Services/Agent/StageAgent.php`; instrucciones en `resources/orquestador/instrucciones-etapa.md` |
+| Proveedor del modelo | `app/Services/Agent/AiProviders.php` (con la clave del usuario), `AnthropicProvider.php` (URL configurable) |
+| Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
+| Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
+| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`), `NonBlockingBashTool.php` |
+| Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
+| Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
+| Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
+| Ejecución del plan | `app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
+| Worker asíncrono | `app/Console/Commands/WorkQueueAsync.php` |
+| Tenancy | `app/Tenancy/` (`TenantContext` por fiber), `app/Http/Middleware/EnsureTenantMember.php`, `app/Models/Concerns/BelongsToTenant.php` |
+| API | `routes/api.php`, `app/Http/Controllers/Api/`, `app/Http/Resources/` |
+| Errores de la API | `bootstrap/app.php`; excepciones en `app/Services/Agent/` (`AgentTurnFailed`, `MissingAiKey`, `ConversationBusyException`, `ConversationAwaitingApproval`, `NoPendingApproval`) |
+
+## Diferencias con A1
+
+Comparación de A1 `origin/feature/endpoint-chat` (198 archivos) con A6 `feature/clave-por-usuario`
+(158), antes de quitar el frontend:
+
+| Grupo | Archivos | Qué es |
+|---|---|---|
+| Idénticos | 80 | Lo que no depende de Pi: tenancy, auth, permisos, validación del plan |
+| Modificados | 25 | Ajustes para cambiar Pi por NeuronAI |
+| Nuevos en A6 | 53 | Agente con NeuronAI, ejecución del plan, aprobación, clave por usuario |
+| Solo en A1 | 93 | Pi, V8Js, bridge Node y Docker |
+
+### Equivalencias A1 → A6
+
+| En A1 | En A6 |
+|---|---|
+| `app/Services/Pi/PiRunner.php`, `PiRunResult.php` | `app/Services/Agent/ConversationTurn.php`, `TurnResult.php` |
+| `app/Services/Pi/V8JsEngine.php`, `EventLoop.php`, `HostBridge.php`, `resources/pi/` | No existen: NeuronAI corre en PHP |
+| `app/Contracts/PiTool.php`, `app/Services/Pi/ToolRegistry.php` | Herramientas de NeuronAI que registra `ConversationAgent` |
+| `app/Services/Pi/Tools/ExecutionPlanTool.php` (`pi_durable_pipeline`) | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`, con aprobación) |
+| `app/Services/Pi/RunContext.php` | `app/Services/Agent/RunContext.php` |
+| `app/Services/Pi/PiRuntimeException.php` | `app/Services/Agent/AgentTurnFailed.php` |
+| `app/Providers/PiServiceProvider.php` | `app/Providers/AgentServiceProvider.php` |
+| `config/pi.php` | `config/agent.php` |
+| `app/Contracts/ProviderCredentials.php`, `app/Services/Pi/AuthFileCredentials.php` (`auth.json`) | `app/Models/AiKey.php`, `app/Services/Agent/AiProviders.php` (clave por usuario en la base) |
+| `app/Services/Bridge/*`, `node-bridge/`, `resources/bridge/`, `config/bridge.php` | No existen: `AnthropicProvider` llama al modelo directamente |
+| `compose.yaml`, `docker/php/` | No existen: PHP local |
+| `tests/Support/ScriptedModel.php`, `FakeBridgeTransport.php`, `FakeCredentials.php` | `FakeAIProvider` de NeuronAI (`TestCase::fakeModel`), `tests/Support/fake-anthropic*.php` |
+| `postman/A1_LaravelP1.postman_collection.json` | `postman/A6_LaravelNeuron.postman_collection.json` |
+
+### Idénticos (80)
+
+- `app/Enums/TenantStatus.php`, `UserStatus.php`
+- `app/Http/Controllers/Controller.php`; `Api/AuthController.php`, `CatalogController.php`, `ConversationController.php`
+- `app/Http/Middleware/EnsureTenantMember.php`
+- `app/Http/Resources/ConversationResource.php`, `TenantResource.php`, `UserResource.php`
+- `app/Models/Agent.php`, `Permission.php`, `Repository.php`, `Role.php`, `Tenant.php`, `User.php`, `Concerns/BelongsToTenant.php`
+- `app/Policies/ConversationPolicy.php`; `app/Providers/AppServiceProvider.php`
+- `app/Services/Plans/Catalog.php`, `PathRules.php`¹, `PlanCatalog.php`, `PlanRejected.php`, `PlanValidator.php`
+- `app/Tenancy/MissingTenantContext.php`, `TenantScope.php`
+- `config/` salvo `database.php` (y `agent.php`, nuevo): `app`, `auth`, `cache`, `filesystems`, `logging`, `mail`, `queue`, `services`, `session`
+- `database/factories/` (6), `database/seeders/DatabaseSeeder.php`
+- `database/migrations/`: tenants, users, cache, jobs, las 5 de OAuth, `permisos` y `planes_ejecucion`
+- `tests/Feature/Api/JsonErrorsTest.php`, `Auth/AuthTest.php`, `Plans/PermissionSchemaTest.php`, `Plans/PlanCatalogTest.php`, `Tenancy/TenantAccessTest.php`, `Tenancy/TenantIsolationTest.php`
+- Esqueleto: `artisan`, `public/`, `storage/**/.gitignore`, `bootstrap/cache/.gitignore`, `.editorconfig`, `.gitattributes`
+
+¹ `PathRules.php` y otros comentarios se tocaron después en `feature/solo-backend` para quitar menciones al bridge.
+
+### Modificados (25)
+
+| Archivo | Qué cambió y por qué |
+|---|---|
+| `bootstrap/app.php` | `PiRuntimeException` → `AgentTurnFailed` (502), `MissingAiKey` (422) y tres 409 de la conversación |
+| `bootstrap/providers.php` | `PiServiceProvider` → `AgentServiceProvider` |
+| `routes/api.php` | Nuevas `…/aprobaciones`, `…/planes` y `…/clave-ia` |
+| `routes/console.php` | Igual que A1 (purga diaria de tokens), recuperado en `feature/solo-backend` |
+| `routes/web.php` | Igual que A1 (`/` responde JSON) desde `feature/solo-backend` |
+| `app/Http/Controllers/Api/ConversationMessageController.php` | Usa `ConversationTurn`; responde `aprobacionesPendientes` en lugar de `estado` y `motivo` |
+| `app/Models/Conversation.php` | `#[ObservedBy(ConversationObserver::class)]`: borrar la conversación borra el historial del agente |
+| `app/Models/ExecutionPlan.php` | Cast `estado` → `PlanStatus` y relación `stages()`: el plan ahora se ejecuta |
+| `app/Services/Plans/PlanRegistry.php` | `RunContext` viene de `App\Services\Agent` |
+| `app/Tenancy/TenantContext.php` | El tenant se guarda por fiber (`WeakMap`), para el worker asíncrono |
+| `config/database.php` | SQLite con `busy_timeout`, WAL e `IMMEDIATE` para varios workers |
+| `database/migrations/…_create_conversaciones_table.php` | Sin `pi_conversacion_id`: el historial vive en `mensajes_agente` |
+| `resources/orquestador/herramienta-plan.json` | `pi_durable_pipeline` → `registrar_plan`; la tarea es la que recibe la etapa |
+| `resources/orquestador/instrucciones-planificacion.md` | El plan espera aprobación y luego corre en segundo plano |
+| `tests/TestCase.php` | `fakeModel()` y `giveAiKey()` en lugar de `scriptModel()` y `requireV8Js()` |
+| `tests/Feature/Api/ConversationTest.php` | Los casos de mensajes pasaron a `tests/Feature/Agent/` |
+| `tests/Feature/Plans/PlanRegistryTest.php`, `PlanValidatorTest.php` | `RunContext` y `config('agent.plan_tool')` |
+| `composer.json`, `composer.lock` | NeuronAI, Amp, `opis/json-schema` en `require`; sin pasos de npm |
+| `package.json` | En A1 compilaba Pi; en A6 se borró en `feature/solo-backend` |
+| `.env.example` | Variables del agente y de SQLite en lugar de `PI_*` y `BRIDGE_URL` |
+| `phpunit.xml` | Sin `PI_*`; fija `AGENT_HTTP_CLIENT=curl` |
+| `.gitignore` | Sin `node-bridge/node_modules` |
+| `README.md` | Este archivo |
+
+### Nuevos en A6 (53)
+
+- **Agente:** `app/Services/Agent/` (14 archivos: agentes, turno, proveedores, `RunContext`, excepciones, `Tools/`), `app/Providers/AgentServiceProvider.php`, `config/agent.php`
+- **Ejecución del plan:** `app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Console/Commands/WorkQueueAsync.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php`, `resources/orquestador/instrucciones-etapa.md`
+- **Historial de NeuronAI:** `app/Models/AgentMessage.php`, `AgentRun.php`, `app/Observers/ConversationObserver.php`
+- **Clave de IA:** `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php`
+- **API:** `ConversationApprovalController.php`, `ConversationPlanController.php`, `app/Http/Resources/ExecutionPlanResource.php`, `ExecutionStageResource.php`
+- **Migraciones:** `…_create_agente_tables.php` (`mensajes_agente`, `ejecuciones_agente`), `…_create_etapas_ejecucion_table.php`, `…_create_claves_ia_table.php`
+- **Tests:** `tests/Feature/Agent/` (4), `Api/AiKeyTest.php`, `Plans/AsyncWorkerTest.php`, `ParallelWorkersTest.php`, `PlanExecutionTest.php`, `tests/Support/fake-anthropic.php`, `fake-anthropic-async.php`
+- **Otros:** `postman/A6_LaravelNeuron.postman_collection.json`, `pint.json`
+
+### Solo en A1 (93)
+
+Pi y V8Js (`app/Services/Pi/`, `resources/pi/`, `config/pi.php`), el bridge (`app/Services/Bridge/`,
+`app/Contracts/`, `node-bridge/`, `resources/bridge/`, `config/bridge.php`), Docker (`compose.yaml`,
+`docker/`), `package-lock.json` y sus tests (`tests/Feature/Pi/`, `tests/Feature/Bridge/`,
+`BridgeMessagesTest`, `ExecutionPlanToolTest`, `CredentialExposureTest`, `tests/Support/` de A1).
+
+## Pendiente
+
+| Tema | Qué falta |
+|---|---|
+| Etapas que trabajan en el repositorio | `StageAgent` no tiene herramientas: falta darle acceso confinado a su repositorio y rutas |
+| Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
+| Worker asíncrono | `queue:work-async` no atiende `queue:restart`, señales ni límite de memoria como `queue:work` |

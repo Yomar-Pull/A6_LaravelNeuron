@@ -40,7 +40,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontReport(TenantNotFound::class);
         $exceptions->render(fn (Throwable $exception, Request $request) => FrontendError::appliesTo($request) ? FrontendError::response($exception) : null);
 
-        // Un fallo del agente se reporta (con su detalle) en el log y al cliente solo le llega el motivo.
+        // ConversationTurn reporta al log la excepción original de NeuronAI (con su detalle); aquí no se
+        // reporta otra vez y al cliente solo le llega el motivo.
         $exceptions->dontReport(AgentTurnFailed::class);
         $exceptions->render(fn (AgentTurnFailed $exception) => response()->json(['message' => $exception->getMessage()], 502));
         $exceptions->dontReport(MissingAiKey::class);
