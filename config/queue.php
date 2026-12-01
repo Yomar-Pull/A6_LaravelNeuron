@@ -40,7 +40,9 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
+            // Mayor que el timeout de RunStageJob (el lease del agente): si no, la cola entrega la misma
+            // etapa a otro worker mientras la primera sigue corriendo.
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', (int) env('AGENT_LEASE_SECONDS', 600) + 60),
             'after_commit' => false,
         ],
 

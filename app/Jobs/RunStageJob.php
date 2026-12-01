@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\ExecutionStage;
 use App\Models\Tenant;
+use App\Services\Agent\InactiveRequester;
 use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\StageAgent;
 use App\Services\Plans\PlanExecution;
@@ -29,11 +30,17 @@ class RunStageJob implements ShouldQueue
     /** Los `release()` mientras otro worker tiene la etapa también cuentan como intentos. */
     public int $tries = 10;
     public int $maxExceptions = 3;
-    /** Igual al lease de NeuronAI: si el job se corta, el reintento retoma la etapa cuando el lease vence. */
-    public int $timeout = 600;
+    /**
+     * Igual al lease de NeuronAI (`agent.lease_seconds`): si el job se corta, el reintento retoma la
+     * etapa cuando el lease vence. `retry_after` de la cola tiene que ser mayor.
+     */
+    public int $timeout;
     /** @var list<int> */
     public array $backoff = [10, 60];
-    public function __construct(public string $stageId, public string $tenantId) {}
+    public function __construct(public string $stageId, public string $tenantId)
+    {
+        $this->timeout = (int) config('agent.lease_seconds');
+    }
     public function handle(TenantContext $context, StageAgent $agents, PlanExecution $execution): void
     {
         $context->set(Tenant::query()->findOrFail($this->tenantId));
@@ -44,9 +51,10 @@ class RunStageJob implements ShouldQueue
         }
         try {
             $agent = $agents->for($stage);
-        } catch (MissingAiKey $missing) {
-            // Sin la clave de quien pidió el plan no hay a quién cobrarle: falla ya, sin reintentos.
-            $this->fail($missing);
+        } catch (MissingAiKey|InactiveRequester $refused) {
+            // Sin la clave de quien pidió el plan, o si ya no está activo, no se llama al modelo en su
+            // nombre: falla ya, sin reintentos.
+            $this->fail($refused);
 
             return;
         }

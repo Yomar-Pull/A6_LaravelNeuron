@@ -28,6 +28,7 @@ use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\ProviderException;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -123,6 +124,34 @@ class PlanExecutionTest extends TestCase
         $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
         $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
         $model->assertCallCount(0);
+    }
+    /** @return array<string, array{string}> */
+    public static function suspensions(): array
+    {
+        return ['usuario suspendido' => ['user'], 'tenant suspendido' => ['tenant']];
+    }
+    #[DataProvider('suspensions')]
+    public function test_the_stages_of_a_suspended_requester_fail_without_calling_the_model(string $suspended): void
+    {
+        $model = $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'));
+        // Se suspende después de aprobar el plan y antes de que corran sus etapas (la cola de los tests es sync).
+        $owner = $suspended === 'user' ? $this->conversation->user : $this->tenant;
+        $owner->forceFill(['estado' => 'suspendido'])->save();
+
+        $plan = $this->startPlan();
+
+        $this->assertSame(StageStatus::Failed, $this->stage('api')->estado);
+        $this->assertSame(StageStatus::Failed, $this->stage('web')->estado);
+        $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
+        $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+        $model->assertCallCount(0);
+    }
+    public function test_the_queue_does_not_hand_out_a_stage_again_while_it_is_running(): void
+    {
+        $job = new RunStageJob('etapa', $this->tenant->id);
+
+        $this->assertSame(config('agent.lease_seconds'), $job->timeout);
+        $this->assertGreaterThan($job->timeout, config('queue.connections.database.retry_after'));
     }
     public function test_a_retry_continues_the_same_run_of_the_stage_instead_of_starting_another(): void
     {
