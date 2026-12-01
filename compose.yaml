@@ -1,0 +1,43 @@
+# A6 en Docker: la API, Horizon (los workers de las etapas), el scheduler y Redis.
+# La base es SQLite en el repo (database/database.sqlite), compartida por el bind mount.
+x-php: &php
+  build: docker/php
+  image: a6-laravel-neuron-php
+  working_dir: /app
+  volumes:
+    - .:/app
+  environment:
+    REDIS_HOST: redis
+  depends_on:
+    - redis
+
+services:
+  app:
+    <<: *php
+    ports:
+      # Solo en localhost por defecto; APP_BIND=0.0.0.0 lo abre a la red. Postman usa el 9292.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-9292}:8000"
+    command: php artisan serve --host=0.0.0.0 --port=8000
+
+  # Los workers que corren las etapas en paralelo (config/horizon.php dice cuántos). No recarga el
+  # código: después de cambiar un job, `docker compose exec horizon php artisan horizon:terminate`.
+  horizon:
+    <<: *php
+    command: php artisan horizon
+    restart: unless-stopped
+    # Al detenerse, Horizon deja terminar las etapas en curso: más que el timeout de una etapa (600 s).
+    stop_grace_period: 11m
+
+  # Lo programado en routes/console.php: purga de tokens de Passport y métricas de Horizon.
+  scheduler:
+    <<: *php
+    command: php artisan schedule:work
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+
+volumes:
+  redis-data:
