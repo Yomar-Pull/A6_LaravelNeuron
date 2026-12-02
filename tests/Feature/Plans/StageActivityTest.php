@@ -92,6 +92,18 @@ class StageActivityTest extends TestCase
             && $event->broadcastOn()[0]->name === "private-tenant.{$this->tenant->id}.user.{$this->luis->id}");
     }
 
+    public function test_the_activity_goes_to_the_plan_that_runs_and_not_to_another_with_the_same_name(): void
+    {
+        Event::fake([PlanActivity::class]);
+        $this->fakeModel(new AssistantMessage('Listo.'));
+        $this->startPlan();
+        PlanProposal::factory()->create(['conversacion_id' => $this->conversation->id, 'pipeline_id' => 'uno', 'plan' => ['pipelineId' => 'uno', 'stages' => []]]);
+
+        $event = new PlanActivity(StageEvent::query()->firstOrFail());
+
+        $this->assertSame($this->proposal->id, $event->broadcastWith()['planId']);
+    }
+
     public function test_without_a_websocket_server_the_activity_is_not_broadcast(): void
     {
         Event::fake([PlanActivity::class]);

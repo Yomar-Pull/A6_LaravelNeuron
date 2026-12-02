@@ -31,11 +31,34 @@ final class PlanRegistry
             ['huella' => $fingerprint, 'plan' => $plan, 'validacion' => $validation],
         );
 
+        self::ensureSamePlan($record, $fingerprint);
+
+        return $record;
+    }
+
+    /**
+     * Antes de pedir la aprobación: un plan con el nombre de otro ya registrado nunca se podría registrar.
+     *
+     * @param  array<string, mixed>  $plan
+     *
+     * @throws PlanRejected
+     */
+    public function ensureRegistrable(array $plan, RunContext $context): void
+    {
+        $record = ExecutionPlan::query()
+            ->where('conversacion_id', $context->conversationId)
+            ->where('pipeline_id', $plan['pipelineId'])
+            ->first();
+        if ($record !== null) {
+            self::ensureSamePlan($record, self::fingerprint($plan));
+        }
+    }
+
+    private static function ensureSamePlan(ExecutionPlan $record, string $fingerprint): void
+    {
         if (! hash_equals($record->huella, $fingerprint)) {
             throw new PlanRejected('PLAN_CONFLICTIVO', 'Ese pipelineId ya tiene otro plan registrado en esta conversación; usa un identificador nuevo.', ['pipelineId' => $record->pipeline_id]);
         }
-
-        return $record;
     }
 
     /**

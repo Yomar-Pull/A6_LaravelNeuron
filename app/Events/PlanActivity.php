@@ -6,6 +6,7 @@ use App\Broadcasting\UserChannel;
 use App\Http\Resources\PlanEventResource;
 use App\Models\PlanProposal;
 use App\Models\StageEvent;
+use App\Services\Plans\PlanRegistry;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Broadcasting\ShouldRescue;
@@ -49,7 +50,7 @@ final class PlanActivity implements ShouldBroadcastNow, ShouldRescue
             && $this->planId() !== null;
     }
 
-    /** El id que conoce el frontend: el del plan propuesto. */
+    /** El id que conoce el frontend: el del plan propuesto, aunque haya otro con el mismo nombre. */
     private function planId(): ?int
     {
         $plan = $this->event->stage->plan;
@@ -58,6 +59,8 @@ final class PlanActivity implements ShouldBroadcastNow, ShouldRescue
             ->where('conversacion_id', $plan->conversacion_id)
             ->where('pipeline_id', $plan->pipeline_id)
             ->latest('id')
-            ->value('id'));
+            ->get()
+            ->first(fn (PlanProposal $proposal) => hash_equals($plan->huella, PlanRegistry::fingerprint($proposal->plan)))
+            ?->id);
     }
 }

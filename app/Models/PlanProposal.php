@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PlanProposalStatus;
+use App\Services\Plans\PlanRegistry;
 use Database\Factories\PlanProposalFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -69,6 +70,8 @@ class PlanProposal extends Model
         return ExecutionPlan::query()
             ->where('conversacion_id', $this->conversacion_id)
             ->where('pipeline_id', $this->pipeline_id)
+            // Otro plan con el mismo nombre no es este.
+            ->where('huella', PlanRegistry::fingerprint($this->plan))
             ->with('stages')
             ->first();
     }
