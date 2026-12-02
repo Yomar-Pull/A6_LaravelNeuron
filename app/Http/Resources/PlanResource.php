@@ -8,6 +8,7 @@ use App\Enums\StageStatus;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\PlanProposal;
+use App\Services\Plans\PermissionCatalog;
 use App\Services\Plans\PlanProposals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -17,7 +18,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * lo que propuso el agente; aprobado, su estado y el de sus tareas salen del ExecutionPlan y sus etapas.
  *
  * Diferencias con A5, que el contrato permite (solo se agregan campos o valores):
- * - Las tareas de A6 no tienen `action`, `area`, rama ni pull request: van en null.
+ * - Las tareas de A6 no tienen `area`, rama ni pull request: van en null.
  * - Cada tarea agrega `paths` (las rutas permitidas) y el estado `cancelled` (otra etapa falló).
  *
  * @mixin PlanProposal
@@ -79,7 +80,7 @@ class PlanResource extends JsonResource
             'key' => $task['id'],
             'agent' => $task['agent'],
             'repository' => $task['repository'],
-            'action' => null,
+            'action' => ($task['access'] ?? 'escribir') === 'leer' ? PermissionCatalog::READ : PermissionCatalog::WRITE,
             'area' => null,
             'instructions' => $task['prompt'],
             'integratesWith' => $task['dependsOn'] ?? [],

@@ -49,7 +49,7 @@ class PlanTest extends TestCase
             ->assertJsonPath('data.canApprove', true)
             ->assertJsonPath('data.title', 'web-1')
             ->assertJsonPath('data.tasks', [[
-                'key' => 'web', 'agent' => 'coder', 'repository' => 'web', 'action' => null, 'area' => null,
+                'key' => 'web', 'agent' => 'coder', 'repository' => 'web', 'action' => 'repository.write', 'area' => null,
                 'instructions' => 'Actualiza el formulario', 'integratesWith' => [], 'paths' => ['src/'], 'handoff' => null,
                 'status' => 'pending', 'phase' => null, 'attempts' => 0, 'maxAttempts' => 3, 'nextRetryAt' => null, 'branch' => null, 'pullRequestUrl' => null, 'summary' => null, 'error' => null,
             ]]);
