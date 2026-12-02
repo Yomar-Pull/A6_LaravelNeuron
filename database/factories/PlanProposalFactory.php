@@ -20,7 +20,6 @@ class PlanProposalFactory extends Factory
         $pipelineId = 'plan-'.fake()->unique()->numberBetween(1, 9999);
 
         return [
-            'tenant_id' => fn (array $attributes) => Conversation::withoutTenantScope()->findOrFail($attributes['conversacion_id'])->tenant_id,
             'conversacion_id' => Conversation::factory(),
             'accion_id' => 'call-'.fake()->unique()->numberBetween(1, 9999),
             'pipeline_id' => $pipelineId,

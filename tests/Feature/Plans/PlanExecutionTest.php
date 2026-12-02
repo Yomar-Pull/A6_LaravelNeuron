@@ -19,8 +19,6 @@ use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -29,6 +27,7 @@ use NeuronAI\Exceptions\ProviderException;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -38,18 +37,16 @@ use Tests\TestCase;
  */
 class PlanExecutionTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
     private Tenant $tenant;
     private Conversation $conversation;
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($this->tenant);
+        $this->tenant = $this->seedAndEnterYomar();
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
-        $this->conversation = Conversation::factory()->for($this->tenant)->for($luis)->create();
+        $this->conversation = Conversation::factory()->for($luis)->create();
     }
     public function test_independent_stages_are_queued_together_and_the_dependent_one_waits_for_both(): void
     {
@@ -123,7 +120,7 @@ class PlanExecutionTest extends TestCase
     public function test_without_the_ai_key_of_who_asked_for_the_plan_its_stages_fail_without_calling_the_model(): void
     {
         $model = $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'));
-        AiKey::withoutTenantScope()->delete();
+        AiKey::query()->delete();
 
         $plan = $this->startPlan();
 
@@ -156,10 +153,10 @@ class PlanExecutionTest extends TestCase
     }
     public function test_the_queue_does_not_hand_out_a_stage_again_while_it_is_running(): void
     {
-        $job = new RunStageJob('etapa', $this->tenant->id);
+        $job = new RunStageJob('etapa');
 
         $this->assertSame(config('agent.lease_seconds'), $job->timeout);
-        $this->assertGreaterThan($job->timeout, config('queue.connections.database.retry_after'));
+        $this->assertGreaterThan($job->timeout, config('queue.connections.redis.retry_after'));
     }
     public function test_a_retry_continues_the_same_run_of_the_stage_instead_of_starting_another(): void
     {
@@ -217,13 +214,13 @@ class PlanExecutionTest extends TestCase
         $this->startPlan();
         $threads = ExecutionStage::query()->pluck('id')->all();
 
-        $this->assertSame([$this->tenant->id], ExecutionStage::withoutTenantScope()->distinct()->pluck('tenant_id')->all());
-        $this->assertSame([$this->tenant->id], AgentMessage::withoutTenantScope()->whereIn('thread_id', $threads)->distinct()->pluck('tenant_id')->all());
+        $this->assertSame([3, 6], [ExecutionStage::query()->count(), AgentMessage::query()->whereIn('thread_id', $threads)->count()]);
+        $this->assertSame([0, 0], Tenant::query()->findOrFail('otro-tenant')->run(fn () => [ExecutionStage::query()->count(), AgentMessage::query()->count()]));
 
         $this->conversation->delete();
 
-        $this->assertSame(0, ExecutionStage::withoutTenantScope()->count());
-        $this->assertSame(0, AgentMessage::withoutTenantScope()->whereIn('thread_id', $threads)->count());
+        $this->assertSame(0, ExecutionStage::query()->count());
+        $this->assertSame(0, AgentMessage::query()->whereIn('thread_id', $threads)->count());
     }
     private function startPlan(): ExecutionPlan
     {
@@ -233,7 +230,7 @@ class PlanExecutionTest extends TestCase
             ['id' => 'integrar', 'prompt' => 'Integra api y web', 'agent' => 'coder', 'repository' => 'web', 'dependsOn' => ['api', 'web'], 'paths' => ['src/']],
         ]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
         $record = app(PlanRegistry::class)->register($plan, $validation, $context);
         app(PlanExecution::class)->start($record);
 
@@ -250,12 +247,10 @@ class PlanExecutionTest extends TestCase
     private function runStage(string $stageId): void
     {
         app()->call([$this->jobFor($stageId), 'handle']);
-        // El worker termina el job y el siguiente empieza con un contexto nuevo.
-        app(TenantContext::class)->set($this->tenant);
     }
     private function jobFor(string $stageId): RunStageJob
     {
-        return new RunStageJob($this->stage($stageId)->id, $this->tenant->id);
+        return new RunStageJob($this->stage($stageId)->id);
     }
     private function stage(string $stageId): ExecutionStage
     {

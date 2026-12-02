@@ -3,7 +3,6 @@
 namespace Database\Factories;
 
 use App\Models\Memory;
-use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -18,8 +17,7 @@ class MemoryFactory extends Factory
     public function definition(): array
     {
         return [
-            'tenant_id' => Tenant::factory(),
-            'user_id' => fn (array $attributes) => User::factory()->for(Tenant::findOrFail($attributes['tenant_id']))->create()->id,
+            'user_id' => User::factory(),
             'repositorio' => null,
             'contenido' => fake()->sentence(),
         ];

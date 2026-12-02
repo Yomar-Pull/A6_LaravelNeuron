@@ -2,23 +2,26 @@
 
 namespace Tests\Feature\Agent;
 
+use App\Enums\PlanProposalStatus;
 use App\Enums\PlanStatus;
 use App\Enums\StageStatus;
 use App\Jobs\RunStageJob;
 use App\Models\AgentRun;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
+use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserPermission;
-use App\Tenancy\TenantContext;
+use App\Services\Agent\ConversationTurn;
+use App\Services\Agent\NoPendingApproval;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
@@ -26,6 +29,8 @@ use NeuronAI\Chat\Messages\ToolResultMessage;
 use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
+use Tests\Concerns\InteractsWithTenants;
+use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
 
 /**
@@ -37,18 +42,16 @@ use Tests\TestCase;
  */
 class PlanApprovalTest extends TestCase
 {
-    use RefreshDatabase;
-    private Tenant $tenant;
+    use InteractsWithTenants, ReadsServerEvents;
     private User $luis;
     private Conversation $conversation;
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
+        $this->seedAndEnterYomar();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($this->luis);
-        $this->conversation = Conversation::factory()->for($this->tenant)->for($this->luis)->create();
+        $this->conversation = Conversation::factory()->for($this->luis)->create();
         Passport::actingAs($this->luis);
     }
     public function test_a_valid_plan_waits_for_the_user_and_is_registered_once_approved(): void
@@ -60,27 +63,24 @@ class PlanApprovalTest extends TestCase
             new AssistantMessage('Listo, el plan quedó registrado.'),
         );
 
-        $this->send('Actualiza la web')
-            ->assertOk()
-            ->assertJsonPath('aprobacionesPendientes.0.id', 'call-1')
-            ->assertJsonPath('aprobacionesPendientes.0.herramienta', 'registrar_plan')
-            ->assertJsonPath('aprobacionesPendientes.0.argumentos', $this->plan());
+        $this->chat($this->conversation, 'Actualiza la web');
 
         // En pausa: nada registrado todavía, y la pausa vive en la base, no en el proceso.
-        $this->assertSame(0, ExecutionPlan::withoutTenantScope()->count());
-        $this->assertSame([$this->tenant->id], AgentRun::withoutTenantScope()->pluck('tenant_id')->unique()->values()->all());
+        $this->assertSame(['call-1', $this->plan()], [$this->pending()->accion_id, $this->pending()->plan]);
+        $this->assertSame(0, ExecutionPlan::query()->count());
+        $this->assertGreaterThan(0, AgentRun::query()->count());
         $model->assertCallCount(1);
 
-        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])
-            ->assertOk()
-            ->assertJsonPath('respuesta', 'Listo, el plan quedó registrado.')
-            ->assertJsonPath('aprobacionesPendientes', []);
+        $this->approve()->assertOk();
 
-        $plan = ExecutionPlan::withoutTenantScope()->sole();
-        $this->assertSame(['web-1', $this->conversation->id, $this->tenant->id], [$plan->pipeline_id, $plan->conversacion_id, $plan->tenant_id]);
+        $plan = ExecutionPlan::query()->sole();
+        $this->assertSame(['web-1', $this->conversation->id], [$plan->pipeline_id, $plan->conversacion_id]);
         $this->assertStringContainsString('"registrado":true', $this->toolResultSentTo($model));
         $this->assertSame([StageStatus::Completed], $plan->stages()->pluck('estado')->all());
+        $this->assertSame('Listo, el plan quedó registrado.', $this->lastAnswer());
+        $this->assertSame(0, Tenant::query()->findOrFail('otro-tenant')->run(fn () => ExecutionPlan::query()->count()));
     }
+
     public function test_a_second_plan_is_proposed_and_approved_while_the_first_one_is_still_running(): void
     {
         // Las etapas quedan en la cola sin correr: el plan A sigue en curso todo el test.
@@ -94,109 +94,114 @@ class PlanApprovalTest extends TestCase
             new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-2', $planB)]),
             new AssistantMessage('Plan B en marcha.'),
         );
-        $this->send('Actualiza la web')->assertOk();
-        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])->assertOk();
+        $this->chat($this->conversation, 'Actualiza la web');
+        $this->approve()->assertOk();
 
-        $this->send('Mientras tanto, expón el endpoint en la api')->assertOk()->assertJsonPath('aprobacionesPendientes.0.id', 'call-2');
-        $this->decide(['id' => 'call-2', 'decision' => 'aprobar'])->assertOk()->assertJsonPath('respuesta', 'Plan B en marcha.');
+        $this->chat($this->conversation, 'Mientras tanto, expón el endpoint en la api');
+        $this->approve()->assertOk();
 
+        $this->assertSame('Plan B en marcha.', $this->lastAnswer());
         $this->assertSame(
             ['api-1' => PlanStatus::Running, 'web-1' => PlanStatus::Running],
-            ExecutionPlan::withoutTenantScope()->orderBy('pipeline_id')->pluck('estado', 'pipeline_id')->all(),
+            ExecutionPlan::query()->orderBy('pipeline_id')->pluck('estado', 'pipeline_id')->all(),
         );
         Queue::assertPushed(RunStageJob::class, 2);
     }
+
     public function test_the_conversation_shows_its_plans_with_the_progress_of_each_stage(): void
     {
         $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Formulario actualizado.'), new AssistantMessage('Listo.'));
-        $this->send('Actualiza la web')->assertOk();
-        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])->assertOk();
+        $this->chat($this->conversation, 'Actualiza la web');
+        $this->approve()->assertOk();
 
-        $this->getJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/planes")
+        $this->getJson("/api/conversations/{$this->conversation->id}/plans")
             ->assertOk()
-            ->assertJsonPath('data.0.pipelineId', 'web-1')
-            ->assertJsonPath('data.0.estado', 'completado')
-            ->assertJsonPath('data.0.etapas.0.id', 'web')
-            ->assertJsonPath('data.0.etapas.0.estado', 'completada')
-            ->assertJsonPath('data.0.etapas.0.respuesta', 'Formulario actualizado.');
+            ->assertJsonPath('data.0.title', 'web-1')
+            ->assertJsonPath('data.0.status', 'completed')
+            ->assertJsonPath('data.0.tasks.0.key', 'web')
+            ->assertJsonPath('data.0.tasks.0.status', 'completed')
+            ->assertJsonPath('data.0.tasks.0.summary', 'Formulario actualizado.');
 
-        $other = User::factory()->for($this->tenant)->create();
-        Passport::actingAs($other);
-        $this->getJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/planes")->assertNotFound();
+        Passport::actingAs(User::factory()->create());
+        $this->getJson("/api/conversations/{$this->conversation->id}/plans")->assertNotFound();
     }
+
     public function test_a_rejected_plan_is_not_registered_and_the_model_receives_the_reason(): void
     {
         $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Entendido, lo replanteo.'));
-        $this->send('Actualiza la web')->assertOk();
+        $this->chat($this->conversation, 'Actualiza la web');
 
-        $this->decide(['id' => 'call-1', 'decision' => 'rechazar', 'motivo' => 'Primero revisa la API'])
-            ->assertOk()
-            ->assertJsonPath('respuesta', 'Entendido, lo replanteo.');
+        $this->postJson("/api/plans/{$this->pending()->id}/reject", ['reason' => 'Primero revisa la API'])->assertOk();
 
-        $this->assertSame(0, ExecutionPlan::withoutTenantScope()->count());
+        $this->assertSame('Entendido, lo replanteo.', $this->lastAnswer());
+        $this->assertSame(0, ExecutionPlan::query()->count());
         $this->assertStringContainsString('Primero revisa la API', $this->toolResultSentTo($model));
     }
+
     public function test_an_invalid_plan_goes_back_to_the_model_without_asking_the_user(): void
     {
-        $plan = $this->plan(agent: 'revisor');
-        $model = $this->fakeModel($this->proposes($plan), new AssistantMessage('No tienes el agente revisor.'));
+        $model = $this->fakeModel($this->proposes($this->plan(agent: 'revisor')), new AssistantMessage('No tienes el agente revisor.'));
 
-        $this->send('Revisa la web')
-            ->assertOk()
-            ->assertJsonPath('respuesta', 'No tienes el agente revisor.')
-            ->assertJsonPath('aprobacionesPendientes', []);
+        $events = $this->chat($this->conversation, 'Revisa la web');
 
-        $this->assertSame(0, ExecutionPlan::withoutTenantScope()->count());
+        $this->assertSame('No tienes el agente revisor.', self::answer($events));
+        $this->assertNotContains('plan', array_column($events, 0));
+        $this->assertSame([0, 0], [PlanProposal::query()->count(), ExecutionPlan::query()->count()]);
         $this->assertStringContainsString('PERMISOS_PLAN_RECHAZADOS', $this->toolResultSentTo($model));
     }
+
     public function test_a_permission_revoked_while_waiting_makes_the_approved_plan_fail(): void
     {
         $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Ya no tienes acceso a web.'));
-        $this->send('Actualiza la web')->assertOk()->assertJsonCount(1, 'aprobacionesPendientes');
-
-        app(TenantContext::class)->set($this->tenant);
+        $this->chat($this->conversation, 'Actualiza la web');
         UserPermission::query()->where('user_id', $this->luis->id)
             ->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))
             ->delete();
 
-        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])->assertOk();
+        // Directo al turno: la API ya lo frena antes (PlanTest); aquí se prueba la segunda validación.
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
 
-        $this->assertSame(0, ExecutionPlan::withoutTenantScope()->count());
+        $this->assertSame(0, ExecutionPlan::query()->count());
         $this->assertStringContainsString('DESTINO_NO_AUTORIZADO', $this->toolResultSentTo($model));
     }
+
     public function test_a_new_message_while_a_plan_waits_is_rejected(): void
     {
         $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('no debería llegar'));
-        $this->send('Actualiza la web')->assertOk();
+        $this->chat($this->conversation, 'Actualiza la web');
 
-        $this->send('¿Y ahora?')
+        $this->postJson('/api/chat', ['message' => '¿Y ahora?', 'conversationId' => $this->conversation->id])
             ->assertConflict()
-            ->assertJsonPath('message', 'La conversación espera que apruebes o rechaces el plan propuesto.');
+            ->assertJsonPath('error.message', 'La conversación espera que apruebes o rechaces el plan propuesto.');
 
         $model->assertCallCount(1);
     }
+
     public function test_a_decision_without_anything_pending_is_rejected(): void
     {
         $this->fakeModel(new AssistantMessage('Hola'));
-        $this->send('Hola')->assertOk();
+        $this->chat($this->conversation, 'Hola');
 
-        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])
-            ->assertConflict()
-            ->assertJsonPath('message', 'La conversación no tiene ninguna aprobación pendiente.');
+        $this->expectException(NoPendingApproval::class);
+
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
     }
+
     public function test_a_decision_for_something_that_is_not_pending_is_invalid(): void
     {
         $this->fakeModel($this->proposes($this->plan()));
-        $this->send('Actualiza la web')->assertOk();
+        $this->chat($this->conversation, 'Actualiza la web');
 
-        $this->decide(['id' => 'otra', 'decision' => 'aprobar'])->assertUnprocessable()->assertJsonValidationErrors('decisiones');
-        $this->decide(['id' => 'call-1', 'decision' => 'quizas'])->assertUnprocessable()->assertJsonValidationErrors('decisiones.0.decision');
+        $this->expectException(ValidationException::class);
+
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'otra', 'decision' => 'aprobar']]);
     }
+
     public function test_the_model_only_sees_the_agents_and_repositories_of_the_user(): void
     {
         $model = $this->fakeModel(new AssistantMessage('Hola'));
 
-        $this->send('Hola')->assertOk();
+        $this->chat($this->conversation, 'Hola');
 
         $model->assertSent(function (RequestRecord $record) {
             $stage = $record->tools[0]->getInputSchema()['properties']->stages->items->properties;
@@ -206,6 +211,7 @@ class PlanApprovalTest extends TestCase
                 && $stage->repository->enum === ['api', 'web'];
         });
     }
+
     public function test_a_tool_the_model_invents_goes_back_to_it_as_an_error_and_the_turn_continues(): void
     {
         $model = $this->fakeModel(
@@ -213,29 +219,45 @@ class PlanApprovalTest extends TestCase
             new AssistantMessage('Esa herramienta no existe; no puedo borrar repositorios.'),
         );
 
-        $this->send('Borra la web')
-            ->assertOk()
-            ->assertJsonPath('respuesta', 'Esa herramienta no existe; no puedo borrar repositorios.');
+        $events = $this->chat($this->conversation, 'Borra la web');
 
+        $this->assertSame('Esa herramienta no existe; no puedo borrar repositorios.', self::answer($events));
         $this->assertStringContainsString('borrar_repositorio is not registered', $this->toolResultSentTo($model));
     }
+
     public function test_an_internal_failure_of_the_tool_is_reported_and_the_model_gets_no_details(): void
     {
         Exceptions::fake();
         $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('No pude registrar el plan.'));
-        $this->send('Actualiza la web')->assertOk();
+        $this->chat($this->conversation, 'Actualiza la web');
         // La base falla justo al registrar el plan aprobado.
-        Schema::drop('planes_ejecucion');
+        DB::statement('drop table planes_ejecucion cascade');
 
-        $this->decide(['id' => 'call-1', 'decision' => 'aprobar'])
-            ->assertOk()
-            ->assertJsonPath('respuesta', 'No pude registrar el plan.');
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
 
+        $this->assertSame('No pude registrar el plan.', $this->lastAnswer());
         $result = $this->toolResultSentTo($model);
         $this->assertStringContainsString('falló por un error interno', $result);
         $this->assertStringNotContainsString('planes_ejecucion', $result);
         Exceptions::assertReported(QueryException::class);
     }
+
+    private function pending(): PlanProposal
+    {
+        return PlanProposal::query()->where('estado', PlanProposalStatus::Pending)->sole();
+    }
+
+    private function approve(): TestResponse
+    {
+        return $this->postJson("/api/plans/{$this->pending()->id}/approve");
+    }
+
+    /** Lo último que el agente dejó escrito en la conversación. */
+    private function lastAnswer(): string
+    {
+        return last($this->getJson("/api/conversations/{$this->conversation->id}/messages")->assertOk()->json('data'))['content'];
+    }
+
     private function proposes(array $plan): ToolCallMessage
     {
         return new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-1', $plan)]);
@@ -254,14 +276,5 @@ class PlanApprovalTest extends TestCase
         return ['pipelineId' => 'web-1', 'stages' => [
             ['id' => 'web', 'prompt' => 'Actualiza el formulario', 'agent' => $agent, 'repository' => 'web', 'dependsOn' => [], 'paths' => ['src/']],
         ]];
-    }
-    private function send(string $message): TestResponse
-    {
-        return $this->postJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/mensajes", ['mensaje' => $message]);
-    }
-    /** @param  array<string, mixed>  ...$decisions */
-    private function decide(array ...$decisions): TestResponse
-    {
-        return $this->postJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/aprobaciones", ['decisiones' => $decisions]);
     }
 }

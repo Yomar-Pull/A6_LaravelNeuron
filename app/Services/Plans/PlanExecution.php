@@ -105,7 +105,7 @@ final class PlanExecution
             $claimed = ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Pending)
                 ->update(['estado' => StageStatus::Queued]);
             if ($claimed === 1) {
-                RunStageJob::dispatch($stage->id, $plan->tenant_id)->afterCommit();
+                RunStageJob::dispatch($stage->id)->afterCommit();
             }
         }
     }

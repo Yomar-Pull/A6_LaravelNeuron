@@ -41,7 +41,7 @@ final readonly class PlanProposals
     }
 
     /**
-     * Marca los planes que el usuario decidió, por el endpoint del frontend o por /api/v1.
+     * Marca los planes que el usuario decidió.
      *
      * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
      */
@@ -66,7 +66,7 @@ final readonly class PlanProposals
     {
         $conversation = $plan->conversation;
         try {
-            $this->validator->validate($plan->plan, $this->catalog->for($conversation->tenant_id, $conversation->user_id));
+            $this->validator->validate($plan->plan, $this->catalog->for($conversation->user_id));
         } catch (PlanRejected $rejection) {
             return $rejection;
         }

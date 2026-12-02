@@ -7,16 +7,16 @@ use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\Role;
-use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Agent\RunContext;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -24,13 +24,14 @@ use Tests\TestCase;
  * aparte) y un "modelo" local que tarda unos segundos en responder, se mide en la base que se
  * superponen. Un plan nuevo no espera a que termine el que ya corre.
  *
- * Sin llave ni red: los workers hablan con tests/Support/fake-anthropic.php. Usa una base SQLite en
- * archivo, porque los workers no ven la base en memoria del test.
+ * Sin llave ni red: los workers hablan con tests/Support/fake-anthropic.php. Como en
+ * producción, la cola es Redis: la base 9 y un prefijo propio.
  */
 class ParallelWorkersTest extends TestCase
 {
+    use InteractsWithTenants;
+
     private const MODEL_SECONDS = 4;
-    private string $database;
     /** @var array<string, string> */
     private array $env;
     /** @var list<Process> */
@@ -38,30 +39,27 @@ class ParallelWorkersTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->database = tempnam(sys_get_temp_dir(), 'a6-paralelo-').'.sqlite';
-        touch($this->database);
+        $prefix = 'a6-prueba-'.Str::lower(Str::random(8)).':';
+        config([
+            'queue.default' => 'redis',
+            'database.redis.default.database' => 9,
+            'database.redis.options.prefix' => $prefix,
+        ]);
+        app('redis')->purge('default');
         $this->env = [
-            'APP_ENV' => 'testing',
-            'DB_CONNECTION' => 'sqlite',
-            'DB_DATABASE' => $this->database,
-            'QUEUE_CONNECTION' => 'database',
+            'QUEUE_CONNECTION' => 'redis',
+            'REDIS_DB' => '9',
+            'REDIS_PREFIX' => $prefix,
             'CACHE_STORE' => 'array',
-            'DB_QUEUE_RETRY_AFTER' => '660',
         ];
-        (new Process(['php', 'artisan', 'migrate:fresh', '--seed', '--force'], base_path(), $this->env))->mustRun();
-        config(['database.connections.sqlite.database' => $this->database, 'queue.default' => 'database']);
-        DB::purge('sqlite');
-        app(TenantContext::class)->set(Tenant::query()->where('slug', 'yomar')->firstOrFail());
+        $this->seedAndEnterYomar();
     }
     protected function tearDown(): void
     {
         foreach ($this->processes as $process) {
             $process->stop(2);
         }
-        DB::purge('sqlite');
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            @unlink($this->database.$suffix);
-        }
+        Redis::connection()->flushdb();
         parent::tearDown();
     }
     public function test_a_second_plan_runs_while_the_first_one_is_still_running(): void
@@ -69,7 +67,7 @@ class ParallelWorkersTest extends TestCase
         $this->startWorkers(3);
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
-        $conversation = Conversation::factory()->for($luis->tenant)->for($luis)->create();
+        $conversation = Conversation::factory()->for($luis)->create();
 
         $this->startPlan($conversation, 'plan-a', ['a1' => 'api', 'a2' => 'web']);
         $this->waitUntil(fn () => ExecutionStage::query()->where('estado', StageStatus::Running)->exists());
@@ -100,13 +98,12 @@ class ParallelWorkersTest extends TestCase
         $tasks = 4;
         $this->startWorkers($people * $tasks);
         $dev = Role::query()->where('slug', 'dev')->firstOrFail();
-        $tenant = app(TenantContext::class)->tenant();
         $startedAt = microtime(true);
         foreach (range(1, $people) as $person) {
-            $user = User::factory()->for($tenant)->create();
+            $user = User::factory()->create();
             $user->roles()->attach($dev);
             $this->giveAiKey($user);
-            $conversation = Conversation::factory()->for($tenant)->for($user)->create();
+            $conversation = Conversation::factory()->for($user)->create();
             $this->startPlan($conversation, "plan-{$person}", array_fill_keys(array_map(fn ($task) => "p{$person}-t{$task}", range(1, $tasks)), 'api'));
         }
 
@@ -131,7 +128,7 @@ class ParallelWorkersTest extends TestCase
             $this->start(['php', '-S', "127.0.0.1:{$port}", base_path('tests/Support/fake-anthropic.php')], [
                 'FAKE_ANTHROPIC_DELAY' => (string) self::MODEL_SECONDS,
             ]);
-            $this->start(['php', 'artisan', 'queue:work', '--sleep=1', '--max-time=120', "--name=prueba-{$worker}"], [
+            $this->start(['php', 'artisan', 'queue:work', 'redis', '--sleep=1', '--max-time=120', "--name=prueba-{$worker}"], [
                 ...$this->env,
                 'AGENT_BASE_URL' => "http://127.0.0.1:{$port}/v1",
             ]);
@@ -144,7 +141,7 @@ class ParallelWorkersTest extends TestCase
             'id' => $id, 'prompt' => "Trabajo de {$id}", 'agent' => 'coder', 'repository' => $repository, 'dependsOn' => [], 'paths' => ['src/'],
         ], array_keys($stages), $stages)];
         $context = RunContext::for($conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
     }
     private function waitUntil(callable $condition, int $seconds = 30): void

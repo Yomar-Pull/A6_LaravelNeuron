@@ -19,9 +19,7 @@ use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
 use Closure;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -34,6 +32,7 @@ use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\ExecutableFinder;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -45,7 +44,7 @@ use Tests\TestCase;
  */
 class StageCommandToolTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
     private Tenant $tenant;
     private Conversation $conversation;
     /** La carpeta temporal: el repo y, a su lado, lo que queda fuera de él. */
@@ -55,12 +54,10 @@ class StageCommandToolTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($this->tenant);
+        $this->tenant = $this->seedAndEnterYomar();
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
-        $this->conversation = Conversation::factory()->for($this->tenant)->for($luis)->create();
+        $this->conversation = Conversation::factory()->for($luis)->create();
 
         $this->base = sys_get_temp_dir().'/a6-comandos-'.bin2hex(random_bytes(4));
         File::makeDirectory("{$this->base}/repo/src", recursive: true);
@@ -159,7 +156,7 @@ class StageCommandToolTest extends TestCase
         Process::fake();
         config(['agent.commands.allowed.solo_coder' => ['description' => 'Solo coder.', 'program' => 'php', 'arguments' => [], 'agents' => ['coder']]]);
         $revisor = Agent::query()->where('slug', 'revisor')->value('id');
-        UserPermission::forceCreate(['tenant_id' => $this->tenant->id, 'user_id' => $this->conversation->user_id, 'agente_id' => $revisor]);
+        UserPermission::forceCreate(['user_id' => $this->conversation->user_id, 'agente_id' => $revisor]);
 
         $model = $this->runStage([['comando' => 'solo_coder']], agent: 'revisor');
 
@@ -277,7 +274,7 @@ class StageCommandToolTest extends TestCase
     {
         // Lo que Laravel carga del .env queda en $_ENV, y de ahí lo heredaría cualquier proceso hijo.
         $_ENV['SECRETO_DE_PRUEBA'] = 'no-debe-verse';
-        $this->assertSame('sqlite', getenv('DB_CONNECTION'));
+        $this->assertSame('pgsql', getenv('DB_CONNECTION'));
         config(['agent.commands.allowed' => ['entorno' => [
             'description' => 'Muestra su carpeta y lo que ve del entorno.',
             'program' => 'php',
@@ -355,12 +352,11 @@ class StageCommandToolTest extends TestCase
             ['id' => 'api', 'prompt' => 'Revisa el endpoint', 'agent' => $agent, 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']],
         ]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
         if ($afterApproval !== null) {
             $afterApproval();
         }
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
-        app(TenantContext::class)->set($this->tenant);
 
         return $model;
     }

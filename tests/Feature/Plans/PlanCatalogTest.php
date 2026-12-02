@@ -11,10 +11,9 @@ use App\Models\User;
 use App\Models\UserPermission;
 use App\Services\Plans\Catalog;
 use App\Services\Plans\PlanCatalog;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -24,16 +23,12 @@ use Tests\TestCase;
  */
 class PlanCatalogTest extends TestCase
 {
-    use RefreshDatabase;
-
-    private Tenant $yomar;
+    use InteractsWithTenants;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->yomar = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($this->yomar);
+        $this->seedAndEnterYomar();
     }
 
     public function test_a_user_gets_the_permissions_of_their_roles(): void
@@ -55,10 +50,10 @@ class PlanCatalogTest extends TestCase
 
     public function test_a_user_without_roles_gets_only_their_direct_permissions(): void
     {
-        $user = User::factory()->for($this->yomar)->create();
+        $user = User::factory()->create();
         UserPermission::create(['user_id' => $user->id, 'agente_id' => Agent::query()->where('slug', 'revisor')->value('id')]);
 
-        $catalog = app(PlanCatalog::class)->for($this->yomar->id, $user->id);
+        $catalog = app(PlanCatalog::class)->for($user->id);
 
         $this->assertSame(['revisor'], $catalog->agentSlugs());
         $this->assertSame([], $catalog->repositorySlugs());
@@ -75,15 +70,14 @@ class PlanCatalogTest extends TestCase
 
     public function test_the_permissions_of_another_tenant_do_not_count(): void
     {
-        $other = Tenant::query()->where('slug', 'otro-tenant')->firstOrFail();
-        $outsider = User::query()->where('email', 'otro@example.com')->firstOrFail();
+        $luisId = User::query()->where('email', 'luis@example.com')->value('id');
 
-        // Aunque se le pida con su id de usuario, en yomar no tiene nada.
-        $catalog = app(PlanCatalog::class)->for($this->yomar->id, $outsider->id);
-        $this->assertSame([], $catalog->agentSlugs());
-
-        app(TenantContext::class)->set($other);
-        $this->assertSame([], app(PlanCatalog::class)->for($other->id, User::query()->where('email', 'luis@example.com')->value('id'))->agentSlugs());
+        // En la otra empresa, un usuario con el mismo id que luis no tiene nada.
+        Tenant::query()->findOrFail('otro-tenant')->run(function () use ($luisId) {
+            User::query()->find($luisId) ?? User::factory()->create(['id' => $luisId]);
+            $catalog = app(PlanCatalog::class)->for($luisId);
+            $this->assertSame([[], []], [$catalog->agentSlugs(), $catalog->repositorySlugs()]);
+        });
     }
 
     public function test_the_number_of_queries_does_not_grow_with_the_roles(): void
@@ -95,7 +89,7 @@ class PlanCatalogTest extends TestCase
         }
 
         DB::enableQueryLog();
-        $catalog = app(PlanCatalog::class)->for($this->yomar->id, $luis->id);
+        $catalog = app(PlanCatalog::class)->for($luis->id);
 
         $this->assertCount(6, $catalog->agentSlugs());
         $this->assertCount(2, DB::getQueryLog());
@@ -105,24 +99,17 @@ class PlanCatalogTest extends TestCase
     {
         Passport::actingAs(User::query()->where('email', 'luis@example.com')->firstOrFail());
 
-        $response = $this->getJson('/api/v1/tenants/yomar/catalogo')
+        $response = $this->getJson('/api/me/catalog')
             ->assertOk()
-            ->assertJsonPath('data.agentes.0.id', 'coder')
-            ->assertJsonPath('data.repositorios', [['id' => 'api'], ['id' => 'web']]);
+            ->assertJsonPath('data.agents.0.id', 'coder')
+            ->assertJsonPath('data.repositories', [['id' => 'api'], ['id' => 'web']]);
 
         $this->assertStringNotContainsString('/repos/', $response->getContent());
         $this->assertStringNotContainsString('yomar/api', $response->getContent());
     }
 
-    public function test_the_catalog_of_another_tenant_is_not_reachable(): void
-    {
-        Passport::actingAs(User::query()->where('email', 'luis@example.com')->firstOrFail());
-
-        $this->getJson('/api/v1/tenants/otro-tenant/catalogo')->assertNotFound();
-    }
-
     private function catalogOf(string $email): Catalog
     {
-        return app(PlanCatalog::class)->for($this->yomar->id, User::query()->where('email', $email)->value('id'));
+        return app(PlanCatalog::class)->for(User::query()->where('email', $email)->value('id'));
     }
 }

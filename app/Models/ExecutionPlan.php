@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\PlanStatus;
-use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -13,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['conversacion_id', 'pipeline_id', 'huella', 'plan', 'validacion'])]
 class ExecutionPlan extends Model
 {
-    use BelongsToTenant, HasUlids;
+    use HasUlids;
 
     protected $table = 'planes_ejecucion';
 

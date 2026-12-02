@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
@@ -13,6 +12,5 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['partition', 'key', 'value'])]
 class AgentRun extends Model
 {
-    use BelongsToTenant;
     protected $table = 'ejecuciones_agente';
 }

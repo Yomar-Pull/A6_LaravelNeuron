@@ -3,8 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Laravel\Passport\ClientRepository;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -13,46 +12,52 @@ use Tests\TestCase;
  */
 class JsonErrorsTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->enterTenant($this->createTenant('yomar'));
+    }
 
     public function test_a_validation_error_is_json(): void
     {
-        $this->post('/api/v1/auth/login', ['email' => 'no-es-email'])
+        $this->post('/api/auth/login', ['email' => 'no-es-email'])
             ->assertUnprocessable()
             ->assertHeader('Content-Type', 'application/json')
-            ->assertJsonValidationErrors(['email', 'password', 'cliente']);
+            ->assertJsonPath('error.code', 'VALIDATION_ERROR')
+            ->assertJsonStructure(['error' => ['details' => ['email', 'password']]]);
     }
 
     public function test_wrong_credentials_are_json(): void
     {
         $user = User::factory()->create();
 
-        $this->post('/api/v1/auth/login', ['email' => $user->email, 'password' => 'otra', 'cliente' => 'postman'])
+        $this->post('/api/auth/login', ['email' => $user->email, 'password' => 'otra'])
             ->assertUnprocessable()
-            ->assertJsonPath('message', __('auth.failed'));
+            ->assertJsonPath('error.message', __('auth.failed'));
     }
 
     public function test_a_missing_token_is_json(): void
     {
-        $this->get('/api/v1/auth/me')
+        $this->get('/api/me')
             ->assertUnauthorized()
-            ->assertExactJson(['message' => 'Unauthenticated.']);
+            ->assertExactJson(['error' => ['code' => 'UNAUTHENTICATED', 'message' => 'Tu sesión no es válida o venció.']]);
     }
 
     public function test_an_unknown_route_is_json(): void
     {
-        $this->get('/api/v1/no-existe')
+        $this->get('/api/no-existe')
             ->assertNotFound()
             ->assertHeader('Content-Type', 'application/json');
     }
 
     public function test_a_successful_login_works_without_json_headers(): void
     {
-        app(ClientRepository::class)->createPersonalAccessGrantClient('api');
         $user = User::factory()->create();
 
-        $this->post('/api/v1/auth/login', ['email' => $user->email, 'password' => 'password', 'cliente' => 'postman'])
-            ->assertCreated()
-            ->assertJsonStructure(['token', 'expiraEn', 'usuario']);
+        $this->post('/api/auth/login', ['email' => $user->email, 'password' => 'password'])
+            ->assertOk()
+            ->assertJsonStructure(['token', 'expiresAt', 'user']);
     }
 }

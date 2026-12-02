@@ -4,34 +4,32 @@ namespace App\Models;
 
 use App\Enums\TenantStatus;
 use Database\Factories\TenantFactory;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use Stancl\Tenancy\Contracts\TenantWithDatabase;
+use Stancl\Tenancy\Database\Concerns\HasDatabase;
+use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
 
 /**
- * Organización. Sus usuarios entran por /api/v1/tenants/{slug}/…; un tenant se suspende, no se borra.
- * `estado` decide el acceso, así que no es asignable en masa: se cambia de forma explícita.
+ * Una empresa (stancl/tenancy): crearla crea su base de datos y borrarla la borra. Para quitarle el
+ * acceso sin perder sus datos se suspende (`estado`).
  */
-#[Fillable(['slug', 'nombre'])]
-class Tenant extends Model
+class Tenant extends BaseTenant implements TenantWithDatabase
 {
     /** @use HasFactory<TenantFactory> */
-    use HasFactory, HasUlids;
+    use HasDatabase, HasFactory;
 
-    /** Igual que el valor por defecto de la base, para que un tenant recién creado ya lo tenga. */
+    /** Igual que el valor por defecto de la base, para que una empresa recién creada ya lo tenga. */
     protected $attributes = ['estado' => 'activo'];
+
+    /** @return list<string> las columnas de verdad; el resto stancl lo guarda en `data` */
+    public static function getCustomColumns(): array
+    {
+        return ['id', 'nombre', 'estado'];
+    }
 
     /** @return array<string, string> */
     protected function casts(): array
     {
         return ['estado' => TenantStatus::class];
-    }
-
-    /** @return HasMany<User, $this> */
-    public function users(): HasMany
-    {
-        return $this->hasMany(User::class);
     }
 }

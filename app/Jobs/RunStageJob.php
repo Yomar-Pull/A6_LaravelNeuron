@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Models\ExecutionStage;
-use App\Models\Tenant;
 use App\Services\Agent\AgentLimitReached;
 use App\Services\Agent\InactiveRequester;
 use App\Services\Agent\MissingAiKey;
@@ -11,7 +10,6 @@ use App\Services\Agent\StageAgent;
 use App\Services\Agent\StagePermissionRevoked;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\StageActivity;
-use App\Tenancy\TenantContext;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use NeuronAI\Agent\Events\AgentStartEvent;
@@ -22,7 +20,8 @@ use NeuronAI\Workflow\WorkflowStatus;
 use Throwable;
 
 /**
- * Ejecuta una etapa en un worker. Varios workers ejecutan etapas distintas al mismo tiempo.
+ * Ejecuta una etapa en un worker. Varios workers ejecutan etapas distintas al mismo tiempo. stancl
+ * (QueueTenancyBootstrapper) guarda en el job la empresa que lo encoló y la restaura al ejecutarlo.
  *
  * La ejecución de NeuronAI se reserva con el id de la etapa: si el worker muere o el modelo falla, el
  * reintento continúa esa misma ejecución desde su último paso guardado, en lugar de empezar otra. Su
@@ -41,18 +40,17 @@ class RunStageJob implements ShouldQueue
     public int $timeout;
     /** @var list<int> */
     public array $backoff = [10, 60];
-    public function __construct(public string $stageId, public string $tenantId)
+    public function __construct(public string $stageId)
     {
         $this->timeout = (int) config('agent.lease_seconds');
     }
     /** En el dashboard de Horizon: filtrar por tenant o por etapa. @return list<string> */
     public function tags(): array
     {
-        return ["tenant:{$this->tenantId}", "etapa:{$this->stageId}"];
+        return ['tenant:'.tenant('id'), "etapa:{$this->stageId}"];
     }
-    public function handle(TenantContext $context, StageAgent $agents, PlanExecution $execution, StageActivity $activity): void
+    public function handle(StageAgent $agents, PlanExecution $execution, StageActivity $activity): void
     {
-        $context->set(Tenant::query()->findOrFail($this->tenantId));
         $stage = ExecutionStage::query()->findOrFail($this->stageId);
         // Una entrega repetida de una etapa que ya terminó no hace nada.
         if ($stage->estado->isFinished()) {
@@ -119,7 +117,6 @@ class RunStageJob implements ShouldQueue
     /** Agotados los intentos: la etapa falla y las que esperaban por ella se cancelan. */
     public function failed(?Throwable $exception = null): void
     {
-        app(TenantContext::class)->set(Tenant::query()->findOrFail($this->tenantId));
         $stage = ExecutionStage::query()->find($this->stageId);
         if ($stage !== null) {
             // Solo estos motivos son para el usuario; el de otro error puede traer datos internos.

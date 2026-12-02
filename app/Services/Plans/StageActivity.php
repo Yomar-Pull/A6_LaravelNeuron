@@ -3,7 +3,7 @@
 namespace App\Services\Plans;
 
 use App\Events\PlanActivity;
-use App\Http\Resources\Frontend\PlanEventResource;
+use App\Http\Resources\PlanEventResource;
 use App\Models\Conversation;
 use App\Models\ExecutionStage;
 use App\Models\PlanProposal;
@@ -124,7 +124,6 @@ final class StageActivity
             'herramienta' => $tool,
             'detalle' => $detail,
         ]);
-        $event->tenant_id = $stage->tenant_id;
         $event->save();
         $event->setRelation('stage', $stage);
         $this->notify($stage, $event);

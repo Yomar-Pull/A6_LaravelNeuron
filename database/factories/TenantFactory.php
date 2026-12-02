@@ -17,7 +17,7 @@ class TenantFactory extends Factory
     public function definition(): array
     {
         return [
-            'slug' => fake()->unique()->slug(2),
+            'id' => fake()->unique()->slug(2),
             'nombre' => fake()->company(),
             'estado' => TenantStatus::Active,
         ];

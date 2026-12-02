@@ -2,8 +2,6 @@
 
 namespace App\Services\Agent\Tools;
 
-use App\Enums\TenantStatus;
-use App\Enums\UserStatus;
 use App\Models\ExecutionStage;
 use App\Models\Repository;
 use App\Models\User;
@@ -46,13 +44,8 @@ abstract class StageTool extends Tool
      */
     protected function authorize(string $request): void
     {
-        $active = User::query()
-            ->whereKey($this->userId)
-            ->where('tenant_id', $this->stage->tenant_id)
-            ->where('estado', UserStatus::Active)
-            ->whereHas('tenant', fn ($tenant) => $tenant->where('estado', TenantStatus::Active))
-            ->exists();
-        $catalog = $this->catalog->for($this->stage->tenant_id, $this->userId);
+        $active = (bool) User::query()->find($this->userId)?->isActive();
+        $catalog = $this->catalog->for($this->userId);
         if (! $active || ! $catalog->hasAgent($this->stage->agente) || ! $catalog->hasRepository($this->stage->repositorio)
             || ! array_all($this->stage->rutas, fn (string $path) => $catalog->allows($this->stage->repositorio, $path, $this->stage->acceso))) {
             $this->log($request, 'PERMISO_REVOCADO');
@@ -88,7 +81,7 @@ abstract class StageTool extends Tool
     {
         Log::info($this->name === 'ejecutar_comando' ? 'Comando de etapa' : 'Lectura de etapa', [
             'etapa' => $this->stage->getKey(),
-            'tenant' => $this->stage->tenant_id,
+            'tenant' => tenant('id'),
             'usuario' => $this->userId,
             'agente' => $this->stage->agente,
             'comando' => $request,

@@ -16,8 +16,6 @@ use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -26,12 +24,13 @@ use NeuronAI\Chat\Messages\ContentBlocks\ReasoningContent;
 use NeuronAI\Chat\Messages\ContentBlocks\TextContent;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Tools\ToolCall;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /** T11: el estado y los reintentos de cada etapa, y su avance solo para el dueño del plan. */
 class StageActivityTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
 
     private Tenant $tenant;
 
@@ -44,12 +43,10 @@ class StageActivityTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($this->tenant);
+        $this->tenant = $this->seedAndEnterYomar();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($this->luis);
-        $this->conversation = Conversation::factory()->for($this->tenant)->for($this->luis)->create();
+        $this->conversation = Conversation::factory()->for($this->luis)->create();
         Passport::actingAs($this->luis);
     }
 
@@ -104,7 +101,7 @@ class StageActivityTest extends TestCase
         $stage = ExecutionStage::query()->sole();
         $this->assertSame([StageStatus::Retrying, 1], [$stage->estado, $stage->intentos]);
         $this->assertEqualsWithDelta(10, now()->diffInSeconds($stage->proximo_reintento_en), 2);
-        $task = $this->getJson("/api/plans/{$this->proposal->id}", ['X-Tenant' => 'yomar'])->json('data.tasks.0');
+        $task = $this->getJson("/api/plans/{$this->proposal->id}")->json('data.tasks.0');
         $this->assertSame(['retrying', 1, 3], [$task['status'], $task['attempts'], $task['maxAttempts']]);
 
         $this->travel(15)->seconds();
@@ -136,7 +133,7 @@ class StageActivityTest extends TestCase
     public function test_a_reason_the_user_can_fix_is_shown(): void
     {
         $this->fakeModel();
-        AiKey::withoutTenantScope()->delete();
+        AiKey::query()->delete();
 
         $this->startPlan();
 
@@ -149,20 +146,18 @@ class StageActivityTest extends TestCase
         $this->proposal = PlanProposal::factory()->create(['conversacion_id' => $this->conversation->id, 'pipeline_id' => 'uno', 'plan' => $plan]);
         $this->proposal->forceFill(['estado' => 'aprobado'])->save();
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
-        app(TenantContext::class)->set($this->tenant);
     }
 
     /** Un worker atiende un job. */
     private function work(): void
     {
         $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0]);
-        app(TenantContext::class)->set($this->tenant);
     }
 
     private function events(int $after = 0): TestResponse
     {
-        return $this->getJson("/api/plans/{$this->proposal->id}/events?after={$after}", ['X-Tenant' => 'yomar']);
+        return $this->getJson("/api/plans/{$this->proposal->id}/events?after={$after}");
     }
 }

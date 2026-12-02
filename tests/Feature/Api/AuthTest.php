@@ -1,0 +1,165 @@
+<?php
+
+namespace Tests\Feature\Api;
+
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Support\Carbon;
+use Illuminate\Testing\TestResponse;
+use Tests\Concerns\InteractsWithTenants;
+use Tests\TestCase;
+
+/**
+ * La sesión: un token de Passport que se obtiene con email y contraseña (POST /api/auth/login) en la
+ * empresa de `X-Tenant`, y que solo sirve en ella. Los errores llegan como `{"error": {"code", "message"}}`.
+ */
+class AuthTest extends TestCase
+{
+    use InteractsWithTenants;
+
+    private Tenant $tenant;
+
+    private User $user;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->tenant = $this->enterTenant($this->createTenant('yomar'));
+        $this->user = User::factory()->create(['email' => 'ana@example.com']);
+    }
+
+    public function test_status_confirms_the_tenant_of_the_header(): void
+    {
+        $this->getJson('/api/status')
+            ->assertOk()
+            ->assertExactJson(['status' => 'ok', 'tenant' => ['id' => 'yomar']]);
+    }
+
+    public function test_a_missing_or_unknown_tenant_is_tenant_not_found(): void
+    {
+        $this->postJson('/api/auth/login', ['email' => 'ana@example.com', 'password' => 'password'], ['X-Tenant' => 'nadie'])
+            ->assertNotFound()
+            ->assertExactJson(['error' => ['code' => 'TENANT_NOT_FOUND', 'message' => 'Esa empresa no existe.']]);
+
+        $this->withoutHeader('X-Tenant')->getJson('/api/status')->assertNotFound()->assertJsonPath('error.code', 'TENANT_NOT_FOUND');
+        // Ni en la dirección: solo cuenta el header.
+        $this->getJson('/api/status?tenant=yomar')->assertNotFound();
+    }
+
+    public function test_logging_in_returns_a_bearer_token_that_opens_the_session(): void
+    {
+        $response = $this->login(['deviceName' => 'Web'])
+            ->assertOk()
+            ->assertJsonPath('tokenType', 'Bearer')
+            ->assertJsonPath('user', ['id' => $this->user->id, 'name' => $this->user->name, 'email' => 'ana@example.com', 'createdAt' => $this->user->created_at->toIso8601String()]);
+
+        $this->assertSame('Web', $this->user->tokens()->sole()->name);
+        $this->withToken($response->json('token'))->getJson('/api/me')->assertOk()->assertJsonPath('data.email', 'ana@example.com');
+    }
+
+    public function test_a_password_token_lasts_eight_hours(): void
+    {
+        $response = $this->login()->assertOk();
+
+        $claims = json_decode(base64_decode(strtr(explode('.', $response->json('token'))[1], '-_', '+/')), true);
+        $this->assertEqualsWithDelta(8 * 60 * 60, $claims['exp'] - $claims['iat'], 1);
+        $this->assertEqualsWithDelta(now()->addHours(8)->timestamp, Carbon::parse($response->json('expiresAt'))->timestamp, 2);
+    }
+
+    public function test_a_wrong_password_an_unknown_user_and_a_user_of_another_tenant_get_the_same_error(): void
+    {
+        $this->createTenant('otro')->run(fn () => User::factory()->create(['email' => 'otro@example.com']));
+
+        $wrongPassword = $this->login(['password' => 'incorrecta'])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'VALIDATION_ERROR')
+            ->assertJsonPath('error.details.email.0', __('auth.failed'));
+        $unknown = $this->login(['email' => 'nadie@example.com'])->assertUnprocessable();
+        $otherTenant = $this->login(['email' => 'otro@example.com'])->assertUnprocessable();
+
+        $this->assertSame($wrongPassword->json(), $unknown->json());
+        $this->assertSame($wrongPassword->json(), $otherTenant->json());
+        $this->assertSame(0, $this->user->tokens()->count());
+    }
+
+    public function test_repeated_login_attempts_are_throttled(): void
+    {
+        foreach (range(1, 5) as $attempt) {
+            $this->login(['password' => 'otra'])->assertUnprocessable();
+        }
+
+        $this->login()->assertTooManyRequests()->assertJsonPath('error.code', 'TOO_MANY_REQUESTS');
+    }
+
+    public function test_a_real_token_only_works_with_the_tenant_that_issued_it(): void
+    {
+        $token = $this->login()->json('token');
+        // En la otra empresa hay un usuario con el mismo id y el mismo email.
+        $this->createTenant('otro')->run(fn () => User::factory()->create(['id' => $this->user->id, 'email' => 'ana@example.com']));
+        $this->forgetSession();
+
+        $this->withToken($token)->getJson('/api/me', ['X-Tenant' => 'otro'])->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
+        $this->forgetSession();
+        $this->withToken($token)->getJson('/api/me')->assertOk();
+    }
+
+    public function test_logging_out_revokes_that_token_and_leaves_the_other_sessions(): void
+    {
+        $web = $this->login(['deviceName' => 'Web'])->json('token');
+        $cli = $this->login(['deviceName' => 'CLI'])->json('token');
+
+        $this->withToken($web)->postJson('/api/auth/logout')->assertNoContent();
+        $this->forgetSession();
+
+        $this->withToken($web)->getJson('/api/me')->assertUnauthorized();
+        $this->forgetSession();
+        $this->withToken($cli)->getJson('/api/me')->assertOk();
+    }
+
+    public function test_logging_out_of_one_tenant_does_not_touch_the_other(): void
+    {
+        $this->createTenant('otro')->run(fn () => User::factory()->create(['email' => 'ana@example.com']));
+        $here = $this->login()->json('token');
+        $there = $this->postJson('/api/auth/login', ['email' => 'ana@example.com', 'password' => 'password'], ['X-Tenant' => 'otro'])->json('token');
+
+        $this->withToken($here)->postJson('/api/auth/logout')->assertNoContent();
+        $this->forgetSession();
+
+        $this->withToken($there)->getJson('/api/me', ['X-Tenant' => 'otro'])->assertOk();
+    }
+
+    public function test_the_api_requires_a_token(): void
+    {
+        $this->getJson('/api/me')->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
+        $this->postJson('/api/auth/logout')->assertUnauthorized();
+        $this->getJson('/api/conversations')->assertUnauthorized();
+        $this->postJson('/api/chat', ['message' => 'Hola'])->assertUnauthorized();
+    }
+
+    public function test_a_laravel_web_session_does_not_authenticate_the_api(): void
+    {
+        $this->actingAs($this->user, 'web');
+
+        $this->getJson('/api/me')->assertUnauthorized();
+    }
+
+    public function test_laravel_serves_no_login_page_nor_oauth_flow(): void
+    {
+        // Por ahora no hay OAuth: los tokens solo salen de /api/auth/login.
+        $this->get('/login')->assertNotFound();
+        $this->get('/oauth/authorize')->assertNotFound();
+        $this->postJson('/oauth/token', ['grant_type' => 'password'])->assertNotFound();
+    }
+
+    /** @param  array<string, string>  $data */
+    private function login(array $data = []): TestResponse
+    {
+        return $this->postJson('/api/auth/login', ['email' => 'ana@example.com', 'password' => 'password', ...$data]);
+    }
+
+    /** Entre peticiones del mismo test Laravel recuerda al usuario: en producción cada petición empieza de cero. */
+    private function forgetSession(): void
+    {
+        $this->app['auth']->forgetGuards();
+    }
+}

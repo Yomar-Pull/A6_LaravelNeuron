@@ -34,7 +34,7 @@ abstract class MemoryTool extends Tool
         return $tool;
     }
 
-    /** Las memorias del usuario de la conversación, en su tenant (BelongsToTenant). @return Builder<Memory> */
+    /** Las memorias del usuario de la conversación. @return Builder<Memory> */
     protected function memories(): Builder
     {
         return Memory::query()->ofUser($this->context->userId);
@@ -76,6 +76,6 @@ abstract class MemoryTool extends Tool
     /** @return list<string> */
     private function repositories(): array
     {
-        return $this->catalog->for($this->context->tenantId, $this->context->userId)->repositorySlugs();
+        return $this->catalog->for($this->context->userId)->repositorySlugs();
     }
 }

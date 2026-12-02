@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\StageStatus;
-use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -13,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['plan_id', 'etapa_id', 'agente', 'repositorio', 'prompt', 'acceso', 'rutas', 'depende_de'])]
 class ExecutionStage extends Model
 {
-    use BelongsToTenant, HasUlids;
+    use HasUlids;
     protected $table = 'etapas_ejecucion';
     protected function casts(): array
     {

@@ -6,10 +6,11 @@ use App\Models\AiKey;
 use App\Models\AiProvider;
 use App\Models\Conversation;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Testing\TestResponse;
+use App\Services\Agent\ConversationTurn;
+use App\Services\Agent\TurnResult;
 use Laravel\Passport\Passport;
 use Symfony\Component\Process\Process;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -25,7 +26,7 @@ use Tests\TestCase;
  */
 class ProviderSwitchTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
     private const PLAN = ['pipelineId' => 'web-1', 'stages' => [
         ['id' => 'web', 'prompt' => 'Actualiza el formulario', 'agent' => 'coder', 'repository' => 'web', 'dependsOn' => [], 'paths' => ['src/']],
     ]];
@@ -38,9 +39,9 @@ class ProviderSwitchTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
+        $this->seedAndEnterYomar();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
-        $this->conversation = Conversation::factory()->for($this->luis->tenant)->for($this->luis)->create();
+        $this->conversation = Conversation::factory()->for($this->luis)->create();
         $this->openAiLog = (string) tempnam(sys_get_temp_dir(), 'a6-openai-');
         $this->anthropicCalls = (string) tempnam(sys_get_temp_dir(), 'a6-anthropic-');
         $this->port = self::freePort();
@@ -64,11 +65,10 @@ class ProviderSwitchTest extends TestCase
         $this->key('openai_compatible', 'sk-openai-clave-de-luis-0000', "http://127.0.0.1:{$this->port}/v1");
 
         // Anthropic propone el plan y el turno queda esperando la decisión.
-        $this->send('Actualiza la web')->assertOk()->assertJsonPath('aprobacionesPendientes.0.id', 'toolu_01fake');
+        $this->assertSame('toolu_01fake', $this->send('Actualiza la web')->pendingApprovals[0]['id']);
         // Al rechazarlo, el modelo debe recibir el motivo: Anthropic responde 503 y contesta OpenAI.
-        $this->postJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/aprobaciones", [
-            'decisiones' => [['id' => 'toolu_01fake', 'decision' => 'rechazar', 'motivo' => 'Solo el formulario de contacto']],
-        ])->assertOk()->assertJsonPath('respuesta', 'Respuesta de OpenAI');
+        $answer = app(ConversationTurn::class)->decide($this->conversation, [['id' => 'toolu_01fake', 'decision' => 'rechazar', 'motivo' => 'Solo el formulario de contacto']]);
+        $this->assertSame('Respuesta de OpenAI', $answer->answer);
 
         $messages = $this->openAiRequests()[0]['messages'];
         $call = collect($messages)->first(fn (array $message) => ($message['tool_calls'] ?? []) !== []);
@@ -89,10 +89,8 @@ class ProviderSwitchTest extends TestCase
         $this->startServer(openAiMode: 'plan');
         $this->key('openai_compatible', 'sk-openai-clave-de-luis-0000', "http://127.0.0.1:{$this->port}/v1");
 
-        $this->send('Actualiza la web')
-            ->assertOk()
-            ->assertJsonPath('aprobacionesPendientes.0.herramienta', 'registrar_plan')
-            ->assertJsonPath('aprobacionesPendientes.0.argumentos', self::PLAN);
+        $pending = $this->send('Actualiza la web')->pendingApprovals[0];
+        $this->assertSame(['registrar_plan', self::PLAN], [$pending['herramienta'], $pending['argumentos']]);
 
         $tools = collect($this->openAiRequests()[0]['tools'] ?? []);
         $tool = $tools->first(fn (array $tool) => ($tool['function']['name'] ?? null) === 'registrar_plan');
@@ -102,13 +100,18 @@ class ProviderSwitchTest extends TestCase
         $this->assertSame(['coder'], $tool['function']['parameters']['properties']['stages']['items']['properties']['agent']['enum']);
         $this->assertEqualsCanonicalizing(['api', 'web'], $tool['function']['parameters']['properties']['stages']['items']['properties']['repository']['enum']);
     }
-    private function send(string $message): TestResponse
+    private function send(string $message): TurnResult
     {
-        return $this->postJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/mensajes", ['mensaje' => $message]);
+        $events = app(ConversationTurn::class)->stream($this->conversation, $message);
+        foreach ($events as $ignored) {
+            // El turno solo avanza al recorrerlo.
+        }
+
+        return $events->getReturn();
     }
     private function key(string $provider, string $key, ?string $url = null): void
     {
-        AiKey::forceCreate(['tenant_id' => $this->luis->tenant_id, 'user_id' => $this->luis->id, 'proveedor' => $provider, 'clave' => $key, 'url' => $url]);
+        AiKey::forceCreate(['user_id' => $this->luis->id, 'proveedor' => $provider, 'clave' => $key, 'url' => $url]);
     }
     private function startServer(string $openAiMode): void
     {

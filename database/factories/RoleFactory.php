@@ -6,8 +6,6 @@ use App\Models\Role;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * El tenant lo pone el contexto (BelongsToTenant).
- *
  * @extends Factory<Role>
  */
 class RoleFactory extends Factory

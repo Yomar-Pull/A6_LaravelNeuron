@@ -13,6 +13,11 @@
 $body = (string) file_get_contents('php://input');
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $plan = json_decode((string) getenv('FAKE_PLAN'), true);
+$stream = json_decode($body, true)['stream'] ?? false;
+$sse = function (array $event): void {
+    echo isset($event['type']) ? "event: {$event['type']}\n" : '';
+    echo 'data: '.json_encode($event)."\n\n";
+};
 header('Content-Type: application/json');
 
 if (str_ends_with($path, '/messages')) {
@@ -22,6 +27,17 @@ if (str_ends_with($path, '/messages')) {
     if ($calls > 0) {
         http_response_code(503);
         echo json_encode(['type' => 'error', 'error' => ['type' => 'overloaded_error', 'message' => 'Overloaded']]);
+
+        return;
+    }
+    if ($stream) {
+        header('Content-Type: text/event-stream');
+        $sse(['type' => 'message_start', 'message' => ['id' => 'msg_fake_1', 'usage' => ['input_tokens' => 1, 'output_tokens' => 0]]]);
+        $sse(['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'tool_use', 'id' => 'toolu_01fake', 'name' => 'registrar_plan', 'input' => new stdClass]]);
+        $sse(['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'input_json_delta', 'partial_json' => json_encode($plan)]]);
+        $sse(['type' => 'content_block_stop', 'index' => 0]);
+        $sse(['type' => 'message_delta', 'delta' => ['stop_reason' => 'tool_use'], 'usage' => ['output_tokens' => 1]]);
+        $sse(['type' => 'message_stop']);
 
         return;
     }
@@ -42,6 +58,18 @@ if (str_ends_with($path, '/chat/completions')) {
             'function' => ['name' => 'registrar_plan', 'arguments' => json_encode($plan)],
         ]]]
         : ['role' => 'assistant', 'content' => 'Respuesta de OpenAI'];
+    if ($stream) {
+        header('Content-Type: text/event-stream');
+        if (isset($message['tool_calls'])) {
+            $message['tool_calls'][0]['index'] = 0;
+        }
+        $finish = isset($message['tool_calls']) ? 'tool_calls' : 'stop';
+        $sse(['id' => 'chatcmpl-fake', 'choices' => [['index' => 0, 'delta' => $message, 'finish_reason' => null]]]);
+        $sse(['id' => 'chatcmpl-fake', 'choices' => [['index' => 0, 'delta' => new stdClass, 'finish_reason' => $finish]]]);
+        echo "data: [DONE]\n\n";
+
+        return;
+    }
     echo json_encode([
         'id' => 'chatcmpl-fake', 'object' => 'chat.completion', 'model' => 'gpt-fake',
         'choices' => [['index' => 0, 'message' => $message, 'finish_reason' => isset($message['tool_calls']) ? 'tool_calls' : 'stop']],

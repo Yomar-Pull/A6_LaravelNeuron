@@ -20,8 +20,6 @@ use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanRejected;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use InvalidArgumentException;
@@ -29,6 +27,7 @@ use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Tools\ToolCall;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -37,7 +36,7 @@ use Tests\TestCase;
  */
 class FolderPermissionTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
 
     private Tenant $tenant;
 
@@ -50,9 +49,8 @@ class FolderPermissionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->tenant = Tenant::factory()->create();
-        app(TenantContext::class)->set($this->tenant);
-        $this->user = User::factory()->for($this->tenant)->create();
+        $this->tenant = $this->enterTenant($this->createTenant('yomar'));
+        $this->user = User::factory()->create();
         $this->role = Role::factory()->create();
         $this->user->roles()->attach($this->role);
         $this->repository = Repository::factory()->create(['slug' => 'api']);
@@ -85,7 +83,7 @@ class FolderPermissionTest extends TestCase
 
     public function test_the_permissions_of_another_person_or_role_do_not_count(): void
     {
-        $other = User::factory()->for($this->tenant)->create();
+        $other = User::factory()->create();
         UserPermission::create(['user_id' => $other->id, 'repositorio_id' => $this->repository->id, 'nivel' => 'escribir']);
         RolePermission::create(['rol_id' => Role::factory()->create()->id, 'repositorio_id' => $this->repository->id, 'nivel' => 'escribir']);
 
@@ -94,7 +92,7 @@ class FolderPermissionTest extends TestCase
 
     public function test_the_model_is_told_what_the_user_can_do_in_each_folder(): void
     {
-        $conversation = Conversation::factory()->for($this->tenant)->for($this->user)->create();
+        $conversation = Conversation::factory()->for($this->user)->create();
         $schema = app(ExecutionPlanTool::class)->for(RunContext::for($conversation))->getInputSchema();
 
         $this->assertStringContainsString('- api: leer en docs/; escribir en src/', json_decode(json_encode($schema), true)['properties']['stages']['items']['properties']['repository']['description']);
@@ -105,14 +103,13 @@ class FolderPermissionTest extends TestCase
         Process::fake();
         $this->giveAiKey($this->user);
         $this->fakeModel(new ToolCallMessage(null, [new ToolCall('ejecutar_comando', 'c1', ['comando' => 'git_status'])]), new AssistantMessage('no debería llegar'));
-        $context = RunContext::for(Conversation::factory()->for($this->tenant)->for($this->user)->create());
+        $context = RunContext::for(Conversation::factory()->for($this->user)->create());
         $plan = $this->plan('src/', 'escribir');
         $validation = app(PlanValidator::class)->validate($plan, $this->catalog());
         UserPermission::query()->update(['nivel' => 'leer']);
 
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
 
-        app(TenantContext::class)->set($this->tenant);
         $this->assertSame([StageStatus::Failed, 'escribir'], [ExecutionStage::query()->sole()->estado, ExecutionStage::query()->sole()->acceso]);
         Process::assertNothingRan();
     }
@@ -129,7 +126,7 @@ class FolderPermissionTest extends TestCase
     {
         $whole = Repository::factory()->create(['slug' => 'web']);
         UserPermission::create(['user_id' => $this->user->id, 'repositorio_id' => $whole->id, 'nivel' => 'escribir']);
-        $migration = require glob(database_path('migrations/*_split_permisos_by_role_and_user.php'))[0];
+        $migration = require glob(database_path('migrations/tenant/*_split_permisos_by_role_and_user.php'))[0];
 
         $migration->down();
         $this->assertSame(2, DB::table('permisos')->count());
@@ -141,7 +138,7 @@ class FolderPermissionTest extends TestCase
 
     private function catalog(): Catalog
     {
-        return app(PlanCatalog::class)->for($this->tenant->id, $this->user->id);
+        return app(PlanCatalog::class)->for($this->user->id);
     }
 
     /** @return array<string, mixed> */

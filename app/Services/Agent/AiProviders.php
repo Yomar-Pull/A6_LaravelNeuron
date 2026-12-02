@@ -11,7 +11,7 @@ use NeuronAI\Providers\AIProviderInterface;
  * El proveedor de IA de un usuario, con SUS claves: las usables en orden, unidas en un FallbackProvider
  * que pasa a la siguiente si un proveedor falla. Se crea uno nuevo por agente: un mismo worker corre
  * una tras otra etapas de usuarios distintos, y ninguna reusa el proveedor ni las claves de la anterior.
- * Las claves se buscan en el tenant del contexto y solo las del usuario indicado.
+ * Las claves se buscan en la base de la empresa y solo las del usuario indicado.
  */
 final readonly class AiProviders
 {

@@ -6,22 +6,21 @@ use App\Models\Agent;
 use App\Models\Repository;
 use App\Models\Role;
 use App\Models\RolePermission;
-use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserPermission;
-use App\Tenancy\TenantContext;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
- * T04: `permisos_por_rol` y `permisos_por_usuario` dan UN recurso (agente o repositorio) a UN titular.
+ * T04: `permisos_por_rol` y `permisos_por_usuario` dan UN recurso (agente o repositorio) a UN titular (rol o usuario).
  * La base lo garantiza aunque el código tenga un error.
  */
 class PermissionSchemaTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
 
     private User $user;
 
@@ -30,9 +29,8 @@ class PermissionSchemaTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $tenant = Tenant::factory()->create();
-        app(TenantContext::class)->set($tenant);
-        $this->user = User::factory()->for($tenant)->create();
+        $this->enterTenant($this->createTenant('yomar'));
+        $this->user = User::factory()->create();
         $this->role = Role::factory()->create();
     }
 
@@ -78,13 +76,13 @@ class PermissionSchemaTest extends TestCase
         UserPermission::create(['user_id' => $this->user->id, 'agente_id' => $agent->id]);
     }
 
-    public function test_a_permission_cannot_point_to_a_resource_of_another_tenant(): void
+    public function test_a_permission_cannot_point_to_a_resource_that_is_not_in_this_tenant(): void
     {
-        $foreign = $this->inAnotherTenant(fn () => Agent::factory()->create());
+        $foreign = $this->idOnlyInAnotherTenant(fn () => Agent::factory()->create());
 
         $this->expectException(QueryException::class);
 
-        RolePermission::create(['rol_id' => $this->role->id, 'agente_id' => $foreign->id]);
+        RolePermission::create(['rol_id' => $this->role->id, 'agente_id' => $foreign]);
     }
 
     public function test_deleting_a_role_or_a_resource_leaves_no_orphan_permissions(): void
@@ -105,27 +103,14 @@ class PermissionSchemaTest extends TestCase
         $this->user->roles()->attach([$this->role->id, $other->id]);
         $this->assertEqualsCanonicalizing([$this->role->id, $other->id], $this->user->roles()->pluck('roles.id')->all());
 
-        $foreign = $this->inAnotherTenant(fn () => Role::factory()->create());
+        $foreign = $this->idOnlyInAnotherTenant(fn () => Role::factory()->create());
         $this->expectException(QueryException::class);
-        $this->user->roles()->attach($foreign->id);
+        $this->user->roles()->attach($foreign);
     }
 
-    /**
-     * @template T
-     *
-     * @param  callable(): T  $create
-     * @return T creado en otro tenant; el contexto vuelve al del test
-     */
-    private function inAnotherTenant(callable $create): mixed
+    /** Un id que existe en otra empresa y no en esta: se crean varios allí para que no coincida. */
+    private function idOnlyInAnotherTenant(callable $create): int
     {
-        $context = app(TenantContext::class);
-        $mine = $context->tenant();
-        $context->set(Tenant::factory()->create());
-
-        try {
-            return $create();
-        } finally {
-            $context->set($mine);
-        }
+        return $this->createTenant('otro')->run(fn () => Collection::times(5, $create)->last()->id);
     }
 }

@@ -16,9 +16,7 @@ use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
 use Closure;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -28,12 +26,13 @@ use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Tools\ToolCall;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /** T16: lo que una etapa puede leer. La etapa tiene `src/`; el repo es una carpeta temporal. */
 class StageReadToolsTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
 
     private Tenant $tenant;
 
@@ -46,12 +45,10 @@ class StageReadToolsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($this->tenant);
+        $this->tenant = $this->seedAndEnterYomar();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($this->luis);
-        $this->conversation = Conversation::factory()->for($this->tenant)->for($this->luis)->create();
+        $this->conversation = Conversation::factory()->for($this->luis)->create();
 
         $this->base = sys_get_temp_dir().'/a6-lectura-'.bin2hex(random_bytes(4));
         foreach (['repo/src/sub', 'repo/src/.git', 'repo/src/vendor', 'repo/docs', 'fuera'] as $directory) {
@@ -208,12 +205,11 @@ class StageReadToolsTest extends TestCase
         $model = $this->fakeModel(...array_map(fn (array $call, int $i) => new ToolCallMessage(null, [new ToolCall($call[0], "c{$i}", $call[1])]), $calls, array_keys($calls)), ...[new AssistantMessage('Listo')]);
         $plan = ['pipelineId' => 'lectura', 'stages' => [['id' => 'api', 'prompt' => 'Lee', 'agent' => 'coder', 'repository' => 'api', 'access' => 'leer', 'dependsOn' => [], 'paths' => ['src/']]]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
         if ($afterApproval !== null) {
             $afterApproval();
         }
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
-        app(TenantContext::class)->set($this->tenant);
 
         return $model;
     }

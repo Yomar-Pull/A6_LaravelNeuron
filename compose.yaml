@@ -1,5 +1,5 @@
 # A6 en Docker: la API, Horizon (los workers de las etapas), el scheduler y Redis.
-# La base es SQLite en el repo (database/database.sqlite), compartida por el bind mount.
+# PostgreSQL guarda la base central (las empresas) y una base por empresa (stancl/tenancy).
 x-php: &php
   build: docker/php
   image: a6-laravel-neuron-php
@@ -8,8 +8,12 @@ x-php: &php
     - .:/app
   environment:
     REDIS_HOST: redis
+    DB_HOST: pgsql
   depends_on:
-    - redis
+    redis:
+      condition: service_started
+    pgsql:
+      condition: service_healthy
 
 services:
   app:
@@ -39,5 +43,22 @@ services:
     volumes:
       - redis-data:/data
 
+  # Sin `ports`: solo lo alcanzan los servicios de A6, así no choca con otros proyectos de la máquina.
+  # La imagen trae pgvector, para la memoria semántica (T14).
+  pgsql:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: central
+      POSTGRES_USER: laravel
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - pgsql-data:/var/lib/postgresql/data
+      - ./docker/pgsql/init.sql:/docker-entrypoint-initdb.d/01-testing.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U laravel -d central"]
+      interval: 5s
+      retries: 10
+
 volumes:
   redis-data:
+  pgsql-data:

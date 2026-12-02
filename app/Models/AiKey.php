@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -21,8 +20,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Hidden(['clave'])]
 class AiKey extends Model
 {
-    use BelongsToTenant;
-
     protected $table = 'claves_ia';
     /** Los mismos valores por defecto que la base, para que una clave recién creada ya los tenga. */
     protected $attributes = ['etiqueta' => 'Personal', 'habilitada' => true, 'invalida' => false];
@@ -52,7 +49,8 @@ class AiKey extends Model
     {
         $query->where('habilitada', true)
             ->where('invalida', false)
-            ->whereHas('provider', fn (Builder $provider) => $provider->where('habilitado', true))
+            // El catálogo está en la base central: no se puede unir con la de la empresa.
+            ->whereIn('proveedor', AiProvider::query()->enabled()->pluck('nombre'))
             ->orderBy('id');
     }
     /** El principio y el final de la clave, para que el usuario la reconozca sin exponerla. */

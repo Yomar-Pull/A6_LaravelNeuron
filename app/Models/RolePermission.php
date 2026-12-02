@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\GrantsOneResource;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['rol_id', 'agente_id', 'repositorio_id', 'ruta', 'nivel'])]
 class RolePermission extends Model
 {
-    use BelongsToTenant, GrantsOneResource;
+    use GrantsOneResource;
 
     protected $table = 'permisos_por_rol';
 }

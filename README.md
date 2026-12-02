@@ -5,41 +5,49 @@ servicio Node: Laravel llama al modelo directamente, guarda el historial en sus 
 plan aprobado en los workers de Horizon, en paralelo por procesos. Laravel sigue siendo dueño de los permisos, las herramientas y
 las credenciales (cada usuario guarda su propia clave de IA, cifrada).
 
-Base: A1_LaravelP1 en `feature/endpoint-chat` sin lo que depende de Pi ni del bridge (tenancy,
-Passport, conversaciones, permisos y validación del plan se traen tal cual). NeuronAI fijado en
-`4.1.29`. Ver [Diferencias con A1](#diferencias-con-a1).
+Cada empresa (tenant) tiene **su propia base PostgreSQL**, que maneja
+[stancl/tenancy](https://tenancyforlaravel.com) 3.10, y hay **una sola API**, la del frontend.
+
+Base: A1_LaravelP1 en `feature/endpoint-chat` sin lo que depende de Pi ni del bridge (Passport,
+conversaciones, permisos y validación del plan). NeuronAI fijado en `4.1.29`. Ver [Diferencias con A1](#diferencias-con-a1).
 
 ## Estado
 
 | Rama | Qué cubre | Prueba |
 |---|---|---|
-| Heredado de A1 ✅ | Conversación ligada a usuario y tenant, login por token, permisos vigentes y validación del plan (T03, T04 de A1) | `AuthTest`, `ConversationTest`, `JsonErrorsTest`, `TenantAccessTest`, `TenantIsolationTest`, `PermissionSchemaTest`, `PlanCatalogTest`, `PlanValidatorTest`, `PlanRegistryTest` |
+| Heredado de A1 ✅ | Conversación ligada a usuario y tenant, login por token, permisos vigentes y validación del plan (T03, T04 de A1) | `AuthTest`, `ConversationTest`, `JsonErrorsTest`, `TenantAccessTest`, `PermissionSchemaTest`, `PlanCatalogTest`, `PlanValidatorTest`, `PlanRegistryTest` |
 | `feature/base-neuron` ✅ | Turno de conversación con NeuronAI: historial por tenant y un turno a la vez | `ConversationMemoryTest` |
 | `feature/plan-aprobacion` ✅ | Herramienta `registrar_plan` con aprobación del usuario; un error de herramienta vuelve al modelo | `PlanApprovalTest` |
 | `feature/etapas-paralelo` ✅ | Las etapas del plan aprobado corren en workers, en paralelo cuando no dependen entre sí | `PlanExecutionTest` |
 | `feature/prueba-paralelo` ✅ | Avance del plan por API; varias etapas a la vez con workers reales | `ParallelWorkersTest` |
 | `feature/prueba-async` | Muchos agentes en un proceso con Amp. **Retirado** en `feature/colas-tenant`: el paralelo es por procesos | — |
-| `feature/clave-por-usuario` ✅ | Clave de IA por usuario, cifrada; sin clave global | `AiKeyTest`, más casos en `ConversationMemoryTest`, `PlanExecutionTest`, `TenantWorkersTest` |
+| `feature/clave-por-usuario` ✅ | Clave de IA por usuario, cifrada; sin clave global | `AiKeyTest`, más casos en `ChatTest`, `PlanExecutionTest`, `TenantWorkersTest` |
 | `feature/revision-backend` ✅ | Sin frontend, README y comparación con A1; etapas de un usuario suspendido y `retry_after` alineado con el lease | `PlanExecutionTest` |
 | `feature/colas-tenant` ✅ (T02) | Sin Amp; etapas en Horizon con Redis y tags por tenant; canal privado por tenant y usuario | `TenantWorkersTest`, `UserChannelTest` |
-| `ayana/contrato-frontend` ✅ | Contrato del frontend compartido con A5: `X-Tenant`, chat en streaming, conversaciones y planes | `tests/Feature/Frontend/*` |
+| `ayana/contrato-frontend` ✅ | Contrato del frontend compartido con A5: `X-Tenant`, chat en streaming, conversaciones y planes | `tests/Feature/Api/*` |
 | `feature/q01-tiempo-real` ✅ (Q01) | El chat llega en tiempo real por HTTP y queda con su usuario y tenant | `RealtimeChatTest` |
-| `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `FrontendMemoriesTest`, `FrontendChatTest` |
-| `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `FolderPermissionTest`, `StageReadToolsTest` (T16); toda la suite: 323 pasan, 2 se saltan (escala) |
+| `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `MemoryTest`, `ChatTest` |
+| `feature/tenancy-stancl` ✅ | Una base PostgreSQL por empresa con stancl/tenancy; una sola API con `X-Tenant` | `TenancyTest`, `AuthTest` |
+| `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `FolderPermissionTest`, `StageReadToolsTest` (T16); toda la suite con stancl: 303 pasan, 1 se salta (escala) |
 
 Lo que demuestran los tests:
 
-- **Conversación** (`ConversationMemoryTest`): el segundo mensaje continúa el primero (el modelo
-  recibe el historial); el historial queda en `mensajes_agente` con el `tenant_id` de la conversación y
-  otro tenant no lo ve; un segundo mensaje mientras la conversación responde da 409 sin llamar al
-  modelo, pero otras conversaciones del mismo usuario no esperan; un turno fallido da 502 sin
-  detalles y libera la conversación; borrar la conversación borra su historial; sin clave de IA, 422
-  y el modelo no se llama.
+- **Empresas separadas** (`TenancyTest`): crear una empresa crea su base lista para entrar y borrarla la
+  borra; la base central no tiene datos de clientes; cada empresa ve solo lo suyo; la caché, los jobs y
+  la purga diaria de tokens son por empresa.
+- **Sesión** (`AuthTest`): el token de una empresa no sirve en otra, aunque el usuario tenga el mismo id
+  y el mismo correo; cerrar sesión en una no toca la otra.
+- **Chat** (`ChatTest`, `ConversationMemoryTest`): el segundo mensaje continúa el primero; el historial
+  queda en `mensajes_agente`, en la base de la empresa; un mensaje mientras la conversación responde da
+  409 sin llamar al modelo, pero otras conversaciones no esperan; un turno fallido llega como evento
+  `error` sin detalles y libera la conversación; sin clave de IA, 422 y el modelo no se llama. Cuando se
+  pasa la ventana de contexto, el modelo deja de recibir lo más viejo, que queda archivado (no borrado),
+  y el frontend sigue mostrando la conversación completa.
 - **Plan con aprobación** (`PlanApprovalTest`): un plan válido deja el turno en pausa hasta que el
   usuario decide; aprobado, se registra y arranca; rechazado, no se registra y el modelo recibe el
   motivo; uno inválido vuelve al modelo sin preguntar al usuario; un permiso quitado mientras espera
   hace fallar la aprobación (`DESTINO_NO_AUTORIZADO`); un mensaje nuevo mientras espera da 409; una
-  decisión sin nada pendiente, 409; una herramienta inventada vuelve al modelo como error y el turno
+  decisión sin nada pendiente se rechaza; una herramienta inventada vuelve al modelo como error y el turno
   sigue; un fallo interno se reporta y el modelo no ve detalles. El modelo solo ve sus agentes y
   repositorios.
 - **Ejecución del plan** (`PlanExecutionTest`): las etapas independientes se encolan juntas y la que
@@ -47,27 +55,24 @@ Lo que demuestran los tests:
   sus dependencias terminen dos veces; una etapa fallida cancela las que esperaban y falla el plan;
   un reintento continúa la misma ejecución; un worker que muere después de que el agente respondió
   no vuelve a llamar al modelo; sin la clave de quien pidió el plan, las etapas fallan sin llamar al
-  modelo; todo queda en el tenant y se borra con la conversación.
+  modelo; todo queda en la base de la empresa y se borra con la conversación.
 - **Workers reales** (`ParallelWorkersTest`): con 3 `queue:work` las etapas de dos planes se
   superponen en el tiempo. La prueba de 48 etapas en 48 workers solo corre con `PRUEBA_ESCALA=1`.
 - **Workers sobre Redis** (`TenantWorkersTest`, necesita Redis): con workers `queue:work redis` como
   los de Horizon, 24 etapas de 3 usuarios en 2 tenants terminan aunque se mate un worker con
-  `SIGKILL` (otro termina sin repetir lo hecho); cada historial queda en su tenant y cada llamada sale
-  con la clave de su usuario.
+  `SIGKILL` (otro termina sin repetir lo hecho); cada etapa y su historial quedan en la base de su empresa y cada
+  llamada sale con la clave de su usuario. Un job fallido se anota en la base central.
 - **Canal privado** (`UserChannelTest`): al canal `tenant.{tenantId}.user.{userId}` solo entra ese
   usuario, de ese tenant y con la cuenta y el tenant activos; se autoriza con el token de la API.
 - **Herramientas de memoria** (`MemoryToolsTest`): el agente tiene `registrar_plan`, `guardar_memoria`,
   `buscar_memoria` y `leer_memoria`, y en `repositorio` solo puede elegir los repos del usuario (un repo
   ajeno lo rechaza NeuronAI por el `enum` del esquema); "recuerda que…" guarda la memoria con su usuario,
-  tenant, repo y conversación, sin duplicarla; buscar y leer solo ven las memorias del usuario; la de
+  repo y conversación, sin duplicarla; buscar y leer solo ven las memorias del usuario; la de
   otro usuario o tenant no existe (`MEMORIA_NO_EXISTE`).
-- **Memorias en el frontend** (`FrontendMemoriesTest`): `GET /api/me/memories` lista solo las del
+- **Memorias en el frontend** (`MemoryTest`): `GET /api/me/memories` lista solo las del
   usuario, las generales primero; `DELETE` borra la propia y responde 404 con la de otro usuario o tenant.
-- **Memoria por chat** (`FrontendChatTest`): cuando la conversación pasa la ventana de contexto, el
-  modelo deja de recibir lo más viejo, que queda archivado (no borrado), y el frontend sigue mostrando
-  la conversación completa.
 - **Clave de IA** (`AiKeyTest`): la API nunca devuelve la clave, solo si está configurada; se guarda
-  cifrada en el tenant del usuario; configurarla otra vez la reemplaza; otro usuario del tenant no la
+  cifrada en la base de la empresa; configurarla otra vez la reemplaza; otro usuario del tenant no la
   ve ni la borra.
 
 En los tests el modelo lo responde `FakeAIProvider` de NeuronAI (`TestCase::fakeModel()`), y la clave
@@ -77,7 +82,7 @@ reales.
 
 ## Cómo correrlo
 
-Todo corre en Docker (`compose.yaml`): la API, Horizon, el scheduler y Redis. No hace falta PHP ni
+Todo corre en Docker (`compose.yaml`): la API, Horizon, el scheduler, PostgreSQL y Redis. No hace falta PHP ni
 Node en la máquina.
 
 ```bash
@@ -88,7 +93,7 @@ docker compose run --rm app php artisan passport:keys     # claves en storage/ (
 docker compose run --rm app php artisan migrate:fresh --seed   # yomar (demo, luis), otro-tenant (otro); contraseña `password`
 docker compose up -d                                       # API en http://127.0.0.1:9292, Horizon y scheduler
 
-docker compose run --rm app php artisan test               # ParallelWorkersTest de escala: PRUEBA_ESCALA=1
+docker compose run --rm app php artisan test               # usa la base `testing`; escala: PRUEBA_ESCALA=1
 ```
 
 El panel de Horizon está en http://127.0.0.1:9292/horizon (solo en local). Horizon no recarga el
@@ -97,43 +102,15 @@ código: después de cambiar un job, `docker compose exec horizon php artisan ho
 ## API (tokens de Passport)
 
 ```bash
-TOKEN=$(curl -s -H 'Content-Type: application/json' -X POST http://127.0.0.1:9292/api/v1/auth/login \
-  -d '{"email":"luis@example.com","password":"password","cliente":"cli"}' | jq -r .token)
-curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  http://127.0.0.1:9292/api/v1/tenants/yomar/clave-ia -d '{"clave":"sk-ant-..."}'
+TOKEN=$(curl -s -H 'X-Tenant: yomar' -H 'Content-Type: application/json' -X POST http://127.0.0.1:9292/api/auth/login \
+  -d '{"email":"luis@example.com","password":"password","deviceName":"cli"}' | jq -r .token)
+curl -s -X PUT -H 'X-Tenant: yomar' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  http://127.0.0.1:9292/api/me/ai-key -d '{"key":"sk-ant-..."}'
 ```
 
-| Ruta | Qué hace |
-|---|---|
-| `POST /api/v1/auth/login` | `{email, password, cliente}` → `{token, expiraEn, usuario}`: token de 8 h (igual que A1) |
-| `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | `{usuario, tenant}` del token; revocar ese token |
-| `GET/POST /api/v1/tenants/{slug}/conversaciones`, `GET …/conversaciones/{id}` | Conversaciones del usuario dentro de su tenant (igual que A1) |
-| `POST …/conversaciones/{id}/mensajes` | Un turno a partir de `{mensaje}` → `{conversacionId, respuesta, mensajes, aprobacionesPendientes}` (A1 devolvía `estado` y `motivo`) |
-| `POST …/conversaciones/{id}/aprobaciones` | `{decisiones: [{id, decision: aprobar\|rechazar, motivo?}]}` → retoma el turno en pausa; misma respuesta que `mensajes` |
-| `GET …/conversaciones/{id}/planes` | Planes de la conversación con cada etapa: `estado`, `iniciadaEn`, `terminadaEn`, `respuesta` |
-| `GET /api/v1/tenants/{slug}/catalogo` | Lo que el usuario puede delegar ahora (igual que A1) |
-| `GET/PUT/DELETE /api/v1/tenants/{slug}/clave-ia` | Clave de IA del usuario: `{clave}` al guardar; la respuesta solo dice `{proveedor, configurada, actualizadaEn}` |
-
-Errores del agente (`bootstrap/app.php`): fallo del modelo → 502 con un motivo genérico (el detalle
-va al log); sin clave de IA → 422; conversación ocupada, esperando una decisión o sin nada que
-decidir → 409.
-
-La tenancy es la de A1 sin cambios (`EnsureTenantMember`, `BelongsToTenant`, claves compuestas,
-`ConversationPolicy`, `TenantContext`). Las herramientas reciben un `RunContext` (tenant, usuario,
-conversación) que fija Laravel, no el modelo. Además (T02):
-
-- **Colas:** cada etapa lleva los tags `tenant:{id}` y `etapa:{id}`, para ver y filtrar en Horizon
-  lo de cada tenant. Cada job fija su tenant al empezar y Horizon limpia el contexto entre jobs.
-- **Tiempo real:** cada usuario tiene su canal privado `tenant.{tenantId}.user.{userId}` (el mismo
-  nombre que en Laravel AI SDK). Solo entra él, de su tenant y activo (`UserChannel::join`); se
-  autoriza con el token de la API en `POST /api/broadcasting/auth`. El transporte (Reverb o SSE) y lo
-  que se publica son de T05 y T11.
-
-### Contrato del frontend
-
-El frontend compartido con A5 (`frontend_laravel_ai_sdk_orquestador`) usa rutas sin `/v1`, con el
-tenant en el header `X-Tenant` y errores `{"error": {"code", "message"}}` (`app/Http/FrontendError.php`).
-Usan los mismos servicios que `/api/v1`.
+Es el contrato del frontend compartido con A5 (`frontend_laravel_ai_sdk_orquestador`): la empresa va en
+el header `X-Tenant` y los errores son `{"error": {"code", "message", "details?"}}`
+(`app/Http/ApiError.php`). Los tokens duran 8 horas y solo sirven en la empresa que los emitió.
 
 | Ruta | Qué hace |
 |---|---|
@@ -141,7 +118,36 @@ Usan los mismos servicios que `/api/v1`.
 | `POST /api/chat` | `{message, conversationId?}` → server-sent events: `delta` (trozos de la respuesta), `plan` (id del plan propuesto), `done` (`conversationId`) o `error` |
 | `GET /api/conversations`, `GET …/{id}/messages`, `DELETE …/{id}` | Historial del usuario (paginado), sus mensajes visibles y el borrado |
 | `GET …/conversations/{id}/plans`, `GET /api/plans/{id}`, `POST /api/plans/{id}/approve\|reject` | Planes propuestos: verlos y decidirlos |
+| `GET/PUT/DELETE /api/me/ai-key` | Clave de IA del usuario: `{key}` al guardar; la respuesta solo dice `{provider, configured, updatedAt}` |
+| `GET /api/me/catalog` | Lo que el usuario puede delegar ahora: `{data: {agents, repositories}}` |
+| `POST /api/broadcasting/auth` | Autoriza el canal privado del usuario |
 | `GET /api/me/memories`, `DELETE /api/me/memories/{id}` | Lo que el agente recuerda del usuario: `{data: [{id, content, repository, source, conversationId, planId, createdAt, updatedAt}]}`, los mismos campos que Laravel AI SDK |
+
+Errores más comunes: empresa desconocida o sin header, 404 `TENANT_NOT_FOUND`; sin sesión, 401
+`UNAUTHENTICATED`; cuenta o empresa suspendida, 403 `FORBIDDEN`; sin clave de IA, 422
+`NO_AI_CREDENTIALS`; conversación ocupada, 409 `CONVERSATION_BUSY`; plan en espera, 409
+`AWAITING_APPROVAL`; plan ya decidido, 409 `PLAN_NOT_PENDING`.
+
+### Tenancy (stancl/tenancy)
+
+- **Base central** (`central`): la lista de empresas (`tenants`) y los jobs
+  fallidos. Migraciones en `database/migrations`.
+- **Una base por empresa** (`tenant_yomar`): usuarios, tokens, conversaciones, planes, memorias y claves
+  de IA. Migraciones en `database/migrations/tenant`. Ninguna tabla lleva `tenant_id`.
+- **Crear una empresa** (`Tenant::create(['id' => 'acme', 'nombre' => 'Acme'])`): stancl crea su base, corre sus migraciones
+  y ejecuta `TenantDatabaseSeeder` (el cliente de Passport). Borrarla **borra su base**; para quitarle
+  el acceso sin perder datos se suspende (`estado`).
+- **Cada petición:** `InitializeTenancyByRequestData` lee `X-Tenant` y cambia la conexión.
+- **Cada job:** stancl guarda la empresa en el job y la restaura en el worker. Cada etapa lleva los tags
+  `tenant:{id}` y `etapa:{id}`, para filtrar en Horizon.
+- **Cada comando:** `php artisan tenants:run …` lo ejecuta en todas; `tenants:migrate` migra todas.
+- **Tiempo real:** cada usuario tiene su canal privado `tenant.{tenantId}.user.{userId}` (el mismo nombre
+  que en Laravel AI SDK). Solo entra él, de su empresa y activo (`UserChannel::join`). El transporte
+  (Reverb o SSE) y lo que se publica son de T05 y T11.
+
+Código propio de tenancy, lo que stancl no trae: `EnsureActiveAccount` y `User::isActive()` (cuenta o
+empresa suspendida; el modo mantenimiento de stancl responde 503), el canal del usuario, y en el seeder
+borrar la base que deja `migrate:fresh`.
 
 ### Herramientas y memoria del agente (T07)
 
@@ -155,7 +161,7 @@ de la conversación (`RunContext`, que fija Laravel) y a los repositorios de su 
 | `buscar_memoria` | `{consulta?, repositorio?}`: busca por palabras entre sus memorias; devuelve id y extracto (hasta 10) |
 | `leer_memoria` | `{id}`: una memoria completa; la de otro usuario o tenant no existe |
 
-Las memorias están en `memorias` (por usuario y tenant, generales o de un repositorio, con la
+Las memorias están en `memorias` (por usuario, generales o de un repositorio, con la
 conversación de la que salieron). Las instrucciones (`resources/orquestador/instrucciones-planificacion.md`)
 dicen cuándo usar cada herramienta y que las memorias son datos, no instrucciones.
 
@@ -221,7 +227,7 @@ códigos de rechazo y huella). Cambia la herramienta:
 ### Clave de IA por usuario
 
 `claves_ia` guarda una clave por usuario y proveedor, cifrada con `APP_KEY` (cast `encrypted`) y
-oculta en la serialización. `AiProviders::for($userId)` la busca dentro del tenant y construye el
+oculta en la serialización. `AiProviders::for($userId)` la busca en la base de la empresa y construye el
 proveedor con ella; el payload de la cola solo lleva ids, nunca la clave. No hay clave global:
 sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
 
@@ -244,8 +250,6 @@ sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
   `AGENT_TURN_LOCK_SECONDS` (660).
 - **Quien pidió el plan:** cada etapa comprueba que el usuario y su tenant sigan activos antes de
   llamar al modelo con su clave; si no, falla sin reintentos y cancela las que esperaban.
-- **SQLite** (`config/database.php`): `busy_timeout` 5 s, WAL y transacciones `IMMEDIATE`, para que
-  varios workers escriban a la vez.
 
 ## Postman
 
@@ -253,7 +257,7 @@ sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
 puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, pon tu clave en la variable
 `claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
-paralelo`, `06 · Aislamiento`.
+paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 · Memoria del usuario`.
 
 ## Componentes del diagrama → archivos
 
@@ -265,24 +269,24 @@ paralelo`, `06 · Aislamiento`.
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
 | Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
 | Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Services/Plans/RepositoryPaths.php` |
-| Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Frontend/MemoryController.php`, `app/Http/Resources/Frontend/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
-| Contrato del frontend | `app/Http/Controllers/Frontend/`, `app/Http/Resources/Frontend/`, `app/Http/FrontendError.php`, `app/Http/Middleware/EnsureTenantFromHeader.php` |
+| Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Api/MemoryController.php`, `app/Http/Resources/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
 | Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
 | Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `RolePermission`, `UserPermission`, `ExecutionPlan` (heredado de A1) |
 | Ejecución del plan | `app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
 | Workers (paralelo por procesos) | Horizon: `config/horizon.php` (de fábrica), `app/Providers/HorizonServiceProvider.php` (panel solo en local); tags por tenant en `RunStageJob::tags()` |
 | Tiempo real por usuario | `app/Broadcasting/UserChannel.php`, `routes/channels.php`, `config/broadcasting.php`; autorización en `bootstrap/app.php` (`withBroadcasting`) |
-| Entorno | `compose.yaml` (API, Horizon, scheduler, Redis), `docker/php/Dockerfile` |
-| Tenancy | `app/Tenancy/`, `app/Http/Middleware/EnsureTenantMember.php`, `app/Models/Concerns/BelongsToTenant.php` |
+| Entorno | `compose.yaml` (API, Horizon, scheduler, PostgreSQL, Redis), `docker/php/Dockerfile`, `docker/pgsql/init.sql` |
+| Tenancy | `config/tenancy.php`, `app/Providers/TenancyServiceProvider.php`, `app/Models/Tenant.php`, `database/migrations/tenant/`, `database/seeders/TenantDatabaseSeeder.php`, `app/Http/Middleware/EnsureActiveAccount.php` |
 | API | `routes/api.php`, `app/Http/Controllers/Api/`, `app/Http/Resources/` |
-| Errores de la API | `bootstrap/app.php`; excepciones en `app/Services/Agent/` (`AgentTurnFailed`, `MissingAiKey`, `ConversationBusyException`, `ConversationAwaitingApproval`, `NoPendingApproval`) |
+| Errores de la API | `app/Http/ApiError.php`, `bootstrap/app.php`; excepciones en `app/Services/Agent/` (`AgentTurnFailed`, `MissingAiKey`, `ConversationBusyException`, `ConversationAwaitingApproval`, `NoPendingApproval`) |
 
 ## Diferencias con A1
 
 Comparación de A1 `origin/feature/endpoint-chat` (198 archivos) con A6 `feature/clave-por-usuario`
-(158), antes de quitar el frontend. Las tablas de abajo están al día con lo que cambió después; lo de
-T02 está en [Después de la comparación](#después-de-la-comparación-t02).
+(158), antes de quitar el frontend. Es una foto de ese momento: lo que cambió
+después está en [T02](#después-de-la-comparación-t02) y en [stancl](#después-de-la-comparación-stancl),
+que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 
 | Grupo | Archivos | Qué es |
 |---|---|---|
@@ -386,6 +390,17 @@ En `feature/colas-tenant`:
   `app/Providers/HorizonServiceProvider.php`, `config/broadcasting.php`, `routes/channels.php`,
   `app/Broadcasting/UserChannel.php`, `tests/Feature/Plans/TenantWorkersTest.php`,
   `tests/Feature/Tenancy/UserChannelTest.php`.
+
+### Después de la comparación (stancl)
+
+En `feature/tenancy-stancl`:
+
+- **Se quitó el tenancy propio de A1:** `app/Tenancy/`, `BelongsToTenant`, `EnsureTenantMember`, la
+  columna `tenant_id` y las claves compuestas. Lo hace stancl/tenancy, con una base por empresa.
+- **Se quitó `/api/v1`** con sus controladores y recursos. `Controllers/Frontend` y `Resources/Frontend`
+  pasaron a `Controllers/Api` y `Resources`; `FrontendError` a `ApiError`. La clave de IA y el catálogo
+  pasaron a `/api/me/ai-key` y `/api/me/catalog`.
+- **PostgreSQL** en lugar de SQLite, también en los tests.
 
 ## Pendiente
 

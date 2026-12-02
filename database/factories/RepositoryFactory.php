@@ -6,8 +6,6 @@ use App\Models\Repository;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * El tenant lo pone el contexto (BelongsToTenant).
- *
  * @extends Factory<Repository>
  */
 class RepositoryFactory extends Factory

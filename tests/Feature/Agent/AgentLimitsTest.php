@@ -10,26 +10,27 @@ use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Agent\AgentLimitReached;
+use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\RunContext;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Tools\ToolCall;
-use Tests\Feature\Frontend\ReadsServerEvents;
+use Tests\Concerns\InteractsWithTenants;
+use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
 
 /** T08: el agente corrige lo que se le rechaza, pero no para siempre; lo no permitido se corta antes. */
 class AgentLimitsTest extends TestCase
 {
-    use ReadsServerEvents, RefreshDatabase;
+    use InteractsWithTenants, ReadsServerEvents;
 
     private Tenant $tenant;
 
@@ -42,12 +43,10 @@ class AgentLimitsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($this->tenant);
+        $this->tenant = $this->seedAndEnterYomar();
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
-        $this->conversation = Conversation::factory()->for($this->tenant)->for($luis)->create();
+        $this->conversation = Conversation::factory()->for($luis)->create();
         Passport::actingAs($luis);
         $this->root = sys_get_temp_dir().'/a6-limites-'.bin2hex(random_bytes(4));
         File::makeDirectory("{$this->root}/src", recursive: true);
@@ -125,13 +124,13 @@ class AgentLimitsTest extends TestCase
         $this->assertSame('done', end($events)[0]);
     }
 
-    public function test_the_api_v1_answers_with_the_reason(): void
+    public function test_the_limit_reaches_a_caller_without_streaming(): void
     {
         $this->fakeModel($this->plan('ajeno'), $this->plan('ajeno'));
 
-        $this->postJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/mensajes", ['mensaje' => 'Hazlo'])
-            ->assertUnprocessable()
-            ->assertJsonPath('message', 'Se detuvo al agente: pidió 2 veces algo que no está permitido.');
+        $this->expectExceptionObject(AgentLimitReached::unauthorized(2));
+
+        iterator_to_array(app(ConversationTurn::class)->stream($this->conversation, 'Hazlo'), false);
     }
 
     public function test_a_plan_the_user_rejects_does_not_count_against_the_agent(): void
@@ -140,7 +139,7 @@ class AgentLimitsTest extends TestCase
         $this->fakeModel($this->plan('api'), new AssistantMessage('Entendido.'));
         $this->chat('Hazlo');
 
-        $this->postJson('/api/plans/'.PlanProposal::query()->sole()->id.'/reject', ['reason' => 'Otro día'], ['X-Tenant' => 'yomar'])
+        $this->postJson('/api/plans/'.PlanProposal::query()->sole()->id.'/reject', ['reason' => 'Otro día'])
             ->assertOk()
             ->assertJsonPath('data.status', 'rejected');
     }
@@ -220,8 +219,7 @@ class AgentLimitsTest extends TestCase
     /** @return list<array{string, array<string, mixed>}> */
     private function chat(string $message): array
     {
-        $events = self::events($this->postJson('/api/chat', ['message' => $message, 'conversationId' => $this->conversation->id], ['X-Tenant' => 'yomar']));
-        app(TenantContext::class)->set($this->tenant);
+        $events = self::events($this->postJson('/api/chat', ['message' => $message, 'conversationId' => $this->conversation->id]));
 
         return $events;
     }
@@ -230,14 +228,12 @@ class AgentLimitsTest extends TestCase
     {
         $plan = ['pipelineId' => 'p', 'stages' => [['id' => 'a', 'prompt' => 'Revisa', 'agent' => 'coder', 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']]]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
-        app(TenantContext::class)->set($this->tenant);
     }
 
     private function work(): void
     {
         $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0]);
-        app(TenantContext::class)->set($this->tenant);
     }
 }

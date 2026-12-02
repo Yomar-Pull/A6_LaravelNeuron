@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Services\Agent\FallbackProvider;
 use App\Services\Agent\KeySwitchChunk;
 use Generator;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Message;
@@ -24,6 +23,7 @@ use NeuronAI\Providers\ProviderResponse;
 use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Tools\ToolCall;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -33,12 +33,13 @@ use Tests\TestCase;
  */
 class FallbackProviderTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
     /** @var list<string> las claves con las que se armó un proveedor, en orden */
     private array $built = [];
     protected function setUp(): void
     {
         parent::setUp();
+        $this->seedAndEnterYomar();
         $this->enableProviders('openai');
     }
     #[TestWith([503])]
@@ -121,11 +122,12 @@ class FallbackProviderTest extends TestCase
     }
     public function test_each_user_only_ever_uses_their_own_keys_across_tenants(): void
     {
-        $yomar = Tenant::factory()->create(['slug' => 'yomar']);
-        $other = Tenant::factory()->create(['slug' => 'otro']);
-        $users = ['ana' => User::factory()->for($yomar)->create(), 'beto' => User::factory()->for($yomar)->create(), 'carla' => User::factory()->for($other)->create()];
+        $tenants = ['ana' => 'yomar', 'beto' => 'yomar', 'carla' => 'otro-tenant'];
+        $users = [];
         $providers = [];
-        foreach ($users as $name => $user) {
+        foreach ($tenants as $name => $tenant) {
+            $this->enterTenant(Tenant::query()->findOrFail($tenant));
+            $users[$name] = $user = User::factory()->create();
             // La primera clave de cada uno está caída; la segunda responde con su nombre.
             $this->key($user, 'anthropic', "falla-{$name}-0000000000");
             $this->key($user, 'openai', "ok-{$name}-00000000000000");
@@ -136,8 +138,9 @@ class FallbackProviderTest extends TestCase
 
         foreach ($users as $name => $user) {
             $this->built = [];
+            $this->enterTenant(Tenant::query()->findOrFail($tenants[$name]));
             Passport::actingAs($user);
-            $stream = $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null], ['X-Tenant' => $user->tenant->slug])->assertOk()->streamedContent();
+            $stream = $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null])->assertOk()->streamedContent();
 
             $this->assertStringContainsString("{$name}", $stream);
             $this->assertSame(["falla-{$name}-0000000000", "ok-{$name}-00000000000000"], $this->built, "El agente de {$name} usó claves que no son suyas.");
@@ -150,8 +153,7 @@ class FallbackProviderTest extends TestCase
     public function test_a_busy_model_passes_to_another_model_and_the_chat_says_which_one_answered(): void
     {
         $this->enableProviders('gemini');
-        $tenant = Tenant::factory()->create(['slug' => 'yomar']);
-        $user = User::factory()->for($tenant)->create();
+        $user = User::factory()->create();
         $this->key($user, 'gemini', 'clave-gemini-ocupado-000', ['etiqueta' => 'Ocupado', 'modelo' => 'gemini-ocupado']);
         $this->key($user, 'gemini', 'clave-gemini-libre-00000', ['etiqueta' => 'Libre', 'modelo' => 'gemini-libre']);
         $this->app->bind(AIProviderInterface::class, fn ($app, array $parameters) => $parameters['aiKey']->modelo === 'gemini-ocupado'
@@ -165,7 +167,7 @@ class FallbackProviderTest extends TestCase
             });
         Passport::actingAs($user);
 
-        $stream = $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null], ['X-Tenant' => 'yomar'])->assertOk()->streamedContent();
+        $stream = $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null])->assertOk()->streamedContent();
 
         $this->assertStringNotContainsString('event: error', $stream);
         preg_match('/event: done\ndata: (.+)/', $stream, $done);
@@ -173,8 +175,7 @@ class FallbackProviderTest extends TestCase
     }
     public function test_a_rejected_key_is_only_invalid_for_its_owner_and_is_skipped_afterwards(): void
     {
-        $tenant = Tenant::factory()->create(['slug' => 'yomar']);
-        [$ana, $beto] = [User::factory()->for($tenant)->create(), User::factory()->for($tenant)->create()];
+        [$ana, $beto] = [User::factory()->create(), User::factory()->create()];
         $anaBad = $this->key($ana, 'anthropic', 'rechazada-de-ana-000000');
         $this->key($ana, 'openai', 'buena-de-ana-0000000000');
         $betoKey = $this->key($beto, 'anthropic', 'buena-de-beto-000000000');
@@ -185,31 +186,29 @@ class FallbackProviderTest extends TestCase
         ]);
         Passport::actingAs($ana);
 
-        $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null], ['X-Tenant' => 'yomar'])->assertOk()->streamedContent();
+        $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null])->assertOk()->streamedContent();
 
         $this->assertTrue($anaBad->refresh()->invalida);
         $this->assertFalse($betoKey->refresh()->invalida);
         $this->built = [];
-        $this->postJson('/api/chat', ['message' => 'Otra vez', 'conversationId' => null], ['X-Tenant' => 'yomar'])->assertOk()->streamedContent();
+        $this->postJson('/api/chat', ['message' => 'Otra vez', 'conversationId' => null])->assertOk()->streamedContent();
         $this->assertSame(['buena-de-ana-0000000000'], $this->built);
     }
     public function test_without_a_usable_key_the_user_is_asked_to_configure_one(): void
     {
-        $tenant = Tenant::factory()->create(['slug' => 'yomar']);
-        $user = User::factory()->for($tenant)->create();
+        $user = User::factory()->create();
         $this->key($user, 'anthropic', 'apagada-0000000000000', ['habilitada' => false]);
         $this->key($user, 'openai', 'rechazada-00000000000', ['invalida' => true]);
         // De un proveedor que ya no está habilitado en AGENT_PROVIDERS.
         $this->key($user, 'gemini', 'de-gemini-00000000000');
         Passport::actingAs($user);
 
-        $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null], ['X-Tenant' => 'yomar'])
+        $this->postJson('/api/chat', ['message' => 'Hola', 'conversationId' => null])
             ->assertUnprocessable()
             ->assertJsonPath('error.code', 'NO_AI_CREDENTIALS');
     }
     public function test_the_stages_of_an_approved_plan_also_pass_to_the_next_key(): void
     {
-        $this->seed();
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->key($luis, 'anthropic', 'caida-de-luis-000000000');
         $this->key($luis, 'openai', 'buena-de-luis-000000000');
@@ -226,14 +225,14 @@ class FallbackProviderTest extends TestCase
             ),
         ]);
         Passport::actingAs($luis);
-        $stream = $this->postJson('/api/chat', ['message' => 'Actualiza la web', 'conversationId' => null], ['X-Tenant' => 'yomar'])->streamedContent();
+        $stream = $this->postJson('/api/chat', ['message' => 'Actualiza la web', 'conversationId' => null])->streamedContent();
         preg_match('/event: plan\ndata: \{"id":(\d+)\}/', $stream, $match);
 
-        $this->postJson("/api/plans/{$match[1]}/approve", [], ['X-Tenant' => 'yomar'])
+        $this->postJson("/api/plans/{$match[1]}/approve")
             ->assertOk()
             ->assertJsonPath('data.status', 'completed')
             ->assertJsonPath('data.tasks.0.summary', 'Formulario actualizado.');
-        $this->assertSame('completado', ExecutionPlan::withoutTenantScope()->sole()->estado->value);
+        $this->assertSame('completado', ExecutionPlan::query()->sole()->estado->value);
     }
     /** @param  array<string, AIProviderInterface>  $byKey  el proveedor que responde para cada clave */
     private function bindProviders(array $byKey): void
@@ -248,7 +247,7 @@ class FallbackProviderTest extends TestCase
     /** @param  array<string, mixed>  $attributes */
     private function key(User $user, string $provider, string $key, array $attributes = []): AiKey
     {
-        return AiKey::forceCreate(['tenant_id' => $user->tenant_id, 'user_id' => $user->id, 'proveedor' => $provider, 'clave' => $key, ...$attributes]);
+        return AiKey::forceCreate(['user_id' => $user->id, 'proveedor' => $provider, 'clave' => $key, ...$attributes]);
     }
     /** Un proveedor que siempre falla con ese estado HTTP, o sin respuesta (null: red caída o timeout). */
     private static function failing(?int $status): FakeAIProvider

@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * La clave 'Personal' del proveedor por defecto (AGENT_PROVIDER) del usuario, en el tenant de la ruta.
+ * La clave 'Personal' del proveedor por defecto (AGENT_PROVIDER) del usuario, en la empresa de `X-Tenant`.
  * Cada usuario gestiona solo la suya, y la API nunca la devuelve: solo dice si está configurada. Las
  * demás claves (otros proveedores o etiquetas, para el respaldo) se gestionan en /api/me/api-keys.
  */
@@ -24,11 +24,11 @@ class AiKeyController extends Controller
     public function update(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'clave' => ['required', 'string', 'min:20', 'max:500'],
+            'key' => ['required', 'string', 'min:20', 'max:500'],
         ]);
         $key = $this->keyOf($request) ?? new AiKey(['proveedor' => config('agent.model.provider'), 'etiqueta' => self::LABEL]);
         $key->user_id = $request->user()->id;
-        $key->clave = $validated['clave'];
+        $key->clave = $validated['key'];
         // Una clave nueva vuelve a probarse aunque el proveedor haya rechazado la anterior.
         $key->invalida = false;
         $key->save();
@@ -52,9 +52,9 @@ class AiKeyController extends Controller
     private static function respond(?AiKey $key): JsonResponse
     {
         return response()->json([
-            'proveedor' => config('agent.model.provider'),
-            'configurada' => $key !== null,
-            'actualizadaEn' => $key?->updated_at?->toIso8601String(),
+            'provider' => config('agent.model.provider'),
+            'configured' => $key !== null,
+            'updatedAt' => $key?->updated_at?->toIso8601String(),
         ]);
     }
 }

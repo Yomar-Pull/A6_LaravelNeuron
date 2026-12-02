@@ -2,13 +2,13 @@
   "info": {
     "_postman_id": "79c4576c-20eb-4dc7-baff-4548bba63a90",
     "name": "A6_LaravelNeuron — prueba con NeuronAI",
-    "description": "Prueba manual de A6 con el modelo real. Levanta todo con `docker compose up -d`: la API en el puerto 9292 y Horizon, que corre las etapas en paralelo (cada worker, una etapa a la vez).\n\nAntes de empezar, pon tu clave de IA en la variable `claveIa` (Current value): luis y demo la configuran en la carpeta 00 y la 04. Ejecuta las carpetas en orden: cada una deja listas las variables (tokens, conversaciones, id de la aprobación) que usan las siguientes.\n\nLas carpetas 00 a 06 usan la API `/api/v1`. La 07 (Q01) usa el contrato del frontend: rutas `/api/...` con el tenant en el header `X-Tenant`, las mismas que llama el frontend.\n\nLas respuestas son del modelo real: su texto cambia en cada ejecución, y si el modelo pide una aclaración en lugar de proponer el plan, el test de \"esperando tu aprobación\" falla; repite el mensaje o aclara.",
+    "description": "Prueba manual de A6 con el modelo real. Levanta todo con `docker compose up -d`: la API en el puerto 9292 y Horizon, que corre las etapas en paralelo (cada worker, una etapa a la vez).\n\nHay una sola API, la misma que usa el frontend. La empresa va en el header `X-Tenant` y cada empresa tiene su propia base de datos.\n\nAntes de empezar, pon tu clave de IA en la variable `claveIa` (Current value). Ejecuta las carpetas en orden: cada una deja listas las variables que usan las siguientes.\n\nLas respuestas son del modelo real: su texto cambia en cada ejecución, y si el modelo pide una aclaración en lugar de proponer el plan, el test \"el plan espera tu aprobación\" falla; repite el mensaje o aclara.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://localhost:9292/api/v1"
+      "value": "http://localhost:9292/api"
     },
     {
       "key": "password",
@@ -24,15 +24,7 @@
       "type": "secret"
     },
     {
-      "key": "token",
-      "value": ""
-    },
-    {
-      "key": "tokenDemo",
-      "value": ""
-    },
-    {
-      "key": "tokenOtro",
+      "key": "conversationFront",
       "value": ""
     },
     {
@@ -44,28 +36,32 @@
       "value": ""
     },
     {
-      "key": "conversationDemo",
+      "key": "memoryId",
       "value": ""
     },
     {
-      "key": "approvalId",
+      "key": "planId",
       "value": ""
     },
     {
-      "key": "approvalRechazo",
+      "key": "planParalelo",
       "value": ""
     },
     {
-      "key": "conversationParalelo",
+      "key": "planRechazo",
       "value": ""
     },
     {
-      "key": "approvalParalelo",
+      "key": "token",
       "value": ""
     },
     {
-      "key": "apiUrl",
-      "value": "http://localhost:9292/api"
+      "key": "tokenDemo",
+      "value": ""
+    },
+    {
+      "key": "tokenOtro",
+      "value": ""
     },
     {
       "key": "claveRespaldo",
@@ -158,25 +154,87 @@
     {
       "key": "geminiApagadas",
       "value": "[]"
-    },
-    {
-      "key": "frontendUrl",
-      "value": "http://localhost:9292/api"
-    },
-    {
-      "key": "tokenFront",
-      "value": ""
-    },
-    {
-      "key": "conversationFront",
-      "value": ""
     }
   ],
   "item": [
     {
       "name": "00 · Sesión",
-      "description": "Luis tiene el agente coder y los repos api (por rol) y web (directo).",
+      "description": "La empresa va siempre en el header `X-Tenant`. Luis tiene el agente coder y los repos api (por rol) y web (directo).",
       "item": [
+        {
+          "name": "La empresa existe",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "status"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('es yomar', () => pm.expect(pm.response.json().tenant.id).to.eql(pm.collectionVariables.get('tenant')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Una empresa que no existe",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "no-existe"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "status"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('código TENANT_NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('TENANT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "Login luis",
           "request": {
@@ -185,6 +243,10 @@
               {
                 "key": "Accept",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Content-Type",
@@ -203,7 +265,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"luis@example.com\",\n  \"password\": \"{{password}}\",\n  \"cliente\": \"postman\"\n}",
+              "raw": "{\n  \"email\": \"luis@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -217,7 +279,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('201: entrega un token', () => pm.response.to.have.status(201));",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
                   "pm.collectionVariables.set('token', pm.response.json().token);"
                 ]
               }
@@ -225,7 +287,7 @@
           ]
         },
         {
-          "name": "Mi usuario y mi tenant",
+          "name": "Mi usuario",
           "request": {
             "method": "GET",
             "header": [
@@ -234,17 +296,20 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/auth/me",
+              "raw": "{{baseUrl}}/me",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "auth",
                 "me"
               ]
             }
@@ -255,7 +320,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: responde el usuario', () => pm.response.to.have.status(200));"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('es luis', () => pm.expect(pm.response.json().data.email).to.eql('luis@example.com'));"
                 ]
               }
             }
@@ -271,6 +337,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               },
@@ -280,20 +350,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
+              "raw": "{{baseUrl}}/me/ai-key",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "clave-ia"
+                "me",
+                "ai-key"
               ]
             },
-            "description": "Cada usuario llama al modelo con su propia clave. Pon tu clave en la variable `claveIa` (en Current value, para que no se guarde ni se comparta con la colección).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"clave\": \"{{claveIa}}\"\n}",
+              "raw": "{\n  \"key\": \"{{claveIa}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -307,11 +375,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: la clave queda configurada', () => {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json().configurada).to.eql(true);",
-                  "});",
-                  "pm.test('la respuesta nunca trae la clave', () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('claveIa') || pm.environment.get('claveIa')));"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('configurada y la respuesta no la trae', () => {",
+                  "    pm.expect(pm.response.json().configured).to.eql(true);",
+                  "    pm.expect(pm.response.json()).to.not.have.property('key');",
+                  "});"
                 ]
               }
             }
@@ -327,22 +395,24 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
+              "raw": "{{baseUrl}}/me/ai-key",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "clave-ia"
+                "me",
+                "ai-key"
               ]
-            },
-            "description": "Solo dice si está configurada: la API nunca devuelve la clave."
+            }
           },
           "event": [
             {
@@ -350,11 +420,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: configurada, sin mostrar la clave', () => {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json()).to.have.keys('proveedor', 'configurada', 'actualizadaEn');",
-                  "  pm.expect(pm.response.json().configurada).to.eql(true);",
-                  "});"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('sí', () => pm.expect(pm.response.json().configured).to.eql(true));"
                 ]
               }
             }
@@ -370,19 +437,22 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/catalogo",
+              "raw": "{{baseUrl}}/me/catalog",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "catalogo"
+                "me",
+                "catalog"
               ]
             }
           },
@@ -392,11 +462,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: coder sobre api y web', () => {",
-                  "  pm.response.to.have.status(200);",
-                  "  const { agentes, repositorios } = pm.response.json().data;",
-                  "  pm.expect(agentes.map(a => a.id)).to.eql(['coder']);",
-                  "  pm.expect(repositorios.map(r => r.id)).to.eql(['api', 'web']);",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('coder; api y web', () => {",
+                  "    pm.expect(pm.response.json().data.agents.map(a => a.id)).to.eql(['coder']);",
+                  "    pm.expect(pm.response.json().data.repositories.map(r => r.id)).to.eql(['api', 'web']);",
                   "});"
                 ]
               }
@@ -407,60 +476,8 @@
     },
     {
       "name": "01 · Conversación con memoria",
-      "description": "NeuronAI guarda el historial en mensajes_agente: el segundo turno recuerda el primero.",
+      "description": "NeuronAI guarda el historial en mensajes_agente, en la base de la empresa: el segundo turno recuerda el primero.",
       "item": [
-        {
-          "name": "Crear conversación",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"titulo\": \"Crear conversación\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('201: conversación creada', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('conversationId', pm.response.json().data.id);"
-                ]
-              }
-            }
-          ]
-        },
         {
           "name": "Me presento",
           "request": {
@@ -468,7 +485,11 @@
             "header": [
               {
                 "key": "Accept",
-                "value": "application/json"
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Authorization",
@@ -480,21 +501,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"Hola, me llamo Luis. ¿Qué agentes y repositorios tengo?\"\n}",
+              "raw": "{\n  \"message\": \"Me llamo Luis y trabajo en la web.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -508,8 +525,18 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el agente responde', () => pm.response.to.have.status(200));",
-                  "pm.test('trae respuesta, historial y pendientes', () => pm.expect(pm.response.json()).to.have.keys('conversacionId', 'respuesta', 'mensajes', 'aprobacionesPendientes'));"
+                  "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const last = events[events.length - 1];",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(last.event).to.eql('done');",
+                  "});",
+                  "pm.collectionVariables.set('conversationId', last.data.conversationId);"
                 ]
               }
             }
@@ -522,7 +549,11 @@
             "header": [
               {
                 "key": "Accept",
-                "value": "application/json"
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Authorization",
@@ -534,21 +565,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"¿Cómo me llamo?\"\n}",
+              "raw": "{\n  \"message\": \"¿Cómo me llamo?\",\n  \"conversationId\": \"{{conversationId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -562,9 +589,18 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el agente responde', () => pm.response.to.have.status(200));",
-                  "pm.test('trae respuesta, historial y pendientes', () => pm.expect(pm.response.json()).to.have.keys('conversacionId', 'respuesta', 'mensajes', 'aprobacionesPendientes'));",
-                  "pm.test('recuerda el nombre', () => pm.expect(pm.response.json().respuesta).to.include('Luis'));"
+                  "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const last = events[events.length - 1];",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(last.event).to.eql('done');",
+                  "});",
+                  "pm.test('recuerda el nombre', () => pm.expect(events.filter(e => e.event === 'delta').map(e => e.data.text).join('')).to.match(/luis/i));"
                 ]
               }
             }
@@ -580,6 +616,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               },
@@ -589,21 +629,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"\"\n}",
+              "raw": "{\n  \"message\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -617,7 +653,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('422: falta el mensaje', () => pm.response.to.have.status(422));"
+                  "pm.test('422', () => pm.response.to.have.status(422));",
+                  "pm.test('código VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
                 ]
               }
             }
@@ -627,7 +664,7 @@
     },
     {
       "name": "02 · Plan con aprobación y etapas en paralelo",
-      "description": "El plan válido deja el turno en pausa hasta que lo apruebes. Al aprobarlo, api y web corren a la vez en dos workers y la tercera etapa empieza cuando terminan las dos. Míralo con:\nsqlite3 -header -column database/database.sqlite \"select etapa_id, estado, iniciada_en, terminada_en from etapas_ejecucion order by iniciada_en;\"",
+      "description": "El plan válido deja el turno en pausa hasta que lo apruebes. Al aprobarlo, api y web corren a la vez en dos workers de Horizon y la tercera etapa empieza cuando terminan las dos. Repite \"Ver avance\" hasta que termine.",
       "item": [
         {
           "name": "Pedir un plan en paralelo",
@@ -636,7 +673,11 @@
             "header": [
               {
                 "key": "Accept",
-                "value": "application/json"
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Authorization",
@@ -648,21 +689,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"Necesito un plan: con el agente coder, en el repositorio api agrega el endpoint GET /salud en src/routes/ y en el repositorio web agrega una página de estado en src/pages/; esas dos son independientes y pueden ir en paralelo. Después, en web, una tercera etapa que conecte la página con el endpoint en src/pages/ y que dependa de las dos anteriores. Regístralo.\"\n}",
+              "raw": "{\n  \"message\": \"Registra ya un plan con tres etapas del agente coder, sin pedirme aclaraciones: \\\"api\\\" en el repositorio api (rutas src/), \\\"web\\\" en el repositorio web (rutas src/), sin dependencias entre ellas, y \\\"integrar\\\" en web (rutas src/) que dependa de las dos. Cada etapa solo responde con un resumen de dos líneas.\",\n  \"conversationId\": \"{{conversationId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -676,12 +713,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el plan queda esperando tu aprobación', () => {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json().aprobacionesPendientes).to.have.lengthOf(1);",
+                  "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
-                  "const [pendiente] = pm.response.json().aprobacionesPendientes;",
-                  "if (pendiente) pm.collectionVariables.set('approvalId', pendiente.id);"
+                  "const last = events[events.length - 1];",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(last.event).to.eql('done');",
+                  "});",
+                  "const plan = events.find(e => e.event === 'plan');",
+                  "pm.test('el plan espera tu aprobación', () => pm.expect(plan, 'el modelo no propuso el plan: repite el mensaje o aclara').to.be.an('object'));",
+                  "if (plan) pm.collectionVariables.set('planId', plan.data.id);"
                 ]
               }
             }
@@ -697,6 +742,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               },
@@ -706,21 +755,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"¿Y ahora qué?\"\n}",
+              "raw": "{\n  \"message\": \"¿Y ahora?\",\n  \"conversationId\": \"{{conversationId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -734,51 +779,40 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('409: primero decide el plan', () => pm.response.to.have.status(409));"
+                  "pm.test('409', () => pm.response.to.have.status(409));",
+                  "pm.test('código AWAITING_APPROVAL', () => pm.expect(pm.response.json().error.code).to.eql('AWAITING_APPROVAL'));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Decidir algo que no está pendiente",
+          "name": "Ver el plan propuesto",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
               },
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/aprobaciones",
+              "raw": "{{baseUrl}}/plans/{{planId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "aprobaciones"
+                "plans",
+                "{{planId}}"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"decisiones\": [\n    {\n      \"id\": \"no-existe\",\n      \"decision\": \"aprobar\"\n    }\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
@@ -787,7 +821,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('422: esa aprobación no existe', () => pm.response.to.have.status(422));"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('pendiente y se puede aprobar', () => {",
+                  "    pm.expect(pm.response.json().data.status).to.eql('pending_approval');",
+                  "    pm.expect(pm.response.json().data.canApprove).to.eql(true);",
+                  "});"
                 ]
               }
             }
@@ -803,6 +841,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               },
@@ -812,21 +854,19 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/aprobaciones",
+              "raw": "{{baseUrl}}/plans/{{planId}}/approve",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "aprobaciones"
+                "plans",
+                "{{planId}}",
+                "approve"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"decisiones\": [\n    {\n      \"id\": \"{{approvalId}}\",\n      \"decision\": \"aprobar\"\n    }\n  ]\n}",
+              "raw": "{}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -840,16 +880,15 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el agente responde', () => pm.response.to.have.status(200));",
-                  "pm.test('trae respuesta, historial y pendientes', () => pm.expect(pm.response.json()).to.have.keys('conversacionId', 'respuesta', 'mensajes', 'aprobacionesPendientes'));",
-                  "pm.test('ya no queda nada pendiente', () => pm.expect(pm.response.json().aprobacionesPendientes).to.be.empty);"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('en marcha', () => pm.expect(pm.response.json().data.status).to.be.oneOf(['approved', 'running', 'completed']));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Ver avance del plan",
+          "name": "Ver avance (repetir)",
           "request": {
             "method": "GET",
             "header": [
@@ -858,24 +897,24 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/planes",
+              "raw": "{{baseUrl}}/plans/{{planId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "planes"
+                "plans",
+                "{{planId}}"
               ]
-            },
-            "description": "Repítela mientras corren las etapas. En la pestaña Visualize se ve la tabla con la hora de inicio y fin de cada una."
+            }
           },
           "event": [
             {
@@ -883,33 +922,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: los planes de la conversación', () => pm.response.to.have.status(200));",
-                  "const [plan] = pm.response.json().data;",
-                  "const etapas = plan ? plan.etapas : [];",
-                  "const t = (s) => s ? new Date(s).getTime() : null;",
-                  "// Cuántas etapas corrieron a la vez como máximo (las que terminaron o siguen corriendo).",
-                  "const marcas = [];",
-                  "etapas.filter(e => e.iniciadaEn).forEach(e => { marcas.push([t(e.iniciadaEn), 1]); marcas.push([t(e.terminadaEn) ?? Date.now(), -1]); });",
-                  "marcas.sort((a, b) => a[0] - b[0] || a[1] - b[1]);",
-                  "let ahora = 0, maximo = 0; marcas.forEach(([, d]) => { ahora += d; maximo = Math.max(maximo, ahora); });",
-                  "const terminadas = etapas.filter(e => e.estado === 'completada').length;",
-                  "console.log(`Plan ${plan?.pipelineId}: ${terminadas}/${etapas.length} completadas; máximo a la vez: ${maximo}`);",
-                  "pm.test(`máximo de etapas corriendo a la vez: ${maximo}`, () => pm.expect(maximo).to.be.above(0));",
-                  "if (etapas.length && terminadas === etapas.length) {",
-                  "  pm.test('todas empezaron antes de que terminara la primera', () => {",
-                  "    const ultimaEnEmpezar = Math.max(...etapas.map(e => t(e.iniciadaEn)));",
-                  "    const primeraEnTerminar = Math.min(...etapas.map(e => t(e.terminadaEn)));",
-                  "    pm.expect(ultimaEnEmpezar).to.be.below(primeraEnTerminar);",
-                  "  });",
-                  "}",
-                  "const hora = (s) => s ? s.substring(11, 19) : '—';",
-                  "pm.visualizer.set(`<style>body{font-family:sans-serif}td,th{padding:4px 10px;border-bottom:1px solid #ddd;text-align:left}</style>",
-                  "<h3>{{plan}} · {{estado}} · máximo a la vez: {{maximo}}</h3>",
-                  "<table><tr><th>Etapa</th><th>Repo</th><th>Estado</th><th>Empezó</th><th>Terminó</th></tr>",
-                  "{{#each etapas}}<tr><td>{{id}}</td><td>{{repositorio}}</td><td>{{estado}}</td><td>{{inicio}}</td><td>{{fin}}</td></tr>{{/each}}</table>`, {",
-                  "  plan: plan?.pipelineId, estado: plan?.estado, maximo,",
-                  "  etapas: etapas.map(e => ({ ...e, inicio: hora(e.iniciadaEn), fin: hora(e.terminadaEn) })),",
-                  "});"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "console.table(data.tasks.map(t => ({ etapa: t.key, estado: t.status, depende: t.integratesWith.join(', ') })));"
                 ]
               }
             }
@@ -925,6 +940,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               },
@@ -934,21 +953,19 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/aprobaciones",
+              "raw": "{{baseUrl}}/plans/{{planId}}/approve",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "aprobaciones"
+                "plans",
+                "{{planId}}",
+                "approve"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"decisiones\": [\n    {\n      \"id\": \"{{approvalId}}\",\n      \"decision\": \"aprobar\"\n    }\n  ]\n}",
+              "raw": "{}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -962,7 +979,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('409: no hay nada pendiente', () => pm.response.to.have.status(409));"
+                  "pm.test('409', () => pm.response.to.have.status(409));",
+                  "pm.test('código PLAN_NOT_PENDING', () => pm.expect(pm.response.json().error.code).to.eql('PLAN_NOT_PENDING'));"
                 ]
               }
             }
@@ -975,65 +993,17 @@
       "description": "El plan rechazado no se registra; el agente recibe tu motivo y lo replantea.",
       "item": [
         {
-          "name": "Crear conversación para rechazar",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"titulo\": \"Crear conversación para rechazar\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('201: conversación creada', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('conversationRechazo', pm.response.json().data.id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Pedir un plan",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
-                "value": "application/json"
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Authorization",
@@ -1045,21 +1015,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationRechazo}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationRechazo}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"Con coder, en el repositorio web agrega un pie de página en src/components/. Regístralo.\"\n}",
+              "raw": "{\n  \"message\": \"Registra ya un plan de una etapa, sin pedirme aclaraciones: agente coder, repositorio web, rutas src/, que actualice el formulario de contacto.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1073,12 +1039,21 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el plan queda esperando tu aprobación', () => {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json().aprobacionesPendientes).to.have.lengthOf(1);",
+                  "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
-                  "const [pendiente] = pm.response.json().aprobacionesPendientes;",
-                  "if (pendiente) pm.collectionVariables.set('approvalRechazo', pendiente.id);"
+                  "const last = events[events.length - 1];",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(last.event).to.eql('done');",
+                  "});",
+                  "pm.collectionVariables.set('conversationRechazo', last.data.conversationId);",
+                  "const plan = events.find(e => e.event === 'plan');",
+                  "pm.test('el plan espera tu aprobación', () => pm.expect(plan, 'el modelo no propuso el plan: repite el mensaje o aclara').to.be.an('object'));",
+                  "if (plan) pm.collectionVariables.set('planRechazo', plan.data.id);"
                 ]
               }
             }
@@ -1094,6 +1069,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               },
@@ -1103,21 +1082,19 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationRechazo}}/aprobaciones",
+              "raw": "{{baseUrl}}/plans/{{planRechazo}}/reject",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationRechazo}}",
-                "aprobaciones"
+                "plans",
+                "{{planRechazo}}",
+                "reject"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"decisiones\": [\n    {\n      \"id\": \"{{approvalRechazo}}\",\n      \"decision\": \"rechazar\",\n      \"motivo\": \"Hazlo en src/layout/ en lugar de src/components/\"\n    }\n  ]\n}",
+              "raw": "{\n  \"reason\": \"Primero revisa la API\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1131,8 +1108,54 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el agente responde', () => pm.response.to.have.status(200));",
-                  "pm.test('trae respuesta, historial y pendientes', () => pm.expect(pm.response.json()).to.have.keys('conversacionId', 'respuesta', 'mensajes', 'aprobacionesPendientes'));"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('rechazado con su motivo', () => {",
+                  "    pm.expect(pm.response.json().data.status).to.eql('rejected');",
+                  "    pm.expect(pm.response.json().data.rejectionReason).to.eql('Primero revisa la API');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lo que respondió el agente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/conversations/{{conversationRechazo}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "conversations",
+                "{{conversationRechazo}}",
+                "messages"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "console.log(pm.response.json().data.pop().content);"
                 ]
               }
             }
@@ -1154,6 +1177,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
@@ -1170,7 +1197,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\",\n  \"cliente\": \"postman\"\n}",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1184,7 +1211,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('201: entrega un token', () => pm.response.to.have.status(201));",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
                   "pm.collectionVariables.set('tokenDemo', pm.response.json().token);"
                 ]
               }
@@ -1201,60 +1228,8 @@
                 "value": "application/json"
               },
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "tenants",
-                "{{tenant}}",
-                "clave-ia"
-              ]
-            },
-            "description": "Cada usuario llama al modelo con su propia clave. Pon tu clave en la variable `claveIa` (en Current value, para que no se guarde ni se comparta con la colección).",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"clave\": \"{{claveIa}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200: la clave queda configurada', () => {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json().configurada).to.eql(true);",
-                  "});",
-                  "pm.test('la respuesta nunca trae la clave', () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('claveIa') || pm.environment.get('claveIa')));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Demo crea una conversación",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Authorization",
@@ -1266,19 +1241,18 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones",
+              "raw": "{{baseUrl}}/me/ai-key",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones"
+                "me",
+                "ai-key"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"titulo\": \"Demo crea una conversación\"\n}",
+              "raw": "{\n  \"key\": \"{{claveIa}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1292,8 +1266,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('201: conversación creada', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('conversationDemo', pm.response.json().data.id);"
+                  "pm.test('200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -1306,7 +1279,11 @@
             "header": [
               {
                 "key": "Accept",
-                "value": "application/json"
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Authorization",
@@ -1318,21 +1295,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationDemo}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationDemo}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"Con coder, en el repositorio web agrega una página de contacto en src/pages/. Regístralo.\"\n}",
+              "raw": "{\n  \"message\": \"Registra un plan de una etapa con el agente coder en el repositorio web, rutas src/.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1346,9 +1319,18 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el agente responde', () => pm.response.to.have.status(200));",
-                  "pm.test('trae respuesta, historial y pendientes', () => pm.expect(pm.response.json()).to.have.keys('conversacionId', 'respuesta', 'mensajes', 'aprobacionesPendientes'));",
-                  "pm.test('no te pide aprobar nada', () => pm.expect(pm.response.json().aprobacionesPendientes).to.be.empty);"
+                  "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const last = events[events.length - 1];",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(last.event).to.eql('done');",
+                  "});",
+                  "pm.test('no hay plan que aprobar', () => pm.expect(events.some(e => e.event === 'plan')).to.eql(false));"
                 ]
               }
             }
@@ -1358,16 +1340,20 @@
     },
     {
       "name": "05 · Tareas en paralelo",
-      "description": "Un plan de 8 etapas independientes. Aprueba y repite \"Ver avance\" hasta que terminen; el test calcula cuántas corrieron a la vez y la pestaña Visualize muestra la tabla.\n\nCorren a la vez tantas como workers tenga Horizon (en local, 3 de fábrica); las demás esperan en la cola y entran cuando se libera un worker. En http://localhost:9292/horizon se ven con el tag `tenant:…`.",
+      "description": "Un plan de 8 etapas independientes. Corren a la vez tantas como workers tenga Horizon; las demás esperan. Repite \"Ver avance\" para ver cuántas corren.",
       "item": [
         {
-          "name": "Crear conversación para el paralelo",
+          "name": "Pedir un plan de 8 etapas",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
-                "value": "application/json"
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
               },
               {
                 "key": "Authorization",
@@ -1379,19 +1365,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"titulo\": \"Crear conversación para el paralelo\"\n}",
+              "raw": "{\n  \"message\": \"Registra ya un plan de 8 etapas independientes (t1 a t8), sin pedirme aclaraciones: agente coder, repositorio api, rutas src/, sin dependencias. Cada etapa solo responde con un párrafo sobre un tema distinto de seguridad web.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1405,71 +1389,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('201: conversación creada', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('conversationParalelo', pm.response.json().data.id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Pedir un plan de 8 etapas en paralelo",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationParalelo}}/mensajes",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationParalelo}}",
-                "mensajes"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"Necesito un plan con el agente coder de 8 etapas independientes, sin dependencias entre ellas, para que corran todas en paralelo. Cada etapa revisa su directorio y propone mejoras concretas en un resumen corto: en api: src/auth/, src/users/, src/billing/ y src/reports/; en web: src/pages/home/, src/pages/login/, src/pages/profile/ y src/pages/settings/. Regístralo.\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200: el plan queda esperando tu aprobación', () => {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json().aprobacionesPendientes).to.have.lengthOf(1);",
+                  "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
-                  "const [pendiente] = pm.response.json().aprobacionesPendientes;",
-                  "if (pendiente) pm.collectionVariables.set('approvalParalelo', pendiente.id);",
-                  "pm.test('el plan trae 8 etapas sin dependencias', () => {",
-                  "  const etapas = pm.response.json().aprobacionesPendientes[0].argumentos.stages;",
-                  "  pm.expect(etapas).to.have.lengthOf(8);",
-                  "  etapas.forEach(e => pm.expect(e.dependsOn).to.be.empty);",
-                  "});"
+                  "const last = events[events.length - 1];",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(last.event).to.eql('done');",
+                  "});",
+                  "const plan = events.find(e => e.event === 'plan');",
+                  "pm.test('el plan espera tu aprobación', () => pm.expect(plan, 'el modelo no propuso el plan: repite el mensaje o aclara').to.be.an('object'));",
+                  "if (plan) pm.collectionVariables.set('planParalelo', plan.data.id);"
                 ]
               }
             }
@@ -1485,6 +1418,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               },
@@ -1494,21 +1431,19 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationParalelo}}/aprobaciones",
+              "raw": "{{baseUrl}}/plans/{{planParalelo}}/approve",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationParalelo}}",
-                "aprobaciones"
+                "plans",
+                "{{planParalelo}}",
+                "approve"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"decisiones\": [\n    {\n      \"id\": \"{{approvalParalelo}}\",\n      \"decision\": \"aprobar\"\n    }\n  ]\n}",
+              "raw": "{}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1522,8 +1457,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: el agente responde', () => pm.response.to.have.status(200));",
-                  "pm.test('trae respuesta, historial y pendientes', () => pm.expect(pm.response.json()).to.have.keys('conversacionId', 'respuesta', 'mensajes', 'aprobacionesPendientes'));"
+                  "pm.test('200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -1539,24 +1473,24 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{token}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationParalelo}}/planes",
+              "raw": "{{baseUrl}}/plans/{{planParalelo}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationParalelo}}",
-                "planes"
+                "plans",
+                "{{planParalelo}}"
               ]
-            },
-            "description": "Repítela mientras corren las etapas. En la pestaña Visualize se ve la tabla con la hora de inicio y fin de cada una."
+            }
           },
           "event": [
             {
@@ -1564,33 +1498,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200: los planes de la conversación', () => pm.response.to.have.status(200));",
-                  "const [plan] = pm.response.json().data;",
-                  "const etapas = plan ? plan.etapas : [];",
-                  "const t = (s) => s ? new Date(s).getTime() : null;",
-                  "// Cuántas etapas corrieron a la vez como máximo (las que terminaron o siguen corriendo).",
-                  "const marcas = [];",
-                  "etapas.filter(e => e.iniciadaEn).forEach(e => { marcas.push([t(e.iniciadaEn), 1]); marcas.push([t(e.terminadaEn) ?? Date.now(), -1]); });",
-                  "marcas.sort((a, b) => a[0] - b[0] || a[1] - b[1]);",
-                  "let ahora = 0, maximo = 0; marcas.forEach(([, d]) => { ahora += d; maximo = Math.max(maximo, ahora); });",
-                  "const terminadas = etapas.filter(e => e.estado === 'completada').length;",
-                  "console.log(`Plan ${plan?.pipelineId}: ${terminadas}/${etapas.length} completadas; máximo a la vez: ${maximo}`);",
-                  "pm.test(`máximo de etapas corriendo a la vez: ${maximo}`, () => pm.expect(maximo).to.be.above(0));",
-                  "if (etapas.length && terminadas === etapas.length) {",
-                  "  pm.test('todas empezaron antes de que terminara la primera', () => {",
-                  "    const ultimaEnEmpezar = Math.max(...etapas.map(e => t(e.iniciadaEn)));",
-                  "    const primeraEnTerminar = Math.min(...etapas.map(e => t(e.terminadaEn)));",
-                  "    pm.expect(ultimaEnEmpezar).to.be.below(primeraEnTerminar);",
-                  "  });",
-                  "}",
-                  "const hora = (s) => s ? s.substring(11, 19) : '—';",
-                  "pm.visualizer.set(`<style>body{font-family:sans-serif}td,th{padding:4px 10px;border-bottom:1px solid #ddd;text-align:left}</style>",
-                  "<h3>{{plan}} · {{estado}} · máximo a la vez: {{maximo}}</h3>",
-                  "<table><tr><th>Etapa</th><th>Repo</th><th>Estado</th><th>Empezó</th><th>Terminó</th></tr>",
-                  "{{#each etapas}}<tr><td>{{id}}</td><td>{{repositorio}}</td><td>{{estado}}</td><td>{{inicio}}</td><td>{{fin}}</td></tr>{{/each}}</table>`, {",
-                  "  plan: plan?.pipelineId, estado: plan?.estado, maximo,",
-                  "  etapas: etapas.map(e => ({ ...e, inicio: hora(e.iniciadaEn), fin: hora(e.terminadaEn) })),",
-                  "});"
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "console.table(data.tasks.map(t => ({ etapa: t.key, estado: t.status, depende: t.integratesWith.join(', ') })));",
+                  "pm.test('corriendo ahora: ' + data.tasks.filter(t => t.status === 'running').length + '; terminadas: ' + data.tasks.filter(t => t.status === 'completed').length, () => pm.expect(data.tasks).to.have.lengthOf(8));"
                 ]
               }
             }
@@ -1600,7 +1511,7 @@
     },
     {
       "name": "06 · Aislamiento",
-      "description": "Nadie más ve ni escribe en las conversaciones de luis.",
+      "description": "Nadie más ve ni escribe en las conversaciones de luis: ni otro usuario de su empresa ni otra empresa, que tiene su propia base.",
       "item": [
         {
           "name": "Demo escribe en la conversación de luis",
@@ -1612,6 +1523,10 @@
                 "value": "application/json"
               },
               {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
                 "key": "Authorization",
                 "value": "Bearer {{tokenDemo}}"
               },
@@ -1621,21 +1536,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/mensajes",
+              "raw": "{{baseUrl}}/chat",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
-                "{{conversationId}}",
-                "mensajes"
+                "chat"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"Hola\"\n}",
+              "raw": "{\n  \"message\": \"Hola\",\n  \"conversationId\": \"{{conversationId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1649,20 +1560,66 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('404: no existe para otro usuario', () => pm.response.to.have.status(404));"
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('código NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND'));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Login otro (otro tenant)",
+          "name": "El token de luis en otra empresa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "otro-tenant"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('código UNAUTHENTICATED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login otro (otra empresa)",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "otro-tenant"
               },
               {
                 "key": "Content-Type",
@@ -1681,7 +1638,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"otro@example.com\",\n  \"password\": \"{{password}}\",\n  \"cliente\": \"postman\"\n}",
+              "raw": "{\n  \"email\": \"otro@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1695,7 +1652,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('201: entrega un token', () => pm.response.to.have.status(201));",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
                   "pm.collectionVariables.set('tokenOtro', pm.response.json().token);"
                 ]
               }
@@ -1703,44 +1660,33 @@
           ]
         },
         {
-          "name": "Otro tenant escribe en la conversación de luis",
+          "name": "Otra empresa abre la conversación de luis",
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
               },
               {
-                "key": "Authorization",
-                "value": "Bearer {{tokenOtro}}"
+                "key": "X-Tenant",
+                "value": "otro-tenant"
               },
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtro}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/conversaciones/{{conversationId}}/mensajes",
+              "raw": "{{baseUrl}}/conversations/{{conversationId}}/messages",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "conversaciones",
+                "conversations",
                 "{{conversationId}}",
-                "mensajes"
+                "messages"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"mensaje\": \"Hola\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
@@ -1749,7 +1695,49 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('403: no es su tenant', () => pm.expect(pm.response.code).to.be.oneOf([403, 404]));"
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('código NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "El token de otra empresa en yomar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOtro}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('código UNAUTHENTICATED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED'));"
                 ]
               }
             }
@@ -1758,8 +1746,945 @@
       ]
     },
     {
-      "name": "07 · Claves de IA y respaldo (T03)",
-      "description": "T03: claves de IA de cada usuario, cifradas, y un proveedor de respaldo si el principal falla. Usa el contrato del frontend (`{{apiUrl}}`, el tenant en `X-Tenant`), no /api/v1. Correr la carpeta en orden.\n\n**Gratis, con los proveedores falsos:** `apiUrl` apuntando al backend, `AGENT_BASE_URL` del backend al servidor falso, `claveIa` y `claveRespaldo` con cualquier texto de 8+ caracteres, `proveedorRespaldo` = `openai_compatible` y `urlRespaldo` = la URL del servidor falso (habilítalo con `php artisan ia:proveedores openai_compatible --modelo=gpt-fake --habilitar`). Las respuestas dicen qué proveedor contestó.\n\n**Con claves reales (gasta):** sin `AGENT_BASE_URL` en el backend, `claveIa` = tu clave de Anthropic, `claveRespaldo` = tu clave de OpenAI, `proveedorRespaldo` = `openai`, `urlRespaldo` vacía, y en el backend `php artisan ia:proveedores openai --modelo=<modelo> --habilitar`. Con OpenRouter: `proveedorRespaldo` = `openrouter` (su URL ya está en el catálogo).\n\n\"Aprobar el plan\" prueba el riesgo 1: el turno sigue en otro proveedor con la llamada a herramienta de Anthropic en el historial. \"Restaurar\" deja las claves de demo como estaban.",
+      "name": "07 · Q01 · Chat en tiempo real",
+      "description": "Q01: un mensaje llega en tiempo real y la conversación queda con el usuario y el tenant correctos. Necesita la clave de IA de luis (carpeta 00).\n\nEn \"Chat en tiempo real\" Postman muestra los eventos a medida que llegan (pestaña Response → Events): primero varios `delta` con trozos del texto, mientras el modelo escribe, y al final `done` con el id de la conversación. Si todo apareciera de golpe al final, algo está juntando la respuesta.\n\nEl test automático de lo mismo, midiendo tiempos con un modelo falso, es tests/Feature/Api/RealtimeChatTest.php.",
+      "item": [
+        {
+          "name": "Login luis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"luis@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: entrega un token', () => pm.response.to.have.status(200));",
+                  "pm.test('el usuario es luis', () => pm.expect(pm.response.json().user.email).to.eql('luis@example.com'));",
+                  "pm.collectionVariables.set('token', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat en tiempo real",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola, soy Luis. ¿A qué repositorios tengo acceso? Respóndeme en unas cinco líneas.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Los server-sent events del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const deltas = events.filter(e => e.event === 'delta');",
+                  "const done = events[events.length - 1];",
+                  "pm.test('200 en text/event-stream', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/event-stream');",
+                  "});",
+                  "pm.test('la respuesta llega en varios trozos (delta)', () => pm.expect(deltas.length).to.be.above(1));",
+                  "pm.test('termina con done y el id de la conversación', () => {",
+                  "    pm.expect(done.event).to.eql('done');",
+                  "    pm.expect(done.data.conversationId).to.be.a('string');",
+                  "});",
+                  "pm.collectionVariables.set('conversationFront', done.data.conversationId);",
+                  "console.log('Respuesta:', deltas.map(e => e.data.text).join(''));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Seguir la misma conversación",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"¿Cómo me llamo?\",\n  \"conversationId\": \"{{conversationFront}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Los server-sent events del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const deltas = events.filter(e => e.event === 'delta');",
+                  "const done = events[events.length - 1];",
+                  "pm.test('200 y termina en la misma conversación', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(done.data.conversationId).to.eql(pm.collectionVariables.get('conversationFront'));",
+                  "});",
+                  "pm.test('recuerda el nombre del primer mensaje', () => pm.expect(deltas.map(e => e.data.text).join('')).to.match(/luis/i));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Está en mis conversaciones",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "conversations"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('la conversación del chat es de luis en este tenant', () => {",
+                  "    const ids = pm.response.json().data.map(c => c.id);",
+                  "    pm.expect(ids).to.include(pm.collectionVariables.get('conversationFront'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Su historial",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/conversations/{{conversationFront}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "conversations",
+                "{{conversationFront}}",
+                "messages"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('los dos mensajes y las dos respuestas, en orden', () => {",
+                  "    pm.expect(pm.response.json().data.map(m => m.role)).to.eql(['user', 'assistant', 'user', 'assistant']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mi token en otro tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "otro-tenant"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hola\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401: el token de yomar no sirve en otro-tenant', () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La conversación no se ve desde otro tenant",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "otro-tenant"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/conversations/{{conversationFront}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "conversations",
+                "{{conversationFront}}",
+                "messages"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401: tampoco se lee desde otro tenant', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 · T07 · Memoria del usuario",
+      "description": "T07: el agente guarda lo que el usuario le pide recordar y lo usa en otros chats. Necesita la clave de IA de luis (carpeta 00) . Ejecuta los pasos en orden. Los pasos 1, 3 y 4 llaman al modelo real y gastan tokens.",
+      "item": [
+        {
+          "name": "Login luis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"luis@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: entrega un token', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('token', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1. Pídele que recuerde algo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Recuerda que en el repositorio web la clave interna de mis ramas es \\\"girasol\\\".\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const texto = events.filter(e => e.event === 'delta').map(e => e.data.text).join('');",
+                  "console.log('Respuesta:', texto);",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(events[events.length - 1].event).to.eql('done');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. ¿Quedó guardado?",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/memories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "memories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const mia = pm.response.json().data.find(m => /girasol/i.test(m.content));",
+                  "pm.test('la memoria está y es del repositorio web', () => {",
+                  "    pm.expect(mia, 'no se guardó: mira la respuesta del paso 1').to.be.an('object');",
+                  "    pm.expect(mia.repository).to.eql('web');",
+                  "    pm.expect(mia.source).to.eql('USER');",
+                  "});",
+                  "if (mia) pm.collectionVariables.set('memoryId', mia.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Pregúntalo en otro chat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "description": "No lleva conversationId, así que abre un chat nuevo: la única forma de responder es buscar en las memorias.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"¿Cuál es la clave interna de mis ramas en el repositorio web?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const texto = events.filter(e => e.event === 'delta').map(e => e.data.text).join('');",
+                  "console.log('Respuesta:', texto);",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(events[events.length - 1].event).to.eql('done');",
+                  "});",
+                  "pm.test('lo recuerda en un chat nuevo', () => pm.expect(texto).to.match(/girasol/i));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Repítelo: no se duplica",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Guarda otra vez esta memoria, con el mismo texto exacto que ya tienes guardado sobre la clave de mis ramas en web.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const texto = events.filter(e => e.event === 'delta').map(e => e.data.text).join('');",
+                  "console.log('Respuesta:', texto);",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(events[events.length - 1].event).to.eql('done');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Sigue habiendo una sola",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/memories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "memories"
+              ]
+            },
+            "description": "La app evita duplicados cuando el texto es igual. Si el modelo lo escribe con otras palabras, se guarda como otra memoria y esta prueba falla."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('una sola memoria con girasol', () => pm.expect(pm.response.json().data.filter(m => /girasol/i.test(m.content))).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login demo (otro usuario)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: entrega un token', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenDemo', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Demo no ve la memoria de luis",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDemo}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/memories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "memories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('no aparece la de luis', () => pm.expect(pm.response.text()).to.not.match(/girasol/i));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Demo no puede borrarla",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDemo}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/memories/{{memoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "memories",
+                "{{memoryId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404: para demo no existe', () => {",
+                  "    pm.response.to.have.status(404);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Luis la borra",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/memories/{{memoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "memories",
+                "{{memoryId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204: borrada', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Ya no está",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/memories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "memories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('la memoria desapareció', () => pm.expect(pm.response.json().data.map(m => m.id)).to.not.include(pm.collectionVariables.get('memoryId')));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 · Claves de IA y respaldo (T03)",
+      "description": "T03: claves de IA de cada usuario, cifradas, y un proveedor de respaldo si el principal falla. Usa el contrato del frontend (`{{baseUrl}}`, el tenant en `X-Tenant`). Correr la carpeta en orden.\n\n**Gratis, con los proveedores falsos:** `apiUrl` apuntando al backend, `AGENT_BASE_URL` del backend al servidor falso, `claveIa` y `claveRespaldo` con cualquier texto de 8+ caracteres, `proveedorRespaldo` = `openai_compatible` y `urlRespaldo` = la URL del servidor falso (habilítalo con `php artisan ia:proveedores openai_compatible --modelo=gpt-fake --habilitar`). Las respuestas dicen qué proveedor contestó.\n\n**Con claves reales (gasta):** sin `AGENT_BASE_URL` en el backend, `claveIa` = tu clave de Anthropic, `claveRespaldo` = tu clave de OpenAI, `proveedorRespaldo` = `openai`, `urlRespaldo` vacía, y en el backend `php artisan ia:proveedores openai --modelo=<modelo> --habilitar`. Con OpenRouter: `proveedorRespaldo` = `openrouter` (su URL ya está en el catálogo).\n\n\"Aprobar el plan\" prueba el riesgo 1: el turno sigue en otro proveedor con la llamada a herramienta de Anthropic en el historial. \"Restaurar\" deja las claves de demo como estaban.",
       "item": [
         {
           "name": "Login demo",
@@ -1780,9 +2705,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/auth/login",
+              "raw": "{{baseUrl}}/auth/login",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "auth",
@@ -1832,9 +2757,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/providers",
+              "raw": "{{baseUrl}}/providers",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "providers"
@@ -1878,9 +2803,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -1896,7 +2821,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
-                  "  url: pm.collectionVariables.get('apiUrl') + path, method,",
+                  "  url: pm.collectionVariables.get('baseUrl') + path, method,",
                   "  header: { 'X-Tenant': pm.collectionVariables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT03'), Accept: 'application/json', 'Content-Type': 'application/json' },",
                   "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
                   "}, (error, response) => error ? reject(error) : resolve(response)));",
@@ -1947,9 +2872,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2007,9 +2932,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2062,9 +2987,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2119,9 +3044,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/chat",
+              "raw": "{{baseUrl}}/chat",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "chat"
@@ -2177,9 +3102,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{clavePrincipalId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{clavePrincipalId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2233,9 +3158,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/chat",
+              "raw": "{{baseUrl}}/chat",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "chat"
@@ -2287,9 +3212,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2334,9 +3259,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{clavePrincipalId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{clavePrincipalId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2392,9 +3317,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/chat",
+              "raw": "{{baseUrl}}/chat",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "chat"
@@ -2451,9 +3376,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{clavePrincipalId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{clavePrincipalId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2506,9 +3431,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/plans/{{planT03}}/approve",
+              "raw": "{{baseUrl}}/plans/{{planT03}}/approve",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "plans",
@@ -2552,9 +3477,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/plans/{{planT03}}",
+              "raw": "{{baseUrl}}/plans/{{planT03}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "plans",
@@ -2600,9 +3525,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/chat",
+              "raw": "{{baseUrl}}/chat",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "chat"
@@ -2626,7 +3551,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
-                  "  url: pm.collectionVariables.get('apiUrl') + path, method,",
+                  "  url: pm.collectionVariables.get('baseUrl') + path, method,",
                   "  header: { 'X-Tenant': pm.collectionVariables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT03'), Accept: 'application/json', 'Content-Type': 'application/json' },",
                   "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
                   "}, (error, response) => error ? reject(error) : resolve(response)));",
@@ -2667,9 +3592,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/auth/login",
+              "raw": "{{baseUrl}}/auth/login",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "auth",
@@ -2718,9 +3643,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2767,9 +3692,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{claveRespaldoId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{claveRespaldoId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2821,9 +3746,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -2839,7 +3764,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
-                  "  url: pm.collectionVariables.get('apiUrl') + path, method,",
+                  "  url: pm.collectionVariables.get('baseUrl') + path, method,",
                   "  header: { 'X-Tenant': pm.collectionVariables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT03'), Accept: 'application/json', 'Content-Type': 'application/json' },",
                   "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
                   "}, (error, response) => error ? reject(error) : resolve(response)));",
@@ -2868,8 +3793,8 @@
       ]
     },
     {
-      "name": "08 · Clave cifrada (T03)",
-      "description": "T03: la clave de IA se guarda cifrada y nunca sale por la API. Cada corrida inventa un secreto nuevo y lo busca en todas las respuestas: al crearla, en la lista, al reemplazarla, en /api/v1 y como otro usuario. Solo debe aparecer enmascarado (los primeros 7 caracteres y los últimos 4).\n\nPostman no ve la base. Para ver que está cifrada ahí, después de \"Guardar una clave con un secreto conocido\" (antes de borrarla), en el Mac:\n\n```\nsqlite3 database/database.sqlite \"select id, etiqueta, substr(clave, 1, 60) from claves_ia\"\n```\n\nLa clave aparece como `eyJpdiI6…` (el cifrado de Laravel con la APP_KEY), nunca como `sk-ant-cifrado-…`.",
+      "name": "10 · Clave cifrada (T03)",
+      "description": "T03: la clave de IA se guarda cifrada y nunca sale por la API. Cada corrida inventa un secreto nuevo y lo busca en todas las respuestas: al crearla, en la lista, al reemplazarla, en `/me/ai-key` y como otro usuario. Solo debe aparecer enmascarado (los primeros 7 caracteres y los últimos 4).\n\nPostman no ve la base. Para ver que está cifrada ahí, después de \"Guardar una clave con un secreto conocido\" (antes de borrarla), en el Mac:\n\n```\nsqlite3 database/database.sqlite \"select id, etiqueta, substr(clave, 1, 60) from claves_ia\"\n```\n\nLa clave aparece como `eyJpdiI6…` (el cifrado de Laravel con la APP_KEY), nunca como `sk-ant-cifrado-…`.",
       "item": [
         {
           "name": "Login demo",
@@ -2890,9 +3815,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/auth/login",
+              "raw": "{{baseUrl}}/auth/login",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "auth",
@@ -2945,9 +3870,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3012,9 +3937,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3061,9 +3986,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{claveCifradaId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{claveCifradaId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3109,7 +4034,7 @@
           ]
         },
         {
-          "name": "La API v1 tampoco la devuelve",
+          "name": "La API de una sola clave tampoco la devuelve",
           "request": {
             "method": "GET",
             "header": [
@@ -3127,14 +4052,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/tenants/{{tenant}}/clave-ia",
+              "raw": "{{baseUrl}}/me/ai-key",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "tenants",
-                "{{tenant}}",
-                "clave-ia"
+                "me",
+                "ai-key"
               ]
             }
           },
@@ -3147,7 +4071,7 @@
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const secret = pm.collectionVariables.get('secretoCifrado');",
                   "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));",
-                  "pm.test('solo dice si hay clave', () => pm.expect(pm.response.json()).to.have.keys('proveedor', 'configurada', 'actualizadaEn'));"
+                  "pm.test('solo dice si hay clave', () => pm.expect(pm.response.json()).to.have.keys('provider', 'configured', 'updatedAt'));"
                 ]
               }
             }
@@ -3172,9 +4096,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/auth/login",
+              "raw": "{{baseUrl}}/auth/login",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "auth",
@@ -3223,9 +4147,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3270,9 +4194,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{claveCifradaId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{claveCifradaId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3323,9 +4247,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{claveCifradaId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{claveCifradaId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3349,7 +4273,7 @@
       ]
     },
     {
-      "name": "09 · Ver el cambio de proveedor (Gemini)",
+      "name": "11 · Ver el cambio de proveedor (Gemini)",
       "description": "Ver en el chat el cambio de proveedor: primero responde la clave principal (Anthropic falso) y, cuando se cae, responde Gemini de verdad con la clave de respaldo.\n\nNecesita: el entorno local con `claveGemini` (A6 · local con Gemini, que no se sube al repo), el backend con `AGENT_BASE_URL` apuntando al servidor falso, y Gemini habilitado:\n\n```\nphp artisan ia:proveedores gemini --modelo=gemini-3.5-flash-lite --habilitar\n```\n\nCorrer en orden. \"Restaurar\" deja las claves de demo como estaban.",
       "item": [
         {
@@ -3371,9 +4295,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/auth/login",
+              "raw": "{{baseUrl}}/auth/login",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "auth",
@@ -3422,9 +4346,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3438,7 +4362,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const base = pm.variables.get('apiUrl');",
+                  "const base = pm.variables.get('baseUrl');",
                   "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
                   "  url: base + path, method,",
                   "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenCambio'), Accept: 'application/json', 'Content-Type': 'application/json' },",
@@ -3489,9 +4413,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3544,9 +4468,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3599,9 +4523,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/chat",
+              "raw": "{{baseUrl}}/chat",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "chat"
@@ -3654,9 +4578,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys/{{cambioPrincipalId}}",
+              "raw": "{{baseUrl}}/me/api-keys/{{cambioPrincipalId}}",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3710,9 +4634,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/chat",
+              "raw": "{{baseUrl}}/chat",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "chat"
@@ -3764,9 +4688,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3780,7 +4704,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const base = pm.variables.get('apiUrl');",
+                  "const base = pm.variables.get('baseUrl');",
                   "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
                   "  url: base + path, method,",
                   "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenCambio'), Accept: 'application/json', 'Content-Type': 'application/json' },",
@@ -3811,7 +4735,7 @@
       ]
     },
     {
-      "name": "10 · Gemini ocupado → Gemini disponible",
+      "name": "12 · Gemini ocupado → Gemini disponible",
       "description": "Dos claves de Gemini, cada una con su modelo: la 1 con un modelo saturado (`modeloOcupado`, 503 de Google) y la 2 con uno disponible (`modeloDisponible`). El agente prueba la 1, recibe 503 y responde con la 2; el evento `done` del chat dice qué modelo respondió.\n\nNecesita el entorno local con `claveGemini` y `claveGemini2` (A6 · local con Gemini, que no se sube) y Gemini habilitado: `php artisan ia:proveedores gemini --modelo=gemini-3.5-flash-lite --habilitar`.\n\nQué modelo está saturado depende de Google en ese momento: si cambia, ajusta `modeloOcupado` y `modeloDisponible`.",
       "item": [
         {
@@ -3833,9 +4757,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/auth/login",
+              "raw": "{{baseUrl}}/auth/login",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "auth",
@@ -3884,9 +4808,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -3900,7 +4824,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const base = pm.variables.get('apiUrl');",
+                  "const base = pm.variables.get('baseUrl');",
                   "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
                   "  url: base + path, method,",
                   "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenGemini'), Accept: 'application/json', 'Content-Type': 'application/json' },",
@@ -3951,9 +4875,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -4005,9 +4929,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -4059,9 +4983,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/chat",
+              "raw": "{{baseUrl}}/chat",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "chat"
@@ -4115,9 +5039,9 @@
               }
             ],
             "url": {
-              "raw": "{{apiUrl}}/me/api-keys",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
-                "{{apiUrl}}"
+                "{{baseUrl}}"
               ],
               "path": [
                 "me",
@@ -4131,7 +5055,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const base = pm.variables.get('apiUrl');",
+                  "const base = pm.variables.get('baseUrl');",
                   "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
                   "  url: base + path, method,",
                   "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenGemini'), Accept: 'application/json', 'Content-Type': 'application/json' },",
@@ -4154,385 +5078,6 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('sin claves de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('Gemini'))).to.have.length(0));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "11 · Q01 · Chat en tiempo real (contrato del frontend)",
-      "description": "Q01: un mensaje llega en tiempo real y la conversación queda con el usuario y el tenant correctos. Usa las rutas del frontend, con el tenant en el header `X-Tenant`. Necesita la clave de IA de luis (carpeta 00).\n\nEn \"Chat en tiempo real\" Postman muestra los eventos a medida que llegan (pestaña Response → Events): primero varios `delta` con trozos del texto, mientras el modelo escribe, y al final `done` con el id de la conversación. Si todo apareciera de golpe al final, algo está juntando la respuesta.\n\nEl test automático de lo mismo, midiendo tiempos con un modelo falso, es tests/Feature/Frontend/RealtimeChatTest.php.",
-      "item": [
-        {
-          "name": "Login (frontend)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{frontendUrl}}/auth/login",
-              "host": [
-                "{{frontendUrl}}"
-              ],
-              "path": [
-                "auth",
-                "login"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"luis@example.com\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"postman\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200: entrega un token', () => pm.response.to.have.status(200));",
-                  "pm.test('el usuario es luis', () => pm.expect(pm.response.json().user.email).to.eql('luis@example.com'));",
-                  "pm.collectionVariables.set('tokenFront', pm.response.json().token);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Chat en tiempo real",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "text/event-stream"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenFront}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{frontendUrl}}/chat",
-              "host": [
-                "{{frontendUrl}}"
-              ],
-              "path": [
-                "chat"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"message\": \"Hola, soy Luis. ¿A qué repositorios tengo acceso? Respóndeme en unas cinco líneas.\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Los server-sent events del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
-                  "    const [event, data] = block.split('\\n');",
-                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
-                  "});",
-                  "const deltas = events.filter(e => e.event === 'delta');",
-                  "const done = events[events.length - 1];",
-                  "pm.test('200 en text/event-stream', () => {",
-                  "    pm.response.to.have.status(200);",
-                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/event-stream');",
-                  "});",
-                  "pm.test('la respuesta llega en varios trozos (delta)', () => pm.expect(deltas.length).to.be.above(1));",
-                  "pm.test('termina con done y el id de la conversación', () => {",
-                  "    pm.expect(done.event).to.eql('done');",
-                  "    pm.expect(done.data.conversationId).to.be.a('string');",
-                  "});",
-                  "pm.collectionVariables.set('conversationFront', done.data.conversationId);",
-                  "console.log('Respuesta:', deltas.map(e => e.data.text).join(''));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Seguir la misma conversación",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "text/event-stream"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenFront}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{frontendUrl}}/chat",
-              "host": [
-                "{{frontendUrl}}"
-              ],
-              "path": [
-                "chat"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"message\": \"¿Cómo me llamo?\",\n  \"conversationId\": \"{{conversationFront}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Los server-sent events del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
-                  "    const [event, data] = block.split('\\n');",
-                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
-                  "});",
-                  "const deltas = events.filter(e => e.event === 'delta');",
-                  "const done = events[events.length - 1];",
-                  "pm.test('200 y termina en la misma conversación', () => {",
-                  "    pm.response.to.have.status(200);",
-                  "    pm.expect(done.data.conversationId).to.eql(pm.collectionVariables.get('conversationFront'));",
-                  "});",
-                  "pm.test('recuerda el nombre del primer mensaje', () => pm.expect(deltas.map(e => e.data.text).join('')).to.match(/luis/i));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Está en mis conversaciones",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenFront}}"
-              }
-            ],
-            "url": {
-              "raw": "{{frontendUrl}}/conversations",
-              "host": [
-                "{{frontendUrl}}"
-              ],
-              "path": [
-                "conversations"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('la conversación del chat es de luis en este tenant', () => {",
-                  "    const ids = pm.response.json().data.map(c => c.id);",
-                  "    pm.expect(ids).to.include(pm.collectionVariables.get('conversationFront'));",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Su historial",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenFront}}"
-              }
-            ],
-            "url": {
-              "raw": "{{frontendUrl}}/conversations/{{conversationFront}}/messages",
-              "host": [
-                "{{frontendUrl}}"
-              ],
-              "path": [
-                "conversations",
-                "{{conversationFront}}",
-                "messages"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('los dos mensajes y las dos respuestas, en orden', () => {",
-                  "    pm.expect(pm.response.json().data.map(m => m.role)).to.eql(['user', 'assistant', 'user', 'assistant']);",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Mi token en otro tenant",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "text/event-stream"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "otro-tenant"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenFront}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{frontendUrl}}/chat",
-              "host": [
-                "{{frontendUrl}}"
-              ],
-              "path": [
-                "chat"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"message\": \"Hola\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('401: el token de yomar no sirve en otro-tenant', () => {",
-                  "    pm.response.to.have.status(401);",
-                  "    pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED');",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "La conversación no se ve desde otro tenant",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "otro-tenant"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenFront}}"
-              }
-            ],
-            "url": {
-              "raw": "{{frontendUrl}}/conversations/{{conversationFront}}/messages",
-              "host": [
-                "{{frontendUrl}}"
-              ],
-              "path": [
-                "conversations",
-                "{{conversationFront}}",
-                "messages"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('401: tampoco se lee desde otro tenant', () => pm.response.to.have.status(401));"
                 ]
               }
             }

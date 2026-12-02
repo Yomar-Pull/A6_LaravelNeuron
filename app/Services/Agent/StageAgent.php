@@ -2,8 +2,6 @@
 
 namespace App\Services\Agent;
 
-use App\Enums\TenantStatus;
-use App\Enums\UserStatus;
 use App\Models\Agent as CatalogAgent;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
@@ -84,7 +82,7 @@ final readonly class StageAgent
     }
     /**
      * Quien pidió el plan: la etapa llama al modelo con su clave. Se comprueba en cada etapa, como al
-     * aprobar el plan (ExecutionPlanTool): un usuario o tenant suspendido no sigue gastando su clave.
+     * aprobar el plan (ExecutionPlanTool): un usuario o empresa suspendidos no sigue gastando su clave.
      *
      * @throws InactiveRequester
      */
@@ -93,13 +91,7 @@ final readonly class StageAgent
         $userId = Conversation::query()
             ->whereIn('id', ExecutionPlan::query()->whereKey($stage->plan_id)->select('conversacion_id'))
             ->value('user_id');
-        $active = $userId !== null && User::query()
-            ->whereKey($userId)
-            ->where('tenant_id', $stage->tenant_id)
-            ->where('estado', UserStatus::Active)
-            ->whereHas('tenant', fn ($tenant) => $tenant->where('estado', TenantStatus::Active))
-            ->exists();
-        if (! $active) {
+        if (! User::query()->find($userId)?->isActive()) {
             throw new InactiveRequester;
         }
 

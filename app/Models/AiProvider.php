@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Stancl\Tenancy\Database\Concerns\CentralConnection;
 
 /**
  * Un proveedor del catálogo de IA (global, el mismo para todos los tenants): con qué conector de
@@ -14,6 +15,9 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['nombre', 'conector', 'modelo', 'url', 'requiere_url', 'habilitado'])]
 class AiProvider extends Model
 {
+    // En la base central: el catálogo es el mismo para todas las empresas.
+    use CentralConnection;
+
     protected $table = 'proveedores_ia';
     /** Los mismos valores por defecto que la base. */
     protected $attributes = ['requiere_url' => false, 'habilitado' => false];

@@ -16,15 +16,15 @@ use Illuminate\Support\Facades\DB;
  */
 final class PlanCatalog
 {
-    public function for(string $tenantId, int $userId): Catalog
+    public function for(int $userId): Catalog
     {
         $agents = Agent::query()
-            ->whereIn('id', $this->granted($tenantId, $userId, ['agente_id']))
+            ->whereIn('id', $this->granted($userId, ['agente_id']))
             ->orderBy('slug')
             ->pluck('descripcion', 'slug');
 
         $repositories = Repository::query()
-            ->joinSub($this->granted($tenantId, $userId, ['repositorio_id', 'ruta', 'nivel']), 'permiso', 'permiso.repositorio_id', '=', 'repositorios.id')
+            ->joinSub($this->granted($userId, ['repositorio_id', 'ruta', 'nivel']), 'permiso', 'permiso.repositorio_id', '=', 'repositorios.id')
             ->orderBy('slug')
             ->orderBy('ruta')
             ->orderBy('nivel')
@@ -40,17 +40,16 @@ final class PlanCatalog
      *
      * @param  non-empty-list<string>  $columns  la primera es el recurso
      */
-    private function granted(string $tenantId, int $userId, array $columns): Builder
+    private function granted(int $userId, array $columns): Builder
     {
         $roles = DB::table('rol_usuarios')
             ->select('rol_id')
-            ->where('tenant_id', $tenantId)
             ->where('user_id', $userId);
         $byRole = DB::table('permisos_por_rol')->select($columns)
-            ->where('tenant_id', $tenantId)->whereNotNull($columns[0])->whereIn('rol_id', $roles);
+            ->whereNotNull($columns[0])->whereIn('rol_id', $roles);
 
         return DB::table('permisos_por_usuario')->select($columns)
-            ->where('tenant_id', $tenantId)->whereNotNull($columns[0])->where('user_id', $userId)
+            ->whereNotNull($columns[0])->where('user_id', $userId)
             ->union($byRole);
     }
 }
