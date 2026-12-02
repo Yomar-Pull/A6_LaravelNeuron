@@ -12,6 +12,6 @@ final class StagePermissionRevoked extends RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('Quien pidió el plan ya no tiene permiso para el agente o las carpetas de esta etapa.');
+        parent::__construct('Quien pidió el plan ya no tiene permiso para el agente o el repositorio de esta etapa.');
     }
 }

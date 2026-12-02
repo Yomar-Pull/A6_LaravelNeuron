@@ -15,6 +15,6 @@ class RoleFactory extends Factory
     {
         $slug = fake()->unique()->slug(1);
 
-        return ['slug' => $slug, 'nombre' => ucfirst($slug)];
+        return ['name' => $slug, 'label' => ucfirst($slug)];
     }
 }

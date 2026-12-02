@@ -28,7 +28,7 @@ conversaciones, permisos y validación del plan). NeuronAI fijado en `4.1.29`. V
 | `feature/q01-tiempo-real` ✅ (Q01) | El chat llega en tiempo real por HTTP y queda con su usuario y tenant | `RealtimeChatTest` |
 | `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `MemoryTest`, `ChatTest` |
 | `feature/tenancy-stancl` ✅ | Una base PostgreSQL por empresa con stancl/tenancy; una sola API con `X-Tenant` | `TenancyTest`, `AuthTest` |
-| `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `FolderPermissionTest`, `StageReadToolsTest` (T16); toda la suite con stancl: 303 pasan, 1 se salta (escala) |
+| `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `RoleAccessTest`, `StageReadToolsTest` (T16); toda la suite con stancl: 303 pasan, 1 se salta (escala) |
 
 Lo que demuestran los tests:
 
@@ -177,8 +177,10 @@ embeddings (Anthropic no tiene) y un almacén de vectores que escale (por ejempl
 
 ### Permisos y planes
 
-`permisos_por_rol` y `permisos_por_usuario` dan agentes, y repositorios enteros o por carpeta (`ruta`) para
-`leer` o `escribir`; se unen sin repetidos y gana el nivel mayor. Cada etapa declara `access`.
+Los roles de A5: un rol tiene permisos (`permission_role`), agentes (`agent_role`) y repositorios
+(`repository_role`). Una persona lo tiene en la empresa (`role_user`) o en un solo repositorio
+(`repository_user`); lo que puede en cada repositorio es la suma. Cada etapa declara `access`:
+`escribir` exige `repository.write`. Proponer exige `plan.create` y aprobar, `plan.approve`.
 
 El resto, igual que T04 de A1 ( `PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`, mismos
 códigos de rechazo y huella). Cambia la herramienta:
@@ -272,7 +274,7 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 | Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Api/MemoryController.php`, `app/Http/Resources/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
 | Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
-| Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `RolePermission`, `UserPermission`, `ExecutionPlan` (heredado de A1) |
+| Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
 | Ejecución del plan | `app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
 | Workers (paralelo por procesos) | Horizon: `config/horizon.php` (de fábrica), `app/Providers/HorizonServiceProvider.php` (panel solo en local); tags por tenant en `RunStageJob::tags()` |
 | Tiempo real por usuario | `app/Broadcasting/UserChannel.php`, `routes/channels.php`, `config/broadcasting.php`; autorización en `bootstrap/app.php` (`withBroadcasting`) |

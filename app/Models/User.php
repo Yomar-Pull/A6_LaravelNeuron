@@ -46,11 +46,24 @@ class User extends Authenticatable implements OAuthenticatable
         return $this->estado === UserStatus::Active && tenant('estado') === TenantStatus::Active;
     }
 
-    /** @return BelongsToMany<Role, $this> */
+    /**
+     * Sus roles en la empresa.
+     *
+     * @return BelongsToMany<Role, $this>
+     */
     public function roles(): BelongsToMany
     {
-        return $this->belongsToMany(Role::class, 'rol_usuarios', 'user_id', 'rol_id')
-            ->withTimestamps();
+        return $this->belongsToMany(Role::class)->withTimestamps();
+    }
+
+    /**
+     * Los repositorios donde tiene un rol propio; el pivote dice cuál.
+     *
+     * @return BelongsToMany<Repository, $this>
+     */
+    public function repositories(): BelongsToMany
+    {
+        return $this->belongsToMany(Repository::class)->withPivot('role_id')->withTimestamps();
     }
 
     /** @return HasMany<Conversation, $this> */

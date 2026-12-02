@@ -9,11 +9,11 @@ use App\Jobs\RunStageJob;
 use App\Models\AgentRun;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
+use App\Models\Permission;
 use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Models\UserPermission;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\NoPendingApproval;
 use Illuminate\Database\QueryException;
@@ -154,15 +154,26 @@ class PlanApprovalTest extends TestCase
     {
         $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Ya no tienes acceso a web.'));
         $this->chat($this->conversation, 'Actualiza la web');
-        UserPermission::query()->where('user_id', $this->luis->id)
-            ->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))
-            ->delete();
+        $this->luis->repositories()->detach(Repository::query()->where('slug', 'web')->value('id'));
 
         // Directo al turno: la API ya lo frena antes (PlanTest); aquí se prueba la segunda validación.
         app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
 
         $this->assertSame(0, ExecutionPlan::query()->count());
         $this->assertStringContainsString('DESTINO_NO_AUTORIZADO', $this->toolResultSentTo($model));
+    }
+
+    public function test_plan_approve_revoked_while_waiting_makes_the_approved_plan_fail(): void
+    {
+        $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('No puedes aprobarlo.'));
+        $this->chat($this->conversation, 'Actualiza la web');
+        Permission::query()->where('name', 'plan.approve')->sole()->roles()->detach();
+
+        // Directo al turno: la API ya lo frena antes (PlanTest); aquí se prueba la segunda validación.
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
+
+        $this->assertSame(0, ExecutionPlan::query()->count());
+        $this->assertStringContainsString('APROBACION_NO_AUTORIZADA', $this->toolResultSentTo($model));
     }
 
     public function test_a_new_message_while_a_plan_waits_is_rejected(): void

@@ -3,21 +3,20 @@
 namespace Tests\Feature\Plans;
 
 use App\Models\Agent;
+use App\Models\Permission;
 use App\Models\Repository;
 use App\Models\Role;
-use App\Models\RolePermission;
 use App\Models\User;
-use App\Models\UserPermission;
+use App\Services\Plans\PermissionCatalog;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
-use PHPUnit\Framework\Attributes\DataProvider;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
-/**
- * T04: `permisos_por_rol` y `permisos_por_usuario` dan UN recurso (agente o repositorio) a UN titular (rol o usuario).
- * La base lo garantiza aunque el código tenga un error.
- */
+/** Las tablas de roles (T04, como A5). La base lo garantiza aunque el código tenga un error. */
 class PermissionSchemaTest extends TestCase
 {
     use InteractsWithTenants;
@@ -34,83 +33,85 @@ class PermissionSchemaTest extends TestCase
         $this->role = Role::factory()->create();
     }
 
-    public function test_a_permission_gives_one_resource_to_one_holder(): void
+    public function test_a_new_tenant_has_every_permission_the_code_checks(): void
     {
-        RolePermission::create(['rol_id' => $this->role->id, 'agente_id' => Agent::factory()->create()->id]);
-        UserPermission::create(['user_id' => $this->user->id, 'repositorio_id' => Repository::factory()->create()->id]);
-
-        $this->assertSame([1, 1], [RolePermission::query()->count(), UserPermission::query()->count()]);
-        // Sin decir el nivel, un repositorio se da solo para leer.
-        $this->assertSame('leer', UserPermission::query()->sole()->nivel);
+        $this->assertEqualsCanonicalizing(array_keys(PermissionCatalog::PERMISSIONS), Permission::query()->pluck('name')->all());
     }
 
-    /** @return iterable<string, array{array<string, string>}> */
-    public static function invalidRows(): iterable
+    public function test_a_permission_the_code_does_not_check_cannot_be_given(): void
     {
-        yield 'sin titular' => [['agente_id' => 'agent']];
-        yield 'dos recursos' => [['user_id' => 'user', 'agente_id' => 'agent', 'repositorio_id' => 'repository', 'nivel' => 'leer']];
-        yield 'sin recurso' => [['user_id' => 'user']];
-        yield 'un agente con nivel' => [['user_id' => 'user', 'agente_id' => 'agent', 'nivel' => 'leer']];
-        yield 'un agente con carpeta' => [['user_id' => 'user', 'agente_id' => 'agent', 'ruta' => 'src']];
-        yield 'un nivel que no existe' => [['user_id' => 'user', 'repositorio_id' => 'repository', 'nivel' => 'todo']];
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->role->allow('repository.read', 'todo');
     }
 
-    /** @param  array<string, string>  $row  columna => qué id poner, o el valor */
-    #[DataProvider('invalidRows')]
-    public function test_the_database_rejects_an_incomplete_or_mixed_row(array $row): void
+    #[TestWith(['agents'])]
+    #[TestWith(['repositories'])]
+    #[TestWith(['users'])]
+    public function test_a_role_never_repeats_what_it_gives(string $relation): void
     {
-        $ids = ['user' => $this->user->id, 'agent' => Agent::factory()->create()->id, 'repository' => Repository::factory()->create()->id];
+        $id = $this->role->{$relation}()->getRelated()::factory()->create()->id;
+        $this->role->{$relation}()->attach($id);
 
         $this->expectException(QueryException::class);
 
-        UserPermission::create(array_map(fn (string $key) => $ids[$key] ?? $key, $row));
+        $this->role->{$relation}()->attach($id);
     }
 
-    public function test_the_same_permission_cannot_be_given_twice(): void
-    {
-        $agent = Agent::factory()->create();
-        UserPermission::create(['user_id' => $this->user->id, 'agente_id' => $agent->id]);
-
-        $this->expectException(QueryException::class);
-
-        UserPermission::create(['user_id' => $this->user->id, 'agente_id' => $agent->id]);
-    }
-
-    public function test_a_permission_cannot_point_to_a_resource_that_is_not_in_this_tenant(): void
-    {
-        $foreign = $this->idOnlyInAnotherTenant(fn () => Agent::factory()->create());
-
-        $this->expectException(QueryException::class);
-
-        RolePermission::create(['rol_id' => $this->role->id, 'agente_id' => $foreign]);
-    }
-
-    public function test_deleting_a_role_or_a_resource_leaves_no_orphan_permissions(): void
+    public function test_a_person_has_one_role_per_repository(): void
     {
         $repository = Repository::factory()->create();
-        RolePermission::create(['rol_id' => $this->role->id, 'agente_id' => Agent::factory()->create()->id]);
-        UserPermission::create(['user_id' => $this->user->id, 'repositorio_id' => $repository->id]);
+        $this->user->repositories()->attach($repository, ['role_id' => $this->role->id]);
+
+        $this->expectException(QueryException::class);
+
+        $this->user->repositories()->attach($repository, ['role_id' => Role::factory()->create()->id]);
+    }
+
+    public function test_a_person_cannot_have_a_repository_without_a_role(): void
+    {
+        $this->expectException(QueryException::class);
+
+        $this->user->repositories()->attach(Repository::factory()->create());
+    }
+
+    public function test_a_role_in_use_in_a_repository_cannot_be_deleted(): void
+    {
+        $this->user->repositories()->attach(Repository::factory()->create(), ['role_id' => $this->role->id]);
+
+        $this->expectException(QueryException::class);
+
+        $this->role->delete();
+    }
+
+    public function test_deleting_a_role_or_a_resource_leaves_no_orphans(): void
+    {
+        $repository = Repository::factory()->create();
+        $this->role->allow('repository.read');
+        $this->role->agents()->attach(Agent::factory()->create());
+        $this->role->repositories()->attach($repository);
+        $this->user->roles()->attach($this->role);
+        $this->user->repositories()->attach($repository, ['role_id' => Role::factory()->create()->id]);
 
         $this->role->delete();
         $repository->delete();
 
-        $this->assertSame([0, 0], [RolePermission::query()->count(), UserPermission::query()->count()]);
+        foreach (['permission_role', 'agent_role', 'repository_role', 'role_user', 'repository_user'] as $table) {
+            $this->assertSame(0, DB::table($table)->count(), $table);
+        }
     }
 
-    public function test_a_user_can_have_several_roles_but_only_of_their_tenant(): void
+    #[TestWith(['agents'])]
+    #[TestWith(['repositories'])]
+    #[TestWith(['users'])]
+    public function test_a_role_cannot_point_to_something_of_another_tenant(string $relation): void
     {
-        $other = Role::factory()->create();
-        $this->user->roles()->attach([$this->role->id, $other->id]);
-        $this->assertEqualsCanonicalizing([$this->role->id, $other->id], $this->user->roles()->pluck('roles.id')->all());
+        $related = $this->role->{$relation}()->getRelated()::class;
+        // Un id que existe en otra empresa y no en esta: se crean varios allí para que no coincida.
+        $foreign = $this->createTenant('otro')->run(fn () => Collection::times(5, fn () => $related::factory()->create())->last()->id);
 
-        $foreign = $this->idOnlyInAnotherTenant(fn () => Role::factory()->create());
         $this->expectException(QueryException::class);
-        $this->user->roles()->attach($foreign);
-    }
 
-    /** Un id que existe en otra empresa y no en esta: se crean varios allí para que no coincida. */
-    private function idOnlyInAnotherTenant(callable $create): int
-    {
-        return $this->createTenant('otro')->run(fn () => Collection::times(5, $create)->last()->id);
+        $this->role->{$relation}()->attach($foreign);
     }
 }

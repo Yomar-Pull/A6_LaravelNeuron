@@ -5,11 +5,10 @@ namespace Tests\Feature\Plans;
 use App\Models\Agent;
 use App\Models\Repository;
 use App\Models\Role;
-use App\Models\RolePermission;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Models\UserPermission;
 use App\Services\Plans\Catalog;
+use App\Services\Plans\PermissionCatalog;
 use App\Services\Plans\PlanCatalog;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
@@ -17,9 +16,9 @@ use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
- * T04: lo que un usuario puede delegar es la suma de sus permisos directos y los de todos sus roles,
+ * T04: lo que un usuario puede delegar es la suma de sus roles en la empresa y en cada repositorio,
  * leído en cada llamada. Con los datos del seeder: demo tiene el rol dev (coder, api); luis además
- * tiene el repo web directo; nadie tiene el agente revisor.
+ * tiene ese rol en el repo web; nadie tiene el agente revisor.
  */
 class PlanCatalogTest extends TestCase
 {
@@ -39,31 +38,33 @@ class PlanCatalogTest extends TestCase
         $this->assertSame(['api'], $catalog->repositorySlugs());
     }
 
-    public function test_direct_permissions_add_to_those_of_the_roles(): void
+    public function test_a_role_in_one_repository_adds_to_those_of_the_company(): void
     {
         $catalog = $this->catalogOf('luis@example.com');
 
         $this->assertSame(['coder'], $catalog->agentSlugs());
         $this->assertSame(['api', 'web'], $catalog->repositorySlugs());
-        $this->assertFalse($catalog->hasAgent('revisor'));
+        $this->assertFalse($catalog->hasAgentIn('api', 'revisor'));
     }
 
-    public function test_a_user_without_roles_gets_only_their_direct_permissions(): void
+    public function test_a_user_without_company_roles_gets_only_their_repositories(): void
     {
         $user = User::factory()->create();
-        UserPermission::create(['user_id' => $user->id, 'agente_id' => Agent::query()->where('slug', 'revisor')->value('id')]);
+        $role = Role::factory()->create()->allow('repository.read');
+        $role->agents()->attach(Agent::query()->where('slug', 'revisor')->value('id'));
+        $user->repositories()->attach(Repository::query()->where('slug', 'web')->value('id'), ['role_id' => $role->id]);
 
         $catalog = app(PlanCatalog::class)->for($user->id);
 
         $this->assertSame(['revisor'], $catalog->agentSlugs());
-        $this->assertSame([], $catalog->repositorySlugs());
+        $this->assertSame(['web'], $catalog->repositorySlugs());
     }
 
     public function test_a_revoked_permission_no_longer_counts_on_the_next_call(): void
     {
         $this->assertTrue($this->catalogOf('luis@example.com')->hasRepository('web'));
 
-        UserPermission::query()->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))->delete();
+        User::query()->where('email', 'luis@example.com')->sole()->repositories()->detach();
 
         $this->assertFalse($this->catalogOf('luis@example.com')->hasRepository('web'));
     }
@@ -85,7 +86,9 @@ class PlanCatalogTest extends TestCase
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         foreach (Role::factory()->count(5)->create() as $role) {
             $luis->roles()->attach($role);
-            RolePermission::create(['rol_id' => $role->id, 'agente_id' => Agent::factory()->create()->id]);
+            $role->allow(...array_keys(PermissionCatalog::PERMISSIONS));
+            $role->repositories()->attach(Repository::query()->pluck('id'));
+            $role->agents()->attach(Agent::factory()->create());
         }
 
         DB::enableQueryLog();

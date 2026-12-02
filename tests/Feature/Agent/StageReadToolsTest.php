@@ -7,7 +7,6 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\ExecutionStage;
 use App\Models\Repository;
-use App\Models\RolePermission;
 use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
@@ -166,7 +165,7 @@ class StageReadToolsTest extends TestCase
     #[TestWith(['buscar_texto', ['texto' => 'buscame']])]
     public function test_a_permission_revoked_after_approval_stops_the_stage_before_reading(string $tool, array $inputs): void
     {
-        $model = $this->runStage([[$tool, $inputs]], fn () => RolePermission::query()->where('agente_id', Agent::query()->where('slug', 'coder')->value('id'))->delete());
+        $model = $this->runStage([[$tool, $inputs]], fn () => Agent::query()->where('slug', 'coder')->sole()->roles()->detach());
 
         $this->assertSame(StageStatus::Failed, ExecutionStage::query()->sole()->estado);
         $model->assertCallCount(1);

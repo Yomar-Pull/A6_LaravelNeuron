@@ -97,7 +97,7 @@ class ParallelWorkersTest extends TestCase
         $people = 12;
         $tasks = 4;
         $this->startWorkers($people * $tasks);
-        $dev = Role::query()->where('slug', 'dev')->firstOrFail();
+        $dev = Role::query()->where('name', 'dev')->firstOrFail();
         $startedAt = microtime(true);
         foreach (range(1, $people) as $person) {
             $user = User::factory()->create();

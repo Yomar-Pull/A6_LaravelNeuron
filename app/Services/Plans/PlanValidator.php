@@ -23,16 +23,17 @@ final class PlanValidator
 
     /**
      * @param  array<string, mixed>  $plan
+     * @param  bool  $approving  si el usuario lo aprueba: exige también `plan.approve`
      * @return array{aprobado: true, etapas: list<array{etapaId: string, aprobado: bool, motivos: list<array<string, mixed>>}>}
      *
      * @throws PlanRejected
      */
-    public function validate(array $plan, Catalog $catalog): array
+    public function validate(array $plan, Catalog $catalog, bool $approving = false): array
     {
         $this->checkFormat($plan);
         $this->checkDependencies($plan['stages']);
 
-        $stages = array_map(fn (array $stage) => $this->checkStage($stage, $catalog), $plan['stages']);
+        $stages = array_map(fn (array $stage) => $this->checkStage($stage, $catalog, $approving), $plan['stages']);
         $validation = ['aprobado' => array_all($stages, fn (array $stage) => $stage['aprobado']), 'etapas' => $stages];
 
         if (! $validation['aprobado']) {
@@ -102,22 +103,28 @@ final class PlanValidator
      * @param  array{id: string, agent: string, repository: string, prompt: string, access?: string, paths: list<string>}  $stage
      * @return array{etapaId: string, aprobado: bool, motivos: list<array<string, mixed>>}
      */
-    private function checkStage(array $stage, Catalog $catalog): array
+    private function checkStage(array $stage, Catalog $catalog, bool $approving): array
     {
         $reasons = [];
-        if (! $catalog->hasAgent($stage['agent'])) {
-            $reasons[] = ['codigo' => 'AGENTE_NO_AUTORIZADO', 'mensaje' => 'El usuario no tiene ese agente.', 'agente' => $stage['agent']];
+        ['agent' => $agent, 'repository' => $repository] = $stage;
+        // Sin el repositorio, el motivo es ese; el agente solo se señala si no lo tiene en ninguno.
+        if ($catalog->hasRepository($repository) ? ! $catalog->hasAgentIn($repository, $agent) : ! array_key_exists($agent, $catalog->agents)) {
+            $reasons[] = ['codigo' => 'AGENTE_NO_AUTORIZADO', 'mensaje' => 'El usuario no tiene ese agente en ese repositorio.', 'agente' => $agent];
         }
-        if (! $catalog->hasRepository($stage['repository'])) {
-            $reasons[] = ['codigo' => 'DESTINO_NO_AUTORIZADO', 'mensaje' => 'El usuario no tiene ese repositorio.', 'repositorio' => $stage['repository']];
-        }
-        $access = $stage['access'] ?? 'escribir';
-        foreach ($stage['paths'] as $path) {
-            if ($catalog->hasRepository($stage['repository']) && PathRules::relative($path) !== null && ! $catalog->allows($stage['repository'], $path, $access)) {
-                $reasons[] = $catalog->allows($stage['repository'], $path, 'leer')
-                    ? ['codigo' => 'SOLO_LECTURA', 'mensaje' => 'El usuario puede leer esa ruta, pero no escribir en ella.', 'ruta' => $path]
-                    : ['codigo' => 'CARPETA_NO_AUTORIZADA', 'mensaje' => 'El usuario no tiene permiso en esa ruta.', 'ruta' => $path];
+        if (! $catalog->hasRepository($repository)) {
+            $reasons[] = ['codigo' => 'DESTINO_NO_AUTORIZADO', 'mensaje' => 'El usuario no tiene ese repositorio.', 'repositorio' => $repository];
+        } else {
+            if (! $catalog->can($repository, PermissionCatalog::CREATE_PLAN)) {
+                $reasons[] = ['codigo' => 'PLAN_NO_AUTORIZADO', 'mensaje' => 'El usuario no puede proponer planes en ese repositorio.', 'repositorio' => $repository];
             }
+            if ($approving && ! $catalog->can($repository, PermissionCatalog::APPROVE_PLAN)) {
+                $reasons[] = ['codigo' => 'APROBACION_NO_AUTORIZADA', 'mensaje' => 'El usuario no puede aprobar planes en ese repositorio.', 'repositorio' => $repository];
+            }
+            if (! $catalog->allows($repository, $stage['access'] ?? 'escribir')) {
+                $reasons[] = ['codigo' => 'SOLO_LECTURA', 'mensaje' => 'El usuario puede leer ese repositorio, pero no escribir en él.', 'repositorio' => $repository];
+            }
+        }
+        foreach ($stage['paths'] as $path) {
             if (PathRules::relative($path) === null) {
                 $reasons[] = ['codigo' => 'RUTA_NO_AUTORIZADA', 'mensaje' => 'La ruta debe ser relativa al repositorio y concreta.', 'ruta' => $path];
             }

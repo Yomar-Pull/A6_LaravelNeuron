@@ -66,7 +66,7 @@ final readonly class PlanProposals
     {
         $conversation = $plan->conversation;
         try {
-            $this->validator->validate($plan->plan, $this->catalog->for($conversation->user_id));
+            $this->validator->validate($plan->plan, $this->catalog->for($conversation->user_id), approving: true);
         } catch (PlanRejected $rejection) {
             return $rejection;
         }

@@ -60,7 +60,7 @@ final class ExecutionPlanTool extends Tool
         $parameters = json_decode(json_encode($this->definition->parameters, self::JSON_FLAGS), false);
         $stage = $parameters->properties->stages->items->properties;
         $stage->agent = self::restrict($stage->agent, $catalog->agentSlugs(), self::agentGuide($catalog));
-        $stage->repository = self::restrict($stage->repository, $catalog->repositorySlugs(), $catalog->repositoryGuide());
+        $stage->repository = self::restrict($stage->repository, $catalog->plannableSlugs(), $catalog->repositoryGuide());
 
         return (array) $parameters;
     }
@@ -86,7 +86,7 @@ final class ExecutionPlanTool extends Tool
         $plan = $this->getInputs();
         try {
             // El catálogo se vuelve a leer: un permiso quitado mientras se esperaba la aprobación ya no cuenta.
-            $validation = $this->validator->validate($plan, $this->currentCatalog());
+            $validation = $this->validator->validate($plan, $this->currentCatalog(), approving: true);
             // Idempotente: si el proceso muere después de registrar, al retomar devuelve el mismo registro.
             $record = $this->registry->register($plan, $validation, $this->context);
             // También repetible: si el proceso murió después de registrar, no duplica ni reencola etapas.

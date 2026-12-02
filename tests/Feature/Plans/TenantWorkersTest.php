@@ -10,10 +10,11 @@ use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\Repository;
+use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Models\UserPermission;
 use App\Services\Agent\RunContext;
+use App\Services\Plans\PermissionCatalog;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
@@ -185,8 +186,9 @@ class TenantWorkersTest extends TestCase
     {
         Tenant::query()->findOrFail('otro-tenant')->run(function () {
             $user = User::query()->where('email', 'otro@example.com')->firstOrFail();
-            UserPermission::create(['user_id' => $user->id, 'agente_id' => Agent::factory()->create(['slug' => 'coder'])->id]);
-            UserPermission::create(['user_id' => $user->id, 'repositorio_id' => Repository::factory()->create(['slug' => 'api'])->id, 'nivel' => 'escribir']);
+            $role = Role::factory()->create()->allow(...array_keys(PermissionCatalog::PERMISSIONS));
+            $role->agents()->attach(Agent::factory()->create(['slug' => 'coder']));
+            $user->repositories()->attach(Repository::factory()->create(['slug' => 'api']), ['role_id' => $role->id]);
         });
     }
     /**

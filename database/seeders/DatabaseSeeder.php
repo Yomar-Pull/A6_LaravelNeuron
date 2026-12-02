@@ -5,10 +5,9 @@ namespace Database\Seeders;
 use App\Models\Agent;
 use App\Models\Repository;
 use App\Models\Role;
-use App\Models\RolePermission;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Models\UserPermission;
+use App\Services\Plans\PermissionCatalog;
 use Illuminate\Database\Seeder;
 
 /**
@@ -40,15 +39,15 @@ class DatabaseSeeder extends Seeder
     }
 
     /**
-     * El rol dev da el agente coder y el repo api; demo solo tiene el rol; luis tiene el rol y además el
-     * repo web directo (puede coder→api y coder→web). El agente revisor no lo tiene nadie.
+     * El rol dev da el agente coder y el repo api; demo solo tiene el rol; luis además tiene
+     * ese rol en el repo web (puede coder→api y coder→web). El agente revisor no lo tiene nadie.
      */
     private function seedYomar(): void
     {
         $demo = User::factory()->create(['name' => 'Demo User', 'email' => 'demo@example.com']);
         $luis = User::factory()->create(['name' => 'Luis', 'email' => 'luis@example.com']);
 
-        $dev = Role::factory()->create(['slug' => 'dev', 'nombre' => 'Desarrollo']);
+        $dev = Role::factory()->create(['name' => 'dev', 'label' => 'Desarrollo']);
         $coder = Agent::factory()->create(['slug' => 'coder', 'descripcion' => 'Implementa cambios de código y sus pruebas.']);
         Agent::factory()->create(['slug' => 'revisor', 'descripcion' => 'Revisa cambios sin modificarlos.']);
         $api = Repository::factory()->create(['slug' => 'api', 'github' => 'yomar/api', 'ruta_raiz' => '/repos/yomar/api']);
@@ -57,8 +56,9 @@ class DatabaseSeeder extends Seeder
         $demo->roles()->attach($dev);
         $luis->roles()->attach($dev);
 
-        RolePermission::create(['rol_id' => $dev->id, 'agente_id' => $coder->id]);
-        RolePermission::create(['rol_id' => $dev->id, 'repositorio_id' => $api->id, 'nivel' => 'escribir']);
-        UserPermission::create(['user_id' => $luis->id, 'repositorio_id' => $web->id, 'nivel' => 'escribir']);
+        $dev->allow(...array_keys(PermissionCatalog::PERMISSIONS));
+        $dev->agents()->attach($coder);
+        $dev->repositories()->attach($api);
+        $luis->repositories()->attach($web, ['role_id' => $dev->id]);
     }
 }

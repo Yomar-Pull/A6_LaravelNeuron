@@ -3,10 +3,10 @@
 namespace Tests\Feature\Api;
 
 use App\Models\ExecutionPlan;
+use App\Models\Permission;
 use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\User;
-use App\Models\UserPermission;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -107,9 +107,7 @@ class PlanTest extends TestCase
     {
         $model = $this->fakeModel($this->proposes());
         $id = $this->propose();
-        UserPermission::query()->where('user_id', $this->luis->id)
-            ->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))
-            ->delete();
+        $this->luis->repositories()->detach(Repository::query()->where('slug', 'web')->value('id'));
 
         $this->getJson("/api/plans/{$id}")->assertJsonPath('data.canApprove', false);
         $this->approve($id)
@@ -122,6 +120,22 @@ class PlanTest extends TestCase
         $this->getJson("/api/plans/{$id}")->assertJsonPath('data.status', 'pending_approval');
         $model->assertCallCount(1);
     }
+    public function test_without_plan_approve_the_owner_sees_the_plan_but_cannot_approve_it(): void
+    {
+        $model = $this->fakeModel($this->proposes());
+        $id = $this->propose();
+        Permission::query()->where('name', 'plan.approve')->sole()->roles()->detach();
+
+        $this->getJson("/api/plans/{$id}")->assertOk()->assertJsonPath('data.canApprove', false);
+        $this->approve($id)
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'PLAN_NOT_APPROVABLE')
+            ->assertJsonPath('error.details.etapas.0.motivos.0.codigo', 'APROBACION_NO_AUTORIZADA');
+
+        $this->getJson("/api/plans/{$id}")->assertJsonPath('data.status', 'pending_approval');
+        $model->assertCallCount(1);
+    }
+
     public function test_the_conversation_lists_its_plans_most_recent_first(): void
     {
         $this->fakeModel($this->proposes(), new AssistantMessage('Entendido.'), $this->proposes('web-2', 'call-2'));

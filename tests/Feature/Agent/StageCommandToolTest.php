@@ -9,10 +9,9 @@ use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\Repository;
-use App\Models\RolePermission;
+use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Models\UserPermission;
 use App\Services\Agent\RunContext;
 use App\Services\Agent\Tools\StageCommandTool;
 use App\Services\Plans\PlanCatalog;
@@ -155,8 +154,7 @@ class StageCommandToolTest extends TestCase
     {
         Process::fake();
         config(['agent.commands.allowed.solo_coder' => ['description' => 'Solo coder.', 'program' => 'php', 'arguments' => [], 'agents' => ['coder']]]);
-        $revisor = Agent::query()->where('slug', 'revisor')->value('id');
-        UserPermission::forceCreate(['user_id' => $this->conversation->user_id, 'agente_id' => $revisor]);
+        Role::query()->where('name', 'dev')->sole()->agents()->attach(Agent::query()->where('slug', 'revisor')->value('id'));
 
         $model = $this->runStage([['comando' => 'solo_coder']], agent: 'revisor');
 
@@ -171,7 +169,7 @@ class StageCommandToolTest extends TestCase
 
         $model = $this->runStage([['comando' => 'git_status']], afterApproval: function () {
             // luis tiene el agente coder por su rol: se le quita al rol después de aprobar el plan.
-            RolePermission::query()->where('agente_id', Agent::query()->where('slug', 'coder')->value('id'))->delete();
+            Agent::query()->where('slug', 'coder')->sole()->roles()->detach();
         });
 
         Process::assertNothingRan();

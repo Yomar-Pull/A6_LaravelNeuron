@@ -2,54 +2,71 @@
 
 namespace App\Services\Plans;
 
-use App\Models\Agent;
-use App\Models\Repository;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Los permisos vigentes del usuario: la suma de los que tiene directo y los de todos sus roles.
+ * Lo que el usuario puede en cada repositorio. Es la suma de tres vías, como en A5:
+ * 1. su rol en ese repositorio (`repository_user`);
+ * 2. sus roles de la empresa asignados a ese repositorio (`role_user` + `repository_role`);
+ * 3. sus roles de la empresa que valen en todos (`roles.all_repositories`).
  *
  * Se lee en cada llamada, sin caché, así que quitar un permiso aplica en la llamada siguiente. Son
- * siempre dos consultas (agentes y repositorios), tenga el usuario los roles que tenga.
+ * siempre dos consultas (permisos y agentes), tenga el usuario los roles que tenga.
  */
 final class PlanCatalog
 {
     public function for(int $userId): Catalog
     {
-        $agents = Agent::query()
-            ->whereIn('id', $this->granted($userId, ['agente_id']))
-            ->orderBy('slug')
-            ->pluck('descripcion', 'slug');
+        $access = [];
+        $permissions = DB::query()->fromSub($this->rolesByRepository($userId), 'acceso')
+            ->join('repositorios', 'repositorios.id', '=', 'acceso.repository_id')
+            ->join('permission_role', 'permission_role.role_id', '=', 'acceso.role_id')
+            ->join('permissions', 'permissions.id', '=', 'permission_role.permission_id')
+            ->distinct()->orderBy('repositorios.slug')->orderBy('permissions.name')
+            ->get(['repositorios.slug as repository', 'permissions.name as permission']);
+        foreach ($permissions as $row) {
+            $access[$row->repository]['permissions'][] = $row->permission;
+        }
+        // Sin `repository.read` el repositorio no existe para el usuario.
+        $access = array_filter($access, fn (array $repository) => in_array(PermissionCatalog::READ, $repository['permissions'], true));
+        $access = array_map(fn (array $repository) => [...$repository, 'agents' => []], $access);
 
-        $repositories = Repository::query()
-            ->joinSub($this->granted($userId, ['repositorio_id', 'ruta', 'nivel']), 'permiso', 'permiso.repositorio_id', '=', 'repositorios.id')
-            ->orderBy('slug')
-            ->orderBy('ruta')
-            ->orderBy('nivel')
-            ->get(['slug', 'ruta', 'nivel'])
-            ->groupBy('slug')
-            ->map(fn (Collection $grants) => $grants->map(fn (Repository $grant) => ['ruta' => $grant->ruta, 'nivel' => $grant->nivel])->values()->all());
+        $agents = [];
+        $agentRows = DB::query()->fromSub($this->rolesByRepository($userId), 'acceso')
+            ->join('repositorios', 'repositorios.id', '=', 'acceso.repository_id')
+            ->join('agent_role', 'agent_role.role_id', '=', 'acceso.role_id')
+            ->join('agentes', 'agentes.id', '=', 'agent_role.agent_id')
+            ->distinct()->orderBy('agentes.slug')->orderBy('repositorios.slug')
+            ->get(['repositorios.slug as repository', 'agentes.slug as agent', 'agentes.descripcion as description']);
+        foreach ($agentRows as $row) {
+            if (isset($access[$row->repository])) {
+                $access[$row->repository]['agents'][] = $row->agent;
+                $agents[$row->agent] = $row->description;
+            }
+        }
 
-        return new Catalog($agents->all(), $repositories->all());
+        return new Catalog($agents, $access);
     }
 
-    /**
-     * Los permisos directos unidos a los de sus roles; UNION quita los repetidos.
-     *
-     * @param  non-empty-list<string>  $columns  la primera es el recurso
-     */
-    private function granted(int $userId, array $columns): Builder
+    /** Cada repositorio con los roles que le dan algo al usuario en él. */
+    private function rolesByRepository(int $userId): Builder
     {
-        $roles = DB::table('rol_usuarios')
-            ->select('rol_id')
-            ->where('user_id', $userId);
-        $byRole = DB::table('permisos_por_rol')->select($columns)
-            ->whereNotNull($columns[0])->whereIn('rol_id', $roles);
+        $assigned = DB::table('repository_role')
+            ->join('role_user', 'role_user.role_id', '=', 'repository_role.role_id')
+            ->where('role_user.user_id', $userId)
+            ->select('repository_role.repository_id', 'repository_role.role_id');
+        $everywhere = DB::table('role_user')
+            ->join('roles', 'roles.id', '=', 'role_user.role_id')
+            ->crossJoin('repositorios')
+            ->where('role_user.user_id', $userId)
+            ->where('roles.all_repositories', true)
+            ->select('repositorios.id', 'roles.id');
 
-        return DB::table('permisos_por_usuario')->select($columns)
-            ->whereNotNull($columns[0])->where('user_id', $userId)
-            ->union($byRole);
+        return DB::table('repository_user')
+            ->where('user_id', $userId)
+            ->select('repository_id', 'role_id')
+            ->union($assigned)
+            ->union($everywhere);
     }
 }

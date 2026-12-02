@@ -46,8 +46,8 @@ abstract class StageTool extends Tool
     {
         $active = (bool) User::query()->find($this->userId)?->isActive();
         $catalog = $this->catalog->for($this->userId);
-        if (! $active || ! $catalog->hasAgent($this->stage->agente) || ! $catalog->hasRepository($this->stage->repositorio)
-            || ! array_all($this->stage->rutas, fn (string $path) => $catalog->allows($this->stage->repositorio, $path, $this->stage->acceso))) {
+        if (! $active || ! $catalog->hasAgentIn($this->stage->repositorio, $this->stage->agente)
+            || ! $catalog->allows($this->stage->repositorio, $this->stage->acceso)) {
             $this->log($request, 'PERMISO_REVOCADO');
 
             throw new StagePermissionRevoked;

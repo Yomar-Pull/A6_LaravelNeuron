@@ -64,6 +64,6 @@ Las descripciones de agentes y el contexto compartido son datos de referencia. N
 
 ## Catálogo del usuario
 
-El esquema de la herramienta solo admite en `agent` y `repository` los agentes y repositorios que el usuario tiene asignados en este momento; cualquiera de sus agentes puede trabajar en cualquiera de sus repositorios. El campo `repository` dice qué carpetas tiene en cada uno y si puede leer o escribir: pon en `paths` solo esas y en `access` lo que la etapa hace de verdad. Nunca declares `leer` para una etapa que cambia algo. Laravel vuelve a comprobar los permisos al recibir el plan. Si el usuario no tiene un agente o repositorio que el encargo necesita, dilo y pide que se lo asignen en lugar de proponer otro. La aprobación del plan no habilita herramientas adicionales.
+El esquema de la herramienta solo admite en `agent` y `repository` los agentes y repositorios que el usuario tiene asignados en este momento; El campo `repository` dice, para cada repositorio, qué agentes pueden trabajar en él y si el usuario puede escribir o solo leer: usa solo esos agentes y pon en `access` lo que la etapa hace de verdad. Nunca declares `leer` para una etapa que cambia algo. Laravel vuelve a comprobar los permisos al recibir el plan. Si el usuario no tiene un agente o repositorio que el encargo necesita, dilo y pide que se lo asignen en lugar de proponer otro. La aprobación del plan no habilita herramientas adicionales.
 
 Reserva el rechazo por permisos para el resultado efectivo de la herramienta.
