@@ -2,6 +2,7 @@
 
 namespace App\Services\Agent;
 
+use App\Enums\StageStatus;
 use App\Models\Agent as CatalogAgent;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
@@ -44,7 +45,7 @@ final readonly class StageAgent
         $commands = $this->commandTool->for($stage, $userId);
         $agent = Agent::make()
             ->setThreadId($stage->getKey())
-            ->setAiProvider($this->providers->for($userId))
+            ->setAiProvider($this->providers->for($userId, fn (): bool => self::interrupted($stage)))
             ->setInstructions($this->instructionsFor($stage, $commands->menu()))
             ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
             ->setPersistence(new EloquentPersistence(AgentRun::class))
@@ -61,6 +62,14 @@ final readonly class StageAgent
 
         // Un agente sin comandos no recibe esa herramienta: no tendría ningún valor válido que pedir.
         return $commands->menu() === [] ? $agent : $agent->addTool($commands);
+    }
+    /**
+     * Si interrumpieron el plan de la etapa: su llamada al modelo se corta y no se prueba otra clave.
+     * AiHttpClient lo pregunta cada medio segundo mientras espera al modelo.
+     */
+    private static function interrupted(ExecutionStage $stage): bool
+    {
+        return ExecutionStage::query()->whereKey($stage->getKey())->where('estado', StageStatus::Cancelled)->exists();
     }
     /**
      * Una herramienta que falla no aborta la etapa: el error vuelve al modelo como resultado de la

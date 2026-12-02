@@ -86,6 +86,30 @@ class ParallelWorkersTest extends TestCase
         $this->assertSame(['completado', 'completado'], ExecutionPlan::query()->orderBy('pipeline_id')->pluck('estado')->map->value->all());
     }
     /**
+     * Un solo worker y un modelo que tarda 8 s: al interrumpir el plan, la llamada se corta y el worker
+     * toma la etapa de otro plan sin esperar esos 8 s.
+     */
+    public function test_interrupting_a_plan_frees_its_worker_without_waiting_for_the_model(): void
+    {
+        $this->startWorkers(1, modelSeconds: 8);
+        $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->giveAiKey($luis);
+        $conversation = Conversation::factory()->for($luis)->create();
+        $interrupted = $this->startPlan($conversation, 'plan-a', ['a1' => 'api']);
+        $this->waitUntil(fn () => ExecutionStage::query()->where('estado', StageStatus::Running)->exists());
+        // Ya está esperando al modelo.
+        sleep(1);
+
+        app(PlanExecution::class)->cancel($interrupted);
+        $this->startPlan($conversation, 'plan-b', ['b1' => 'api']);
+
+        $this->waitUntil(fn () => ExecutionStage::query()->where('etapa_id', 'b1')->where('estado', StageStatus::Running)->exists(), 4);
+        $stage = ExecutionStage::query()->where('etapa_id', 'a1')->firstOrFail();
+        $this->assertSame([StageStatus::Cancelled, 1, null, null], [$stage->estado, $stage->intentos, $stage->respuesta, $stage->error]);
+        // El corte no cuenta como un job fallido.
+        $this->assertStringNotContainsString('FAIL', implode('', array_map(fn (Process $process) => $process->getOutput(), $this->processes)));
+    }
+    /**
      * 12 personas, cada una con un plan de 4 tareas independientes: 48 etapas a la vez, en 48 workers.
      * Pesada (96 procesos unos segundos), así que solo corre con PRUEBA_ESCALA=1.
      */
@@ -121,12 +145,12 @@ class ParallelWorkersTest extends TestCase
      * Cada worker con su propio servidor falso: `php -S` atiende una petición a la vez, y con
      * PHP_CLI_SERVER_WORKERS sus hijos quedan huérfanos al detenerlo.
      */
-    private function startWorkers(int $count): void
+    private function startWorkers(int $count, int $modelSeconds = self::MODEL_SECONDS): void
     {
         foreach (range(1, $count) as $worker) {
             $port = self::freePort();
             $this->start(['php', '-S', "127.0.0.1:{$port}", base_path('tests/Support/fake-anthropic.php')], [
-                'FAKE_ANTHROPIC_DELAY' => (string) self::MODEL_SECONDS,
+                'FAKE_ANTHROPIC_DELAY' => (string) $modelSeconds,
             ]);
             $this->start(['php', 'artisan', 'queue:work', 'redis', '--sleep=1', '--max-time=120', "--name=prueba-{$worker}"], [
                 ...$this->env,
@@ -135,14 +159,17 @@ class ParallelWorkersTest extends TestCase
         }
     }
     /** @param  array<string, string>  $stages  etapa => repositorio, todas independientes */
-    private function startPlan(Conversation $conversation, string $pipelineId, array $stages): void
+    private function startPlan(Conversation $conversation, string $pipelineId, array $stages): ExecutionPlan
     {
         $plan = ['pipelineId' => $pipelineId, 'stages' => array_map(fn (string $id, string $repository) => [
             'id' => $id, 'prompt' => "Trabajo de {$id}", 'agent' => 'coder', 'repository' => $repository, 'dependsOn' => [], 'paths' => ['src/'],
         ], array_keys($stages), $stages)];
         $context = RunContext::for($conversation);
         $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
-        app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
+        $record = app(PlanRegistry::class)->register($plan, $validation, $context);
+        app(PlanExecution::class)->start($record);
+
+        return $record;
     }
     private function waitUntil(callable $condition, int $seconds = 30): void
     {

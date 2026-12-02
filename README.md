@@ -199,6 +199,8 @@ códigos de rechazo y huella). Cambia la herramienta:
   sus etapas en `etapas_ejecucion` y encola las que no dependen de otras. Cada etapa se reclama con
   un `UPDATE` condicionado, así se encola una sola vez. Al terminar una, se encolan las que ya tienen
   todas sus dependencias y reciben sus respuestas. Si una falla, se cancelan las que esperaban.
+  Si el dueño interrumpe el plan, lo terminado se conserva, no empieza nada más y la llamada al
+  modelo de las etapas que estaban corriendo se corta en menos de un segundo, sin reintentos.
 - **Agente de la etapa** (`StageAgent`): hilo propio con el id de la etapa, instrucciones de
   `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Sus
   herramientas son las de lectura y `ejecutar_comando`.

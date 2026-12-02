@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\StageStatus;
 use App\Models\ExecutionStage;
 use App\Services\Agent\StageAgent;
 use App\Services\Agent\StageStopped;
@@ -91,6 +92,13 @@ class RunStageJob implements ShouldQueue
 
             return;
         } catch (Throwable $exception) {
+            // Interrumpieron el plan y la llamada al modelo se cortó a propósito: no es un fallo ni se
+            // reintenta. La etapa no se va a retomar, así que NeuronAI suelta lo que guardó para eso.
+            if ($stage->refresh()->estado === StageStatus::Cancelled) {
+                $agent->abandon($stage->getKey());
+
+                return;
+            }
             if ($this->willRetry($stage)) {
                 $execution->retrying($stage, $this->backoff[$this->attempts() - 1] ?? end($this->backoff), $this->maxExceptions);
             }

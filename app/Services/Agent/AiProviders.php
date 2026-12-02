@@ -17,7 +17,7 @@ final readonly class AiProviders
 {
     public function __construct(private Container $container) {}
     /**
-     * @param  (Closure(): bool)|null  $shouldStop  si el usuario detuvo la respuesta
+     * @param  (Closure(): bool)|null  $shouldStop  si el usuario detuvo la respuesta o interrumpió el plan
      *
      * @throws MissingAiKey si el usuario no tiene ninguna clave usable
      */

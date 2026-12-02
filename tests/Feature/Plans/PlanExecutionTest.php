@@ -24,9 +24,14 @@ use App\Services\Plans\PlanValidator;
 use Illuminate\Support\Facades\Queue;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\AssistantMessage;
+use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\UserMessage;
+use NeuronAI\Exceptions\HttpException;
 use NeuronAI\Exceptions\ProviderException;
+use NeuronAI\HttpClient\HttpRequest;
+use NeuronAI\Providers\AIProviderInterface;
+use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
@@ -285,6 +290,40 @@ class PlanExecutionTest extends TestCase
         $this->assertSame([null, null], [$this->stage('api')->respuesta, $this->stage('api')->error]);
         $this->assertSame($events, StageEvent::query()->count());
         $this->assertSame(['api', 'web'], $this->queuedStages());
+    }
+    public function test_interrupting_a_plan_cuts_the_model_call_of_its_running_stage_without_failing_or_retrying(): void
+    {
+        Queue::fake();
+        $plan = $this->startPlan();
+        // El plan se interrumpe mientras el proveedor todavía no contesta: la llamada se corta.
+        $calls = 0;
+        $this->app->bind(AIProviderInterface::class, function () use ($plan, &$calls) {
+            return new class($plan, $calls) extends FakeAIProvider
+            {
+                public function __construct(private ExecutionPlan $plan, private int &$calls)
+                {
+                    parent::__construct();
+                }
+
+                public function stream(Message ...$messages): \Generator
+                {
+                    $this->calls++;
+                    app(PlanExecution::class)->cancel($this->plan);
+                    throw HttpException::networkError(HttpRequest::post('http://modelo'), 'cortado');
+                    yield;
+                }
+            };
+        });
+        AiKey::forceCreate(['user_id' => $this->conversation->user_id, 'proveedor' => 'anthropic', 'etiqueta' => 'Respaldo', 'clave' => 'otra-clave-0000000000']);
+
+        $this->runStage('api');
+
+        // No se probó la clave de respaldo, y la etapa no quedó fallida ni esperando un reintento.
+        $this->assertSame(1, $calls);
+        $this->assertSame([StageStatus::Cancelled, 1, null], [$this->stage('api')->estado, $this->stage('api')->intentos, $this->stage('api')->error]);
+        $this->assertSame(PlanStatus::Cancelled, $plan->fresh()->estado);
+        // No queda nada guardado para retomarla.
+        $this->assertSame(0, AgentRun::query()->count());
     }
     public function test_cancelling_a_plan_does_not_touch_another_one(): void
     {
