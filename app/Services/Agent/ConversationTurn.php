@@ -2,6 +2,7 @@
 
 namespace App\Services\Agent;
 
+use App\Jobs\SummarizeConversationJob;
 use App\Models\Conversation;
 use App\Services\Plans\PlanProposals;
 use Closure;
@@ -44,7 +45,13 @@ use Throwable;
  */
 final readonly class ConversationTurn
 {
-    public function __construct(private ConversationAgent $agents, private PlanProposals $proposals, private int $lockSeconds) {}
+    public function __construct(
+        private ConversationAgent $agents,
+        private PlanProposals $proposals,
+        private int $lockSeconds,
+        private ?RequestClassifier $classifier,
+        private bool $summarizes,
+    ) {}
     /**
      * La respuesta llega por partes mientras el modelo la escribe; el generador devuelve el TurnResult
      * al terminar.
@@ -65,6 +72,10 @@ final readonly class ConversationTurn
         return $this->streamed($conversation, $agent, $lock, function () use ($conversation, $agent, $prompt) {
             $pending = $agent->pendingApprovals();
             if ($pending === []) {
+                if ($this->classifier !== null) {
+                    $this->agents->focus($agent, $conversation, $this->classifier->classify($conversation, $prompt));
+                }
+
                 return yield from $agent->stream(new UserMessage($prompt));
             }
             try {
@@ -300,6 +311,21 @@ final readonly class ConversationTurn
 
         return $exception;
     }
+    /** Encola el resumen de lo que el modelo dejó de recibir. Si no se puede, el turno no falla: se vuelve a intentar en el siguiente. */
+    private function summarizeOld(Conversation $conversation): void
+    {
+        if (! $this->summarizes) {
+            return;
+        }
+        try {
+            if (SummaryAgent::isBehind($conversation)) {
+                SummarizeConversationJob::dispatch($conversation->getKey());
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
     /** Si el turno quedó en pausa, sus planes quedan anotados y cada aprobación lleva el id del suyo. */
     private function result(Conversation $conversation, Agent $agent, AgentState $state): TurnResult
     {
@@ -307,6 +333,7 @@ final readonly class ConversationTurn
         $pending = $state->isInterrupted() ? $agent->pendingApprovals() : [];
         $plans = $this->proposals->record($conversation, $pending);
         $this->decidedInHistory($conversation, $agent);
+        $this->summarizeOld($conversation);
 
         return new TurnResult(
             answer: (string) $state->getMessage()?->getContent(),

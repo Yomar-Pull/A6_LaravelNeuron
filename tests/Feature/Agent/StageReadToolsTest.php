@@ -122,6 +122,27 @@ class StageReadToolsTest extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('buscame', json_encode(self::results($model)));
     }
 
+    /** Un archivo que la etapa tiene por su nombre, pero falta: es un error, no algo prohibido. */
+    #[TestWith(['README.md', ['README.md'], 'RUTA_NO_EXISTE'])]
+    #[TestWith(['nueva/sub/a.txt', ['nueva/'], 'RUTA_NO_EXISTE'])]
+    #[TestWith(['otro.md', ['README.md'], 'RUTA_NO_AUTORIZADA'])]
+    #[TestWith(['README.mdx', ['README.md'], 'RUTA_NO_AUTORIZADA'])]
+    #[TestWith(['src/enlace/nada.txt', ['src/enlace/nada.txt'], 'RUTA_NO_AUTORIZADA'])]
+    #[TestWith(['src/enlace/sub/nada.txt', ['src/enlace/'], 'RUTA_NO_AUTORIZADA'])]
+    public function test_a_missing_path_of_the_stage_is_told_apart_from_one_that_is_not_allowed(string $asked, array $paths, string $code): void
+    {
+        $model = $this->runStage([['leer_archivo', ['ruta' => $asked]]], paths: $paths);
+
+        $this->assertSame($code, self::results($model)[0]['error']['code']);
+    }
+
+    public function test_insisting_on_a_missing_file_is_not_stopped_as_something_forbidden(): void
+    {
+        $this->runStage([['leer_archivo', ['ruta' => 'README.md']], ['leer_archivo', ['ruta' => 'README.md']]], paths: ['README.md']);
+
+        $this->assertSame(StageStatus::Completed, ExecutionStage::query()->sole()->estado);
+    }
+
     public function test_a_long_file_is_read_in_parts_and_a_huge_one_is_refused(): void
     {
         config(['agent.read.file' => ['fileBytes' => 40, 'outputBytes' => 30_000, 'lines' => 2]]);

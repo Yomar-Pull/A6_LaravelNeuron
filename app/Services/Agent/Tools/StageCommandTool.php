@@ -126,7 +126,9 @@ final class StageCommandTool extends StageTool
                 $this->stage->rutas,
             ), fn (?string $path) => $path !== null));
             if ($paths === []) {
-                return $this->refuse($comando, 'RUTA_NO_AUTORIZADA', 'Ninguna de las rutas de la etapa existe en el repositorio.', ['rutas' => $this->stage->rutas]);
+                $missing = array_all($this->stage->rutas, fn (string $path) => RepositoryPaths::isMissing($root, $path, $this->stage->rutas));
+
+                return $this->refuse($comando, $missing ? 'RUTA_NO_EXISTE' : 'RUTA_NO_AUTORIZADA', 'Ninguna de las rutas de la etapa existe en el repositorio.', ['rutas' => $this->stage->rutas]);
             }
         }
         if ($command['program'] === 'git' && ! self::isSafeGitRepository($root)) {

@@ -18,10 +18,11 @@ final readonly class AiProviders
     public function __construct(private Container $container) {}
     /**
      * @param  (Closure(): bool)|null  $shouldStop  si el usuario detuvo la respuesta
+     * @param  ?int  $timeout  segundos por llamada; null: los de NeuronAI
      *
      * @throws MissingAiKey si el usuario no tiene ninguna clave usable
      */
-    public function for(int $userId, ?Closure $shouldStop = null): AIProviderInterface
+    public function for(int $userId, ?Closure $shouldStop = null, ?int $timeout = null): AIProviderInterface
     {
         $keys = AiKey::query()->where('user_id', $userId)->usable()->with('provider')->get();
         if ($keys->isEmpty()) {
@@ -35,6 +36,8 @@ final readonly class AiProviders
             $shouldStop,
         );
 
-        return $provider->setHttpClient(new AiHttpClient(config('agent.silence_seconds'), $shouldStop));
+        $client = new AiHttpClient(config('agent.silence_seconds'), $shouldStop);
+
+        return $provider->setHttpClient($timeout === null ? $client : $client->withTimeout($timeout));
     }
 }

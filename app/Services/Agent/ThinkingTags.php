@@ -12,6 +12,15 @@ final class ThinkingTags
 
     private bool $inside = false;
 
+    /** La respuesta de un mensaje completo, sin lo que el modelo pensó. */
+    public static function strip(string $text): string
+    {
+        $tags = new self;
+        $pieces = array_filter([...$tags->feed($text), ...$tags->flush()], fn (array $piece) => $piece[0] === 'delta');
+
+        return trim(implode('', array_column($pieces, 1)));
+    }
+
     /** @return list<array{'delta'|'thinking', string}> */
     public function feed(string $text): array
     {

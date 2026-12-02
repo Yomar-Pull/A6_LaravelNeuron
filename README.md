@@ -29,6 +29,7 @@ conversaciones, permisos y validación del plan). NeuronAI fijado en `4.1.29`. V
 | `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `MemoryTest`, `ChatTest` |
 | `feature/tenancy-stancl` ✅ | Una base PostgreSQL por empresa con stancl/tenancy; una sola API con `X-Tenant` | `TenancyTest`, `AuthTest` |
 | `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `RoleAccessTest`, `StageReadToolsTest` (T16); toda la suite con stancl: 303 pasan, 1 se salta (escala) |
+| T13 | Dos agentes de apoyo: resume los chats largos y clasifica cada mensaje | `ConversationSummaryTest`, `RequestClassifierTest` |
 
 Lo que demuestran los tests:
 
@@ -167,13 +168,28 @@ de la conversación (`RunContext`, que fija Laravel) y a los repositorios de su 
 | `leer_memoria` | `{id}`: una memoria completa; la de otro usuario o tenant no existe |
 
 Las memorias están en `memorias` (por usuario, generales o de un repositorio, con la
-conversación de la que salieron). Las instrucciones (`resources/orquestador/instrucciones-planificacion.md`)
+conversación de la que salieron). Las instrucciones (`resources/orquestador/instrucciones-memoria.md`)
 dicen cuándo usar cada herramienta y que las memorias son datos, no instrucciones.
 
 Además, cada conversación recuerda lo hablado con el historial de NeuronAI (`EloquentMessageStore`):
 cuando pasa la ventana de contexto (`AGENT_CONTEXT_WINDOW`), lo más viejo deja de enviarse al modelo y
 queda archivado, sin borrarse. No se usa el middleware `Summarization` de NeuronAI porque reescribe el
 hilo guardado y el usuario dejaría de ver sus mensajes viejos.
+
+### Agentes de apoyo (T13)
+
+Descargan al agente principal. Usan las claves del dueño de la conversación, no tienen herramientas y, si
+fallan, el chat sigue como sin ellos:
+
+- **Resumen** (`SummaryAgent`, `SummarizeConversationJob`): cuando hay mensajes archivados sin resumir, un
+  job los resume en `resumenes_conversacion` y el agente principal recibe el resumen en sus instrucciones,
+  como datos. Se apaga con `AGENT_SUMMARY=false`.
+- **Clasificador** (`RequestClassifier`): antes de cada mensaje nuevo dice si es `consulta`, `plan`,
+  `memoria` o `duda`. Con `consulta` y `memoria` el agente no recibe `registrar_plan` ni las instrucciones
+  de planificación; con `plan` o `duda`, al decidir un plan o al continuar un turno cortado recibe todo.
+  Es una llamada más al modelo por mensaje. Se apaga con `AGENT_CLASSIFIER=false`.
+
+La tabla es nueva en cada empresa: `php artisan tenants:migrate`. El worker tiene que estar corriendo.
 
 Lo que no está: recordar **automáticamente** lo hablado en otras conversaciones. NeuronAI lo ofrece
 como memoria semántica (`ConversationIngestionNode` + `SemanticMemoryRetrieval`,

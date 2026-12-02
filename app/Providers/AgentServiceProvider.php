@@ -7,7 +7,9 @@ use App\Services\Agent\AiProviders;
 use App\Services\Agent\ConversationAgent;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\ProviderFactory;
+use App\Services\Agent\RequestClassifier;
 use App\Services\Agent\StageAgent;
+use App\Services\Agent\SummaryAgent;
 use App\Services\Agent\Tools\ExecutionPlanTool;
 use App\Services\Agent\Tools\ListFilesTool;
 use App\Services\Agent\Tools\ReadFileTool;
@@ -57,6 +59,8 @@ class AgentServiceProvider extends ServiceProvider
         $this->app->bind(ConversationAgent::class, fn (Application $app) => new ConversationAgent(
             providers: $app->make(AiProviders::class),
             instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-planificacion.md')),
+            questionInstructions: (string) file_get_contents(resource_path('orquestador/instrucciones-consulta.md')),
+            memoryInstructions: (string) file_get_contents(resource_path('orquestador/instrucciones-memoria.md')),
             contextWindow: config('agent.model.context_window'),
             historyTrimRatio: config('agent.model.history_trim_ratio'),
             leaseSeconds: config('agent.lease_seconds'),
@@ -95,6 +99,21 @@ class AgentServiceProvider extends ServiceProvider
             agents: $app->make(ConversationAgent::class),
             proposals: $app->make(PlanProposals::class),
             lockSeconds: config('agent.turn_lock_seconds'),
+            classifier: config('agent.helpers.classifier.enabled') ? $app->make(RequestClassifier::class) : null,
+            summarizes: config('agent.helpers.summary.enabled'),
+        ));
+        $this->app->bind(RequestClassifier::class, fn (Application $app) => new RequestClassifier(
+            providers: $app->make(AiProviders::class),
+            instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-clasificador.md')),
+            timeout: config('agent.helpers.classifier.timeout'),
+        ));
+        $this->app->bind(SummaryAgent::class, fn (Application $app) => new SummaryAgent(
+            providers: $app->make(AiProviders::class),
+            instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-resumen.md')),
+            inputChars: config('agent.helpers.summary.input_chars'),
+            messageChars: config('agent.helpers.summary.message_chars'),
+            summaryChars: config('agent.helpers.summary.summary_chars'),
+            timeout: config('agent.helpers.summary.timeout'),
         ));
     }
 }

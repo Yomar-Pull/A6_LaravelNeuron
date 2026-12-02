@@ -135,6 +135,30 @@ return [
         'stage' => ['steps' => 40, 'rejections' => 4, 'unauthorized' => 2],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Agentes de apoyo
+    |--------------------------------------------------------------------------
+    |
+    | Usan las claves del dueño de la conversación y no tienen herramientas. Si fallan, el chat sigue como
+    | sin ellos. El clasificador llama al modelo antes de cada mensaje nuevo; `timeout` es por clave.
+    |
+    */
+    'helpers' => [
+        'classifier' => [
+            'enabled' => (bool) env('AGENT_CLASSIFIER', true),
+            'timeout' => 8,
+        ],
+        'summary' => [
+            'enabled' => (bool) env('AGENT_SUMMARY', true),
+            'timeout' => 120,
+            // Lo que se resume de una vez, lo que se toma de cada mensaje y lo que puede medir el resumen.
+            'input_chars' => 60_000,
+            'message_chars' => 4_000,
+            'summary_chars' => 8_000,
+        ],
+    ],
+
     // Un stream que pasa este tiempo sin recibir nada se corta y se prueba la clave siguiente.
     'silence_seconds' => (int) env('AGENT_SILENCE_SECONDS', 30),
 

@@ -26,6 +26,9 @@
         <env name="DB_PASSWORD" value="secret"/>
         <env name="TENANCY_DB_PREFIX" value="test_tenant_"/>
         <env name="DB_URL" value=""/>
+        <!-- Llaman al modelo por su cuenta: solo los encienden sus propios tests. -->
+        <env name="AGENT_CLASSIFIER" value="false"/>
+        <env name="AGENT_SUMMARY" value="false"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

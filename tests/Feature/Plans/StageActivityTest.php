@@ -64,7 +64,7 @@ class StageActivityTest extends TestCase
 
         $events = $this->events()->json('data');
         $this->assertSame(
-            [['phase', ['phase' => 'working']], ['tool', ['message' => 'git_diff src', 'ok' => false, 'error' => 'RUTA_NO_AUTORIZADA: La ruta tiene que existir y estar dentro de las rutas de la etapa.']], ['thinking', ['text' => 'Reviso el cambio.']], ['message', ['text' => 'Listo.']]],
+            [['phase', ['phase' => 'working']], ['tool', ['message' => 'git_diff src', 'ok' => false, 'error' => 'RUTA_NO_EXISTE: Esa ruta no existe.']], ['thinking', ['text' => 'Reviso el cambio.']], ['message', ['text' => 'Listo.']]],
             array_map(fn (array $event) => [$event['type'], $event['detail']], $events),
         );
         $this->assertSame(['api', 1, 'ejecutar_comando'], [$events[1]['task'], $events[1]['attempt'], $events[1]['tool']]);

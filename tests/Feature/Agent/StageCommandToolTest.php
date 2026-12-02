@@ -202,7 +202,7 @@ class StageCommandToolTest extends TestCase
 
         $model = $this->runStage([['comando' => 'git_status']]);
 
-        $this->assertSame('RUTA_NO_AUTORIZADA', self::results($model)[0]['error']['code']);
+        $this->assertSame('RUTA_NO_EXISTE', self::results($model)[0]['error']['code']);
         Process::assertNothingRan();
     }
     /** @return array<string, array{bool}> */
