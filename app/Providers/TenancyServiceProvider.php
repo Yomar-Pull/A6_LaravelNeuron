@@ -2,8 +2,6 @@
 
 namespace App\Providers;
 
-use App\Exceptions\TenantNotFound;
-use App\Jobs\CreatePassportClient;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -24,7 +22,7 @@ class TenancyServiceProvider extends ServiceProvider
                 JobPipeline::make([
                     Jobs\CreateDatabase::class,
                     Jobs\MigrateDatabase::class,
-                    CreatePassportClient::class,
+                    Jobs\SeedDatabase::class,
                 ])->send(function (Events\TenantCreated $event) {
                     return $event->tenant;
                 })->shouldBeQueued(false), // `false` by default, but you probably want to make this `true` for production.
@@ -95,9 +93,7 @@ class TenancyServiceProvider extends ServiceProvider
         $this->bootEvents();
 
         // La empresa viaja solo en el header X-Tenant; nunca en la dirección, que queda en los logs.
-        Middleware\InitializeTenancyByRequestData::$header = 'X-Tenant';
         Middleware\InitializeTenancyByRequestData::$queryParameter = null;
-        Middleware\InitializeTenancyByRequestData::$onFail = fn () => throw new TenantNotFound;
 
         $this->makeTenancyMiddlewareHighestPriority();
     }

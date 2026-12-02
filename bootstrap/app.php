@@ -1,6 +1,5 @@
 <?php
 
-use App\Exceptions\TenantNotFound;
 use App\Http\ApiError;
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Services\Agent\AgentTurnFailed;
@@ -10,6 +9,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Stancl\Tenancy\Contracts\TenantCouldNotBeIdentifiedException;
 use Stancl\Tenancy\Middleware\InitializeTenancyByRequestData;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -37,5 +37,5 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(fn (Throwable $exception, Request $request) => ApiError::appliesTo($request) ? ApiError::response($exception) : null);
 
         // Son errores esperados. El de AgentTurnFailed ya lo reportó ConversationTurn con su causa.
-        $exceptions->dontReport([TenantNotFound::class, AgentTurnFailed::class, MissingAiKey::class]);
+        $exceptions->dontReport([TenantCouldNotBeIdentifiedException::class, AgentTurnFailed::class, MissingAiKey::class]);
     })->create();

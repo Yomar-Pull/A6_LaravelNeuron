@@ -18,7 +18,7 @@ use Throwable;
 /**
  * Arma el agente de NeuronAI de una conversación. Es el único lugar que conoce cómo se configura
  * NeuronAI: el hilo es la conversación, y el historial y las ejecuciones quedan en nuestras tablas,
- * filtradas por el tenant del contexto como cualquier otro modelo. Sus herramientas reciben el
+ * en la base de la empresa. Sus herramientas reciben el
  * usuario de la conversación, no el que diga el modelo.
  */
 final readonly class ConversationAgent

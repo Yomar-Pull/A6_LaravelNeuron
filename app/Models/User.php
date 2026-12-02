@@ -40,10 +40,10 @@ class User extends Authenticatable implements OAuthenticatable
         ];
     }
 
-    /** Puede usar la app: su cuenta y su empresa están activas (la empresa se lee en el momento). */
+    /** Puede usar la app: su cuenta y su empresa están activas (stancl lee la empresa al empezar cada petición y cada job). */
     public function isActive(): bool
     {
-        return $this->estado === UserStatus::Active && tenant()?->fresh()?->estado === TenantStatus::Active;
+        return $this->estado === UserStatus::Active && tenant('estado') === TenantStatus::Active;
     }
 
     /** @return BelongsToMany<Role, $this> */

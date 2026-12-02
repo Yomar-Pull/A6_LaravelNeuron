@@ -48,6 +48,16 @@ class TenancyTest extends TestCase
         });
     }
 
+    public function test_seeding_a_tenant_again_does_not_duplicate_its_passport_client_nor_touch_other_tenants(): void
+    {
+        $tenant = $this->createTenant('yomar');
+
+        Artisan::call('tenants:seed', ['--tenants' => ['yomar']]);
+
+        $this->assertSame(1, $tenant->run(fn () => DB::table('oauth_clients')->count()));
+        $this->assertSame(['yomar'], Tenant::query()->pluck('id')->all());
+    }
+
     public function test_deleting_a_tenant_deletes_its_database(): void
     {
         $tenant = $this->createTenant('yomar');

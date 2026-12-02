@@ -2,7 +2,6 @@
 
 namespace App\Http;
 
-use App\Exceptions\TenantNotFound;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
@@ -14,6 +13,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Stancl\Tenancy\Contracts\TenantCouldNotBeIdentifiedException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -43,7 +43,7 @@ final class ApiError
     {
         [$status, $code, $message] = match (true) {
             $exception instanceof ValidationException => [422, 'VALIDATION_ERROR', $exception->getMessage()],
-            $exception instanceof TenantNotFound => [404, 'TENANT_NOT_FOUND', $exception->getMessage()],
+            $exception instanceof TenantCouldNotBeIdentifiedException => [404, 'TENANT_NOT_FOUND', 'Esa empresa no existe.'],
             $exception instanceof AuthenticationException => [401, 'UNAUTHENTICATED', 'Tu sesión no es válida o venció.'],
             $exception instanceof MissingAiKey => [422, 'NO_AI_CREDENTIALS', $exception->getMessage()],
             $exception instanceof ConversationBusyException => [409, 'CONVERSATION_BUSY', $exception->getMessage()],
