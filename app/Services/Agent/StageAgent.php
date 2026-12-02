@@ -71,7 +71,7 @@ final readonly class StageAgent
      */
     private static function toolFailure(Throwable $exception, ToolCall $call): ?ToolOutput
     {
-        if ($exception instanceof StagePermissionRevoked || $exception instanceof StageNotCompleted) {
+        if ($exception instanceof StageStopped) {
             return null;
         }
         if ($exception instanceof ToolException) {

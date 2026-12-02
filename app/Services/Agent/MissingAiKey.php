@@ -5,7 +5,7 @@ namespace App\Services\Agent;
 use RuntimeException;
 
 /** El usuario no configuró su clave de IA: no se llama al modelo con ninguna otra. */
-final class MissingAiKey extends RuntimeException
+final class MissingAiKey extends RuntimeException implements StageStopped
 {
     public function __construct()
     {

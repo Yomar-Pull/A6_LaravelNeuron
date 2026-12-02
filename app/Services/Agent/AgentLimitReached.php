@@ -5,7 +5,7 @@ namespace App\Services\Agent;
 use RuntimeException;
 
 /** El agente llegó a su límite. El mensaje es para el usuario. */
-final class AgentLimitReached extends RuntimeException
+final class AgentLimitReached extends RuntimeException implements StageStopped
 {
     private function __construct(public readonly string $errorCode, string $message)
     {
