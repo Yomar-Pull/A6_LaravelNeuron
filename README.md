@@ -24,7 +24,7 @@ Passport, conversaciones, permisos y validación del plan se traen tal cual). Ne
 | `feature/colas-tenant` ✅ (T02) | Sin Amp; etapas en Horizon con Redis y tags por tenant; canal privado por tenant y usuario | `TenantWorkersTest`, `UserChannelTest` |
 | `ayana/contrato-frontend` ✅ | Contrato del frontend compartido con A5: `X-Tenant`, chat en streaming, conversaciones y planes | `tests/Feature/Frontend/*` |
 | `feature/q01-tiempo-real` ✅ (Q01) | El chat llega en tiempo real por HTTP y queda con su usuario y tenant | `RealtimeChatTest` |
-| `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `FrontendMemoriesTest`, `FrontendChatTest`; toda la suite: 162 pasan, 1 se salta (escala) |
+| `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `FrontendMemoriesTest`, `FrontendChatTest`; toda la suite: 164 pasan, 1 se salta (escala) |
 
 Lo que demuestran los tests:
 
