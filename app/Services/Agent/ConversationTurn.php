@@ -34,10 +34,6 @@ use Throwable;
 final readonly class ConversationTurn
 {
     public function __construct(private ConversationAgent $agents, private PlanProposals $proposals, private int $lockSeconds) {}
-    public function send(Conversation $conversation, string $prompt): TurnResult
-    {
-        return $this->locked($conversation, fn (Agent $agent) => $agent->chat(new UserMessage($prompt)));
-    }
     /**
      * El mismo turno que send(), pero la respuesta llega por partes mientras el modelo la escribe; el
      * generador devuelve el TurnResult al terminar.

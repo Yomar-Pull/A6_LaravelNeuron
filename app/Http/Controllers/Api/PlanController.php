@@ -1,10 +1,10 @@
 <?php
 
-namespace App\Http\Controllers\Frontend;
+namespace App\Http\Controllers\Api;
 
 use App\Enums\PlanProposalStatus;
 use App\Http\Controllers\Controller;
-use App\Http\Resources\Frontend\PlanResource;
+use App\Http\Resources\PlanResource;
 use App\Models\Conversation;
 use App\Models\PlanProposal;
 use App\Services\Agent\ConversationTurn;
@@ -20,7 +20,7 @@ use Illuminate\Validation\ValidationException;
  * Los planes del contrato del frontend: verlos, aprobarlos y rechazarlos. Solo los del dueño de la
  * conversación (PlanProposalPolicy responde 404 a cualquier otro).
  *
- * Decidir retoma el turno en pausa de NeuronAI, como POST /api/v1/…/aprobaciones: al aprobar, el plan
+ * Decidir retoma el turno en pausa de NeuronAI: al aprobar, el plan
  * se valida otra vez, se registra y sus etapas se encolan; al rechazar, el modelo recibe el motivo. La
  * respuesta del agente que sigue a la decisión queda en el historial de la conversación.
  */

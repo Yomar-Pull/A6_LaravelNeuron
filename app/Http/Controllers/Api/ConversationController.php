@@ -4,39 +4,61 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ConversationResource;
+use App\Models\AgentMessage;
 use App\Models\Conversation;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
+use NeuronAI\Chat\History\EloquentMessageStore;
+use NeuronAI\Chat\Messages\AssistantMessage;
+use NeuronAI\Chat\Messages\Message;
+use NeuronAI\Chat\Messages\ToolResultMessage;
+use NeuronAI\Chat\Messages\UserMessage;
 
 /**
- * Conversaciones del usuario dentro del tenant de la ruta. El modelo ya filtra por ese tenant;
- * las de otros miembros no existen para él (ConversationPolicy).
+ * El historial del frontend: las conversaciones del usuario en el tenant de `X-Tenant`. Las de otro
+ * miembro no existen para él (ConversationPolicy responde 404).
  */
 class ConversationController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $pageSize = min(max((int) $request->query('pageSize', 30), 1), 100);
+
         return ConversationResource::collection(
-            $request->user()->conversations()->orderByDesc('updated_at')->orderByDesc('id')->paginate(50)
+            $request->user()->conversations()->orderByDesc('updated_at')->orderByDesc('id')->paginate($pageSize)
         );
     }
 
-    public function store(Request $request): ConversationResource
+    /**
+     * Lo que se ve en el chat: los mensajes del usuario y el texto del agente, en orden. Se omiten las
+     * llamadas a herramientas y sus resultados, que el frontend no muestra.
+     */
+    public function messages(Conversation $conversation): JsonResponse
     {
-        $validated = $request->validate([
-            'titulo' => ['nullable', 'string', 'max:200'],
-        ]);
+        $createdAt = AgentMessage::query()->where('thread_id', $conversation->id)->pluck('created_at', 'message_id');
+        $visible = array_filter(
+            (new EloquentMessageStore(AgentMessage::class))->loadAll($conversation->id),
+            fn (Message $message) => ! $message instanceof ToolResultMessage
+                && ($message instanceof UserMessage || $message instanceof AssistantMessage)
+                && $message->getContent() !== null,
+        );
 
-        // El tenant lo pone el contexto y el autor es el usuario del token: el cliente no elige ninguno.
-        $conversation = new Conversation(['titulo' => $validated['titulo'] ?? null]);
-        $conversation->user()->associate($request->user());
-        $conversation->save();
-
-        return new ConversationResource($conversation);
+        return response()->json(['data' => array_values(array_map(fn (Message $message) => [
+            'id' => $message->getId(),
+            'role' => $message instanceof UserMessage ? 'user' : 'assistant',
+            'content' => $message->getContent(),
+            'status' => 'COMPLETED',
+            'createdAt' => $createdAt->get($message->getId())?->toIso8601String(),
+        ], $visible))]);
     }
 
-    public function show(Conversation $conversation): ConversationResource
+    /** Borra la conversación y su historial (ConversationObserver). */
+    public function destroy(Conversation $conversation): Response
     {
-        return new ConversationResource($conversation);
+        $conversation->delete();
+
+        return response()->noContent();
     }
 }

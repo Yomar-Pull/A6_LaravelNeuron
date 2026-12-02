@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Resources\Frontend;
+namespace App\Http\Resources;
 
 use App\Enums\PlanProposalStatus;
 use App\Enums\PlanStatus;

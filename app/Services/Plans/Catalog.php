@@ -42,13 +42,13 @@ final readonly class Catalog
     /**
      * Lo que ve el modelo y el frontend: sin `ruta_raiz` ni `github`.
      *
-     * @return array{agentes: list<array{id: string, descripcion: ?string}>, repositorios: list<array{id: string}>}
+     * @return array{agents: list<array{id: string, description: ?string}>, repositories: list<array{id: string}>}
      */
     public function toArray(): array
     {
         return [
-            'agentes' => array_map(fn (string $slug) => ['id' => $slug, 'descripcion' => $this->agents[$slug]], $this->agentSlugs()),
-            'repositorios' => array_map(fn (string $slug) => ['id' => $slug], $this->repositories),
+            'agents' => array_map(fn (string $slug) => ['id' => $slug, 'description' => $this->agents[$slug]], $this->agentSlugs()),
+            'repositories' => array_map(fn (string $slug) => ['id' => $slug], $this->repositories),
         ];
     }
 }

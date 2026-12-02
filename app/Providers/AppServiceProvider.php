@@ -24,11 +24,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)->by($request->input('email').'|'.$request->ip()));
+        // Con la empresa en la clave: el mismo email o id de usuario puede existir en varias.
+        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)->by(tenant('id').'|'.$request->input('email').'|'.$request->ip()));
         // POST /api/chat del frontend: 20 mensajes por minuto por usuario, como en el contrato de A5.
-        RateLimiter::for('chat', fn (Request $request) => Limit::perMinute(20)->by((string) $request->user()?->getAuthIdentifier()));
+        RateLimiter::for('chat', fn (Request $request) => Limit::perMinute(20)->by(tenant('id').'|'.$request->user()?->getAuthIdentifier()));
 
-        // Tokens del login por contraseña (POST /api/v1/auth/login).
+        // Tokens del login por contraseña (POST /api/auth/login).
         Passport::personalAccessTokensExpireIn(now()->addHours(8));
     }
 }

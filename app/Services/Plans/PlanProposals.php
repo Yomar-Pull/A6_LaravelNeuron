@@ -41,7 +41,7 @@ final readonly class PlanProposals
     }
 
     /**
-     * Marca los planes que el usuario decidió, por el endpoint del frontend o por /api/v1.
+     * Marca los planes que el usuario decidió.
      *
      * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
      */

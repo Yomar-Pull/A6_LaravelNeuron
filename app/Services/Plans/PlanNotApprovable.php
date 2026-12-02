@@ -6,7 +6,7 @@ use RuntimeException;
 
 /**
  * El plan ya no cabe en los permisos del usuario (se los quitaron mientras esperaba): no se puede
- * aprobar. 403 PLAN_NOT_APPROVABLE (FrontendError) con el motivo de la validación en `details`.
+ * aprobar. 403 PLAN_NOT_APPROVABLE (ApiError) con el motivo de la validación en `details`.
  */
 final class PlanNotApprovable extends RuntimeException
 {

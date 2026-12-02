@@ -18,16 +18,14 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 /**
- * Los errores de las rutas del frontend con el formato de su contrato (docs/api.md de A5):
+ * Los errores de la API con el formato del contrato del frontend (docs/api.md de A5):
  * `{"error": {"code", "message", "details?"}}`. El frontend traduce cada error por su `code`.
- * Las rutas /api/v1 conservan el formato de Laravel, que usan Postman y sus pruebas.
  */
-final class FrontendError
+final class ApiError
 {
-    /** Las rutas del frontend son las de /api que no están bajo /api/v1. */
     public static function appliesTo(Request $request): bool
     {
-        return $request->is('api/*') && ! $request->is('api/v1/*');
+        return $request->is('api/*');
     }
     public static function response(Throwable $exception): JsonResponse
     {

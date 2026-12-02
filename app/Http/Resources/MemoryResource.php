@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Resources\Frontend;
+namespace App\Http\Resources;
 
 use App\Models\Memory;
 use Illuminate\Http\Request;

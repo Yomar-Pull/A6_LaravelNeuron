@@ -4,7 +4,7 @@ namespace App\Services\Plans;
 
 use RuntimeException;
 
-/** El plan ya se aprobó o se rechazó: 409 PLAN_NOT_PENDING (FrontendError). */
+/** El plan ya se aprobó o se rechazó: 409 PLAN_NOT_PENDING (ApiError). */
 final class PlanNotPending extends RuntimeException
 {
     public function __construct()

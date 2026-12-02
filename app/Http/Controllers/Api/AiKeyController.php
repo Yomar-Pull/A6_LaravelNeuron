@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * La clave de IA del usuario en el tenant de la ruta. Cada usuario gestiona solo la suya, y la API
+ * La clave de IA del usuario (`/api/me/ai-key`). Cada usuario gestiona solo la suya, y la API
  * nunca la devuelve: solo dice si está configurada.
  */
 class AiKeyController extends Controller
@@ -21,11 +21,11 @@ class AiKeyController extends Controller
     public function update(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'clave' => ['required', 'string', 'min:20', 'max:500'],
+            'key' => ['required', 'string', 'min:20', 'max:500'],
         ]);
         $key = $this->keyOf($request) ?? new AiKey(['proveedor' => config('agent.model.provider')]);
         $key->user_id = $request->user()->id;
-        $key->clave = $validated['clave'];
+        $key->clave = $validated['key'];
         $key->save();
 
         return self::respond($key);
@@ -46,9 +46,9 @@ class AiKeyController extends Controller
     private static function respond(?AiKey $key): JsonResponse
     {
         return response()->json([
-            'proveedor' => config('agent.model.provider'),
-            'configurada' => $key !== null,
-            'actualizadaEn' => $key?->updated_at?->toIso8601String(),
+            'provider' => config('agent.model.provider'),
+            'configured' => $key !== null,
+            'updatedAt' => $key?->updated_at?->toIso8601String(),
         ]);
     }
 }

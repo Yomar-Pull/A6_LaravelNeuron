@@ -1,9 +1,9 @@
 <?php
 
-namespace App\Http\Controllers\Frontend;
+namespace App\Http\Controllers\Api;
 
+use App\Http\ApiError;
 use App\Http\Controllers\Controller;
-use App\Http\FrontendError;
 use App\Models\Conversation;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationTurn;
@@ -28,7 +28,7 @@ use Throwable;
  * | `error`  | `code`, `message`  | falló después de empezar el stream                                 |
  *
  * Lo que falla antes de empezar (validación, conversación ajena, sin clave de IA, conversación
- * ocupada o en espera de una decisión) es un error JSON normal (FrontendError).
+ * ocupada o en espera de una decisión) es un error JSON normal (ApiError).
  */
 class ChatController extends Controller
 {
@@ -98,7 +98,7 @@ class ChatController extends Controller
             if (! $exception instanceof AgentTurnFailed) {
                 report($exception);
             }
-            self::event('error', FrontendError::describe($exception)['error']);
+            self::event('error', ApiError::describe($exception)['error']);
         }
     }
 

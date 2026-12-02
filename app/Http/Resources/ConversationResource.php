@@ -6,7 +6,11 @@ use App\Models\Conversation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** @mixin Conversation */
+/**
+ * Una conversación del historial con los campos del contrato del frontend.
+ *
+ * @mixin Conversation
+ */
 class ConversationResource extends JsonResource
 {
     /** @return array<string, mixed> */
@@ -14,9 +18,9 @@ class ConversationResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'titulo' => $this->titulo,
-            'creadoEn' => $this->created_at,
-            'actualizadoEn' => $this->updated_at,
+            'title' => $this->titulo,
+            'createdAt' => $this->created_at?->toIso8601String(),
+            'updatedAt' => $this->updated_at?->toIso8601String(),
         ];
     }
 }
