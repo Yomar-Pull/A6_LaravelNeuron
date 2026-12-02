@@ -8,6 +8,9 @@ use App\Models\User;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
+use NeuronAI\Providers\AIProviderInterface;
+use NeuronAI\Providers\Anthropic\Anthropic;
+use ReflectionProperty;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
@@ -86,6 +89,37 @@ class FrontendApiKeysTest extends TestCase
         $this->postJson('/api/me/api-keys', ['provider' => 'ollama', 'url' => 'http://localhost:11434/api'])
             ->assertCreated()->assertJsonPath('data.url', 'http://localhost:11434/api');
     }
+    public function test_a_url_is_refused_when_the_provider_does_not_need_it_or_it_is_not_http(): void
+    {
+        $key = $this->keyOf($this->ana, 'anthropic', 'Personal');
+        $ollama = $this->keyOf($this->ana, 'ollama', 'Local', ['url' => 'http://localhost:11434/api']);
+
+        $this->postJson('/api/me/api-keys', ['provider' => 'anthropic', 'label' => 'Otra', 'key' => self::KEY, 'url' => 'http://169.254.169.254'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['details' => ['url']]]);
+        $this->patchJson("/api/me/api-keys/{$key->id}", ['url' => 'http://169.254.169.254'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['details' => ['url']]]);
+        $this->postJson('/api/me/api-keys', ['provider' => 'ollama', 'url' => 'ftp://localhost/api'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['details' => ['url']]]);
+        $this->patchJson("/api/me/api-keys/{$ollama->id}", ['url' => null])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['details' => ['url']]]);
+
+        $this->assertNull($key->refresh()->url);
+        $this->assertSame('http://localhost:11434/api', $ollama->refresh()->url);
+        $this->assertDatabaseCount('claves_ia', 2);
+        // Un formulario que envía el campo vacío sigue funcionando.
+        $this->patchJson("/api/me/api-keys/{$key->id}", ['label' => 'Nueva', 'url' => null])->assertOk();
+    }
+
+    public function test_a_url_already_saved_is_not_used_when_the_provider_does_not_need_it(): void
+    {
+        config(['agent.model.base_url' => 'https://proveedor.test/v1']);
+        $key = $this->keyOf($this->ana, 'anthropic', 'Personal', ['url' => 'http://169.254.169.254']);
+
+        $provider = app(AIProviderInterface::class, ['aiKey' => $key]);
+
+        $this->assertSame('https://proveedor.test/v1', (new ReflectionProperty(Anthropic::class, 'baseUri'))->getValue($provider));
+    }
+
     public function test_replacing_the_key_clears_the_invalid_mark_and_it_can_be_turned_off(): void
     {
         $key = $this->keyOf($this->ana, 'anthropic', 'Personal', ['invalida' => true]);

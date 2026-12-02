@@ -40,7 +40,10 @@ class AgentServiceProvider extends ServiceProvider
             /** @var AiKey $key */
             $key = $parameters['aiKey'] ?? throw new LogicException('El proveedor de IA se crea con la clave de un usuario: usa AiProviders.');
 
-            return $app->make(ProviderFactory::class)->make($key->provider ?? throw new LogicException("El proveedor {$key->proveedor} no está en el catálogo."), (string) $key->clave, $key->url, $key->modelo);
+            $provider = $key->provider ?? throw new LogicException("El proveedor {$key->proveedor} no está en el catálogo.");
+
+            // Una URL guardada antes en una clave que no la necesita no se usa.
+            return $app->make(ProviderFactory::class)->make($provider, (string) $key->clave, $provider->needsKeyUrl() ? $key->url : null, $key->modelo);
         });
         $this->app->bind(AiProviders::class, fn (Application $app) => new AiProviders($app));
         $this->app->bind(PlanValidator::class, fn () => new PlanValidator(config('agent.plan_tool')));
