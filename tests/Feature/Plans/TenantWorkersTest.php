@@ -5,6 +5,7 @@ namespace Tests\Feature\Plans;
 use App\Enums\StageStatus;
 use App\Models\Agent;
 use App\Models\AgentMessage;
+use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
@@ -17,11 +18,11 @@ use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
-use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 use Throwable;
 
@@ -30,16 +31,17 @@ use Throwable;
  * cada una en su proceso.
  *
  * Necesita Redis (`docker compose run --rm app php artisan test`); sin él se salta. Usa la base 9 de
- * Redis y un prefijo propio, y SQLite en archivo, porque los workers son otros procesos. El modelo es
+ * Redis y un prefijo propio. El modelo es
  * tests/Support/fake-anthropic.php, uno por worker: sin llave ni red.
  */
 class TenantWorkersTest extends TestCase
 {
+    use InteractsWithTenants;
+
     private const MODEL_SECONDS = 2;
-    private string $database;
     private string $log;
     private string $keyLog;
-    /** @var array<int, string> la clave de cada usuario */
+    /** @var array<string, string> la clave con la que debe llamar cada etapa */
     private array $keys = [];
     /** @var array<string, string> */
     private array $env;
@@ -61,14 +63,9 @@ class TenantWorkersTest extends TestCase
         } catch (Throwable) {
             $this->markTestSkipped('Necesita Redis: docker compose run --rm app php artisan test');
         }
-        $this->database = tempnam(sys_get_temp_dir(), 'a6-workers-').'.sqlite';
         $this->log = tempnam(sys_get_temp_dir(), 'a6-workers-llamadas-');
         $this->keyLog = tempnam(sys_get_temp_dir(), 'a6-workers-claves-');
-        touch($this->database);
         $this->env = [
-            'APP_ENV' => 'testing',
-            'DB_CONNECTION' => 'sqlite',
-            'DB_DATABASE' => $this->database,
             'QUEUE_CONNECTION' => 'redis',
             'REDIS_DB' => '9',
             'REDIS_PREFIX' => $prefix,
@@ -77,21 +74,15 @@ class TenantWorkersTest extends TestCase
             'AGENT_LEASE_SECONDS' => '5',
             'REDIS_QUEUE_RETRY_AFTER' => '8',
         ];
-        (new Process(['php', 'artisan', 'migrate:fresh', '--seed', '--force'], base_path(), $this->env))->mustRun();
-        config(['database.connections.sqlite.database' => $this->database]);
-        DB::purge('sqlite');
+        $this->seed();
     }
     protected function tearDown(): void
     {
         foreach ($this->processes as $process) {
             $process->stop(2);
         }
-        if (isset($this->database)) {
+        if (isset($this->log)) {
             Redis::connection()->flushdb();
-            DB::purge('sqlite');
-            foreach (['', '-wal', '-shm'] as $suffix) {
-                @unlink($this->database.$suffix);
-            }
             @unlink($this->log);
             @unlink($this->keyLog);
         }
@@ -99,91 +90,109 @@ class TenantWorkersTest extends TestCase
     }
     public function test_stages_of_two_tenants_finish_after_a_killed_worker_without_repeating_calls(): void
     {
-        $yomar = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        $luis = $this->conversationOf($yomar, User::query()->where('email', 'luis@example.com')->firstOrFail());
-        $demo = $this->conversationOf($yomar, User::query()->where('email', 'demo@example.com')->firstOrFail());
-        $otro = $this->conversationOf($tenant = Tenant::query()->where('slug', 'otro-tenant')->firstOrFail(), $this->grantCoderOnApi($tenant));
+        $this->giveCoderOnApiInOtherTenant();
         foreach (range(1, 2) as $plan) {
-            $this->createPlan($luis, "luis-{$plan}", 4);
-            $this->createPlan($demo, "demo-{$plan}", 4);
-            $this->createPlan($otro, "otro-{$plan}", 4);
+            $this->createPlan('yomar', 'luis@example.com', "luis-{$plan}", 4);
+            $this->createPlan('yomar', 'demo@example.com', "demo-{$plan}", 4);
+            $this->createPlan('otro-tenant', 'otro@example.com', "otro-{$plan}", 4);
         }
-        $this->assertSame(24, ExecutionStage::withoutTenantScope()->count());
+        $this->assertSame(24, $this->countAll(fn () => ExecutionStage::query()->count()));
 
         $workers = $this->startWorkers(4);
         // Algunas etapas terminadas y otras a mitad: ahí se mata un worker, sin aviso, y entra otro.
         $this->waitUntil(fn () => $this->countStages(StageStatus::Completed) >= 4 && $this->countStages(StageStatus::Running) > 0);
         $workers[0]->signal(SIGKILL);
-        $completedBeforeKill = ExecutionStage::withoutTenantScope()->where('estado', StageStatus::Completed)->pluck('prompt')->all();
+        $completedBeforeKill = $this->inEachTenant(fn () => ExecutionStage::query()->where('estado', StageStatus::Completed)->pluck('prompt')->all());
         $this->startWorkers(1);
         $this->waitUntil(fn () => $this->countStages(StageStatus::Completed) === 24, 120);
 
         $calls = array_count_values(array_filter(explode("\n", (string) file_get_contents($this->log))));
         // Lo que ya había terminado no se vuelve a pedir al modelo; a lo sumo se repite lo que estaba a mitad.
-        foreach ($completedBeforeKill as $prompt) {
+        foreach (array_merge(...array_values($completedBeforeKill)) as $prompt) {
             $this->assertSame(1, $calls[$prompt]);
         }
         $this->assertLessThanOrEqual(24 + 1, array_sum($calls));
-        foreach (ExecutionStage::withoutTenantScope()->get() as $stage) {
-            // Cada respuesta llegó a su etapa, sin duplicar mensajes, y su historial quedó en su tenant.
-            $this->assertSame("Hecho: {$stage->prompt}", $stage->respuesta);
-            $messages = AgentMessage::withoutTenantScope()->where('thread_id', $stage->id)->orderBy('id')->get();
-            $this->assertSame(['user', 'assistant'], $messages->pluck('role')->all());
-            $this->assertSame([$stage->tenant_id], $messages->pluck('tenant_id')->unique()->values()->all());
-        }
-        $this->assertSame(6, ExecutionPlan::withoutTenantScope()->where('estado', 'completado')->count());
+        $this->inEachTenant(function (string $tenant) {
+            foreach (ExecutionStage::query()->get() as $stage) {
+                // Cada respuesta llegó a su etapa, sin duplicar mensajes, en la base de su empresa.
+                $this->assertStringStartsWith("Trabajo {$tenant}-", $stage->prompt);
+                $this->assertSame("Hecho: {$stage->prompt}", $stage->respuesta);
+                $this->assertSame(['user', 'assistant'], AgentMessage::query()->where('thread_id', $stage->id)->orderBy('id')->pluck('role')->all());
+            }
+        });
+        $this->assertSame(6, $this->countAll(fn () => ExecutionPlan::query()->where('estado', 'completado')->count()));
         $this->assertEachCallUsedTheKeyOfItsUser();
+    }
+    /** Sin la clave de IA de quien pidió el plan, el job falla en su empresa y se anota en la base central. */
+    public function test_a_failed_job_fails_its_plan_in_its_tenant_and_is_recorded_in_the_central_database(): void
+    {
+        $this->giveCoderOnApiInOtherTenant();
+        $this->createPlan('otro-tenant', 'otro@example.com', 'sin-clave', 1);
+        Tenant::query()->findOrFail('otro-tenant')->run(fn () => AiKey::query()->delete());
+
+        $this->startWorkers(1);
+        $this->waitUntil(fn () => DB::table('failed_jobs')->exists());
+
+        $this->assertSame('otro-tenant', json_decode(DB::table('failed_jobs')->sole()->payload, true)['tenant_id']);
+        $this->assertSame(
+            ['yomar' => [], 'otro-tenant' => ['fallido']],
+            $this->inEachTenant(fn () => ExecutionPlan::query()->pluck('estado')->map->value->all()),
+        );
+        DB::table('failed_jobs')->delete();
     }
     /** Cada llamada al modelo llegó con la clave de quien pidió el plan de esa etapa, nunca con otra. */
     private function assertEachCallUsedTheKeyOfItsUser(): void
     {
-        $expected = [];
-        foreach (ExecutionStage::withoutTenantScope()->get() as $stage) {
-            $plan = ExecutionPlan::withoutTenantScope()->findOrFail($stage->plan_id);
-            $expected[$stage->prompt] = $this->keys[Conversation::withoutTenantScope()->findOrFail($plan->conversacion_id)->user_id];
-        }
         $calls = array_filter(explode("\n", (string) file_get_contents($this->keyLog)));
         $this->assertGreaterThanOrEqual(24, count($calls));
         foreach ($calls as $call) {
             [$prompt, $key] = explode("\t", $call);
-            $this->assertSame($expected[$prompt], $key, "La etapa \"{$prompt}\" llamó al modelo con la clave de otro usuario.");
+            $this->assertSame($this->keys[$prompt], $key, "La etapa \"{$prompt}\" llamó al modelo con la clave de otro usuario.");
         }
-        $this->assertCount(3, array_unique(array_values($expected)));
+        $this->assertCount(3, array_unique($this->keys));
     }
-    /** Una conversación del usuario, que antes configura su propia clave de IA. */
-    private function conversationOf(Tenant $tenant, User $user): Conversation
+    /** Un plan de etapas independientes del usuario, que llama al modelo con su propia clave, ya aprobado y encolado. */
+    private function createPlan(string $tenant, string $email, string $name, int $stages): void
     {
-        app(TenantContext::class)->set($tenant);
-        $this->keys[$user->id] = "clave-de-{$user->id}-".str_repeat('x', 20);
-        $this->giveAiKey($user, $this->keys[$user->id]);
-
-        return Conversation::factory()->for($tenant)->for($user)->create();
+        Tenant::query()->findOrFail($tenant)->run(function () use ($tenant, $email, $name, $stages) {
+            $user = User::query()->where('email', $email)->firstOrFail();
+            $key = "clave-de-{$tenant}-{$email}-".str_repeat('x', 20);
+            AiKey::query()->where('user_id', $user->id)->exists() ?: $this->giveAiKey($user, $key);
+            $context = RunContext::for(Conversation::factory()->for($user)->create());
+            $definition = ['pipelineId' => $name, 'stages' => array_map(fn (int $stage) => [
+                'id' => "e{$stage}", 'prompt' => "Trabajo {$tenant}-{$name}-{$stage}", 'agent' => 'coder',
+                'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/'],
+            ], range(1, $stages))];
+            foreach ($definition['stages'] as $stage) {
+                $this->keys[$stage['prompt']] = $key;
+            }
+            $validation = app(PlanValidator::class)->validate($definition, app(PlanCatalog::class)->for($context->userId));
+            app(PlanExecution::class)->start(app(PlanRegistry::class)->register($definition, $validation, $context));
+        });
     }
-    /** Un plan de etapas independientes en la conversación, ya aprobado y encolado. */
-    private function createPlan(Conversation $conversation, string $name, int $stages): ExecutionPlan
+    /** El seeder no da permisos en "otro-tenant": su usuario recibe el agente coder y el repo api. */
+    private function giveCoderOnApiInOtherTenant(): void
     {
-        $tenant = Tenant::query()->findOrFail($conversation->tenant_id);
-        app(TenantContext::class)->set($tenant);
-        $context = RunContext::for($conversation);
-        $definition = ['pipelineId' => $name, 'stages' => array_map(fn (int $stage) => [
-            'id' => "e{$stage}", 'prompt' => "Trabajo {$tenant->slug}-{$name}-{$stage}", 'agent' => 'coder',
-            'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/'],
-        ], range(1, $stages))];
-        $validation = app(PlanValidator::class)->validate($definition, app(PlanCatalog::class)->for($context->tenantId, $context->userId));
-        $plan = app(PlanRegistry::class)->register($definition, $validation, $context);
-        app(PlanExecution::class)->start($plan);
-
-        return $plan;
+        Tenant::query()->findOrFail('otro-tenant')->run(function () {
+            $user = User::query()->where('email', 'otro@example.com')->firstOrFail();
+            Permission::create(['user_id' => $user->id, 'agente_id' => Agent::factory()->create(['slug' => 'coder'])->id]);
+            Permission::create(['user_id' => $user->id, 'repositorio_id' => Repository::factory()->create(['slug' => 'api'])->id]);
+        });
     }
-    /** El seeder no da permisos en "otro": su usuario recibe el agente coder y el repo api. */
-    private function grantCoderOnApi(Tenant $tenant): User
+    /**
+     * @param  callable(string): mixed  $callback
+     * @return array<string, mixed> lo que devolvió en cada empresa
+     */
+    private function inEachTenant(callable $callback): array
     {
-        app(TenantContext::class)->set($tenant);
-        $user = User::query()->where('email', 'otro@example.com')->firstOrFail();
-        Permission::create(['user_id' => $user->id, 'agente_id' => Agent::factory()->for($tenant)->create(['slug' => 'coder'])->id]);
-        Permission::create(['user_id' => $user->id, 'repositorio_id' => Repository::factory()->for($tenant)->create(['slug' => 'api'])->id]);
-
-        return $user;
+        return collect(['yomar', 'otro-tenant'])
+            ->mapWithKeys(fn (string $id) => [$id => Tenant::query()->findOrFail($id)->run(fn () => $callback($id))])
+            ->all();
+    }
+    /** @param  callable(): int  $count */
+    private function countAll(callable $count): int
+    {
+        return array_sum($this->inEachTenant($count));
     }
     /**
      * Workers como los de Horizon, cada uno con su servidor falso (`php -S` atiende una petición a la vez).
@@ -210,7 +219,7 @@ class TenantWorkersTest extends TestCase
     }
     private function countStages(StageStatus $status): int
     {
-        return ExecutionStage::withoutTenantScope()->where('estado', $status)->count();
+        return $this->countAll(fn () => ExecutionStage::query()->where('estado', $status)->count());
     }
     private function waitUntil(callable $condition, int $seconds = 30): void
     {

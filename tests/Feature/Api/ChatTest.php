@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Feature\Frontend;
+namespace Tests\Feature\Api;
 
 use App\Models\AgentMessage;
 use App\Models\AiKey;
@@ -8,7 +8,7 @@ use App\Models\Conversation;
 use App\Models\PlanProposal;
 use App\Models\Tenant;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\InteractsWithTenants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -17,6 +17,7 @@ use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\Usage;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
+use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
 
 /**
@@ -25,16 +26,14 @@ use Tests\TestCase;
  *
  * Con los datos del seeder, luis tiene el agente coder y el repo web.
  */
-class FrontendChatTest extends TestCase
+class ChatTest extends TestCase
 {
-    use ReadsServerEvents, RefreshDatabase;
-    private Tenant $tenant;
+    use InteractsWithTenants, ReadsServerEvents;
     private User $luis;
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
+        $this->seedAndEnterYomar();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($this->luis);
         Passport::actingAs($this->luis);
@@ -43,7 +42,7 @@ class FrontendChatTest extends TestCase
     {
         $this->fakeModel(new AssistantMessage('Tienes acceso a api y web.'))->setStreamChunkSize(8);
 
-        $response = $this->chat('¿A qué repositorios tengo acceso?')
+        $response = $this->send('¿A qué repositorios tengo acceso?')
             ->assertOk()
             ->assertHeader('Content-Type', 'text/event-stream; charset=utf-8');
 
@@ -52,20 +51,40 @@ class FrontendChatTest extends TestCase
         $this->assertGreaterThan(1, count($deltas));
         $this->assertSame('Tienes acceso a api y web.', implode('', array_map(fn (array $event) => $event[1]['text'], $deltas)));
 
-        $conversation = Conversation::withoutTenantScope()->sole();
+        $conversation = Conversation::query()->sole();
         $this->assertSame(['done', ['conversationId' => $conversation->id]], end($events));
-        $this->assertSame([$this->luis->id, $this->tenant->id, '¿A qué repositorios tengo acceso?'], [$conversation->user_id, $conversation->tenant_id, $conversation->titulo]);
+        $this->assertSame([$this->luis->id, '¿A qué repositorios tengo acceso?'], [$conversation->user_id, $conversation->titulo]);
+    }
+    public function test_the_owner_of_a_conversation_cannot_be_chosen_by_the_client(): void
+    {
+        $this->fakeModel(new AssistantMessage('Hola'));
+        $demo = User::query()->where('email', 'demo@example.com')->firstOrFail();
+
+        self::events($this->postJson('/api/chat', ['message' => 'Hola', 'user_id' => $demo->id, 'tenant_id' => 'otro-tenant']));
+
+        $this->assertSame($this->luis->id, Conversation::query()->sole()->user_id);
+        $this->assertSame(0, Tenant::query()->findOrFail('otro-tenant')->run(fn () => Conversation::query()->count()));
+    }
+    public function test_other_conversations_of_the_same_user_do_not_wait(): void
+    {
+        $this->fakeModel(new AssistantMessage('Hola desde la otra'));
+        [$busy, $other] = Conversation::factory()->count(2)->for($this->luis)->create();
+        Cache::lock("agente.conversacion.{$busy->id}", 60)->get();
+
+        $events = self::events($this->send('Hola', $other->id));
+
+        $this->assertSame('done', end($events)[0]);
     }
     public function test_a_message_with_the_conversation_id_continues_it(): void
     {
         $model = $this->fakeModel(new AssistantMessage('Anotado: te llamas Ana'), new AssistantMessage('Te llamas Ana'));
-        $first = self::events($this->chat('Me llamo Ana'));
+        $first = self::events($this->send('Me llamo Ana'));
         $id = end($first)[1]['conversationId'];
 
-        $second = self::events($this->chat('¿Cómo me llamo?', $id));
+        $second = self::events($this->send('¿Cómo me llamo?', $id));
 
         $this->assertSame(['done', ['conversationId' => $id]], end($second));
-        $this->assertSame(1, Conversation::withoutTenantScope()->count());
+        $this->assertSame(1, Conversation::query()->count());
         $model->assertSent(fn (RequestRecord $record) => count($record->messages) === 3 && $record->messages[0]->getContent() === 'Me llamo Ana');
     }
     public function test_a_proposed_plan_sends_its_id_before_the_end_of_the_stream(): void
@@ -75,56 +94,61 @@ class FrontendChatTest extends TestCase
         ]];
         $this->fakeModel(new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-1', $plan)]));
 
-        $events = self::events($this->chat('Actualiza la web'));
+        $events = self::events($this->send('Actualiza la web'));
 
-        $proposal = PlanProposal::withoutTenantScope()->sole();
+        $proposal = PlanProposal::query()->sole();
         $this->assertSame(['call-1', $plan], [$proposal->accion_id, $proposal->plan]);
         $this->assertSame([['plan', ['id' => $proposal->id]], ['done', ['conversationId' => $proposal->conversacion_id]]], array_slice($events, -2));
 
         // Mientras espera la decisión, un mensaje nuevo se rechaza antes de empezar el stream.
-        $this->chat('Otra cosa', end($events)[1]['conversationId'])->assertConflict()->assertJsonPath('error.code', 'AWAITING_APPROVAL');
+        $this->send('Otra cosa', end($events)[1]['conversationId'])->assertConflict()->assertJsonPath('error.code', 'AWAITING_APPROVAL');
     }
     public function test_a_model_failure_after_the_stream_started_arrives_as_an_error_event_and_frees_the_conversation(): void
     {
         $model = $this->fakeModel();
 
-        $events = self::events($this->chat('Hola'));
+        $events = self::events($this->send('Hola'));
 
         $this->assertSame(['error', ['code' => 'AI_PROVIDER_ERROR', 'message' => 'El agente no pudo completar la respuesta.']], end($events));
         $model->addResponses(new AssistantMessage('Ahora sí'));
-        $retry = self::events($this->chat('Hola de nuevo', Conversation::withoutTenantScope()->sole()->id));
+        $retry = self::events($this->send('Hola de nuevo', Conversation::query()->sole()->id));
         $this->assertSame('done', end($retry)[0]);
     }
     public function test_without_an_ai_key_the_user_is_told_before_the_stream_and_no_conversation_is_left(): void
     {
         $model = $this->fakeModel(new AssistantMessage('no debería llegar'));
-        AiKey::withoutTenantScope()->where('user_id', $this->luis->id)->delete();
+        AiKey::query()->where('user_id', $this->luis->id)->delete();
 
-        $this->chat('Hola')->assertUnprocessable()->assertJsonPath('error.code', 'NO_AI_CREDENTIALS');
+        $this->send('Hola')->assertUnprocessable()->assertJsonPath('error.code', 'NO_AI_CREDENTIALS');
 
-        $this->assertSame(0, Conversation::withoutTenantScope()->count());
+        $this->assertSame(0, Conversation::query()->count());
         $model->assertNothingSent();
+
+        // Con la clave configurada, el siguiente mensaje responde.
+        $this->giveAiKey($this->luis);
+        $events = self::events($this->send('Hola'));
+        $this->assertSame('done', end($events)[0]);
     }
     public function test_a_conversation_still_answering_is_busy(): void
     {
-        $conversation = Conversation::factory()->for($this->tenant)->for($this->luis)->create();
+        $conversation = Conversation::factory()->for($this->luis)->create();
         Cache::lock("agente.conversacion.{$conversation->id}", 60)->get();
 
-        $this->chat('Hola', $conversation->id)->assertConflict()->assertJsonPath('error.code', 'CONVERSATION_BUSY');
+        $this->send('Hola', $conversation->id)->assertConflict()->assertJsonPath('error.code', 'CONVERSATION_BUSY');
     }
     public function test_the_conversation_of_another_member_does_not_exist(): void
     {
         $demo = User::query()->where('email', 'demo@example.com')->firstOrFail();
-        $conversation = Conversation::factory()->for($this->tenant)->for($demo)->create();
+        $conversation = Conversation::factory()->for($demo)->create();
         $model = $this->fakeModel(new AssistantMessage('no debería llegar'));
 
-        $this->chat('Hola', $conversation->id)->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND');
+        $this->send('Hola', $conversation->id)->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND');
 
         $model->assertNothingSent();
     }
     public function test_the_message_is_required(): void
     {
-        $this->postJson('/api/chat', ['conversationId' => null], ['X-Tenant' => 'yomar'])
+        $this->postJson('/api/chat', ['conversationId' => null])
             ->assertUnprocessable()
             ->assertJsonPath('error.code', 'VALIDATION_ERROR')
             ->assertJsonPath('error.details.message.0', 'The message field is required.');
@@ -144,28 +168,28 @@ class FrontendChatTest extends TestCase
             (new AssistantMessage('Respuesta 4'))->setUsage(new Usage(400, 20)),
         );
 
-        $first = self::events($this->chat('Mensaje 1'));
+        $first = self::events($this->send('Mensaje 1'));
         $id = end($first)[1]['conversationId'];
         foreach (['Mensaje 2', 'Mensaje 3', 'Mensaje 4'] as $message) {
-            $this->assertSame('done', last(self::events($this->chat($message, $id)))[0]);
+            $this->assertSame('done', last(self::events($this->send($message, $id)))[0]);
         }
 
         // Lo más viejo quedó archivado en mensajes_agente, sin borrarse.
-        $this->assertSame(8, AgentMessage::withoutTenantScope()->where('thread_id', $id)->count());
-        $this->assertGreaterThan(0, AgentMessage::withoutTenantScope()->where('thread_id', $id)->whereNotNull('archived_at')->count());
+        $this->assertSame(8, AgentMessage::query()->where('thread_id', $id)->count());
+        $this->assertGreaterThan(0, AgentMessage::query()->where('thread_id', $id)->whereNotNull('archived_at')->count());
         // El modelo ya no recibe el comienzo de la conversación.
         $lastRequest = last($model->getRecorded())->messages;
         $this->assertNotSame('Mensaje 1', $lastRequest[0]->getContent());
         $this->assertLessThan(7, count($lastRequest));
         // El frontend muestra la conversación completa, en orden.
-        $this->getJson("/api/conversations/{$id}/messages", ['X-Tenant' => 'yomar'])
+        $this->getJson("/api/conversations/{$id}/messages")
             ->assertOk()
             ->assertJsonCount(8, 'data')
             ->assertJsonPath('data.0.content', 'Mensaje 1')
             ->assertJsonPath('data.7.content', 'Respuesta 4');
     }
-    private function chat(string $message, ?string $conversationId = null): TestResponse
+    private function send(string $message, ?string $conversationId = null): TestResponse
     {
-        return $this->postJson('/api/chat', ['message' => $message, 'conversationId' => $conversationId], ['X-Tenant' => 'yomar']);
+        return $this->postJson('/api/chat', ['message' => $message, 'conversationId' => $conversationId]);
     }
 }

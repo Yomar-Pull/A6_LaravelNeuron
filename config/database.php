@@ -17,7 +17,7 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'sqlite'),
+    'default' => env('DB_CONNECTION', 'pgsql'),
 
     /*
     |--------------------------------------------------------------------------
@@ -38,12 +38,10 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            // Varios workers escriben a la vez: esperan el bloqueo en lugar de fallar, y las lecturas no
-            // bloquean a las escrituras (WAL). IMMEDIATE toma el bloqueo al abrir la transacción.
-            'busy_timeout' => (int) env('DB_BUSY_TIMEOUT', 5000),
-            'journal_mode' => env('DB_JOURNAL_MODE', 'wal'),
+            'busy_timeout' => null,
+            'journal_mode' => null,
             'synchronous' => null,
-            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
+            'transaction_mode' => 'DEFERRED',
         ],
 
         'mysql' => [

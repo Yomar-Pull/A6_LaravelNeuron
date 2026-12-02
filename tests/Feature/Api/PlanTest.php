@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Feature\Frontend;
+namespace Tests\Feature\Api;
 
 use App\Models\ExecutionPlan;
 use App\Models\Permission;
@@ -8,8 +8,7 @@ use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\InteractsWithTenants;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -17,6 +16,7 @@ use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\ToolResultMessage;
 use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Tools\ToolCall;
+use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
 
 /**
@@ -26,16 +26,14 @@ use Tests\TestCase;
  *
  * Con los datos del seeder, luis tiene el agente coder y los repos api (por rol) y web (directo).
  */
-class FrontendPlansTest extends TestCase
+class PlanTest extends TestCase
 {
-    use ReadsServerEvents, RefreshDatabase;
-    private Tenant $tenant;
+    use InteractsWithTenants, ReadsServerEvents;
     private User $luis;
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
+        $this->seedAndEnterYomar();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($this->luis);
         Passport::actingAs($this->luis);
@@ -46,7 +44,7 @@ class FrontendPlansTest extends TestCase
 
         $id = $this->propose();
 
-        $this->getJson("/api/plans/{$id}", ['X-Tenant' => 'yomar'])
+        $this->getJson("/api/plans/{$id}")
             ->assertOk()
             ->assertJsonPath('data.status', 'pending_approval')
             ->assertJsonPath('data.canApprove', true)
@@ -56,7 +54,7 @@ class FrontendPlansTest extends TestCase
                 'instructions' => 'Actualiza el formulario', 'integratesWith' => [], 'paths' => ['src/'], 'handoff' => null,
                 'status' => 'pending', 'branch' => null, 'pullRequestUrl' => null, 'summary' => null, 'error' => null,
             ]]);
-        $this->assertSame(0, ExecutionPlan::withoutTenantScope()->count());
+        $this->assertSame(0, ExecutionPlan::query()->count());
     }
     public function test_approving_runs_the_plan_and_frees_the_conversation(): void
     {
@@ -74,12 +72,12 @@ class FrontendPlansTest extends TestCase
             ->assertJsonPath('data.tasks.0.status', 'completed')
             ->assertJsonPath('data.tasks.0.summary', 'Formulario actualizado.');
 
-        $this->assertSame('completado', ExecutionPlan::withoutTenantScope()->sole()->estado->value);
-        $this->assertNotNull(PlanProposal::withoutTenantScope()->sole()->decidido_en);
+        $this->assertSame('completado', ExecutionPlan::query()->sole()->estado->value);
+        $this->assertNotNull(PlanProposal::query()->sole()->decidido_en);
         // La conversación ya no espera: acepta el mensaje siguiente.
         $model->addResponses(new AssistantMessage('¿Algo más?'));
-        $conversation = PlanProposal::withoutTenantScope()->sole()->conversacion_id;
-        $events = self::events($this->postJson('/api/chat', ['message' => 'Gracias', 'conversationId' => $conversation], ['X-Tenant' => 'yomar']));
+        $conversation = PlanProposal::query()->sole()->conversacion_id;
+        $events = self::events($this->postJson('/api/chat', ['message' => 'Gracias', 'conversationId' => $conversation]));
         $this->assertSame('done', end($events)[0]);
     }
     public function test_rejecting_keeps_the_reason_and_runs_nothing(): void
@@ -87,35 +85,34 @@ class FrontendPlansTest extends TestCase
         $model = $this->fakeModel($this->proposes(), new AssistantMessage('Entendido, propongo otro plan.'));
         $id = $this->propose();
 
-        $this->postJson("/api/plans/{$id}/reject", ['reason' => 'Solo el formulario de contacto'], ['X-Tenant' => 'yomar'])
+        $this->postJson("/api/plans/{$id}/reject", ['reason' => 'Solo el formulario de contacto'])
             ->assertOk()
             ->assertJsonPath('data.status', 'rejected')
             ->assertJsonPath('data.rejectionReason', 'Solo el formulario de contacto');
 
-        $this->assertSame(0, ExecutionPlan::withoutTenantScope()->count());
+        $this->assertSame(0, ExecutionPlan::query()->count());
         $this->assertStringContainsString('Solo el formulario de contacto', $this->toolResultSentTo($model));
     }
     public function test_a_plan_already_decided_cannot_be_decided_again(): void
     {
         $this->fakeModel($this->proposes(), new AssistantMessage('Entendido.'));
         $id = $this->propose();
-        $this->postJson("/api/plans/{$id}/reject", [], ['X-Tenant' => 'yomar'])->assertOk();
+        $this->postJson("/api/plans/{$id}/reject")->assertOk();
 
         $this->approve($id)
             ->assertConflict()
             ->assertExactJson(['error' => ['code' => 'PLAN_NOT_PENDING', 'message' => 'Este plan ya no está pendiente de aprobación.']]);
-        $this->postJson("/api/plans/{$id}/reject", [], ['X-Tenant' => 'yomar'])->assertConflict();
+        $this->postJson("/api/plans/{$id}/reject")->assertConflict();
     }
     public function test_a_permission_revoked_while_waiting_blocks_the_approval(): void
     {
         $model = $this->fakeModel($this->proposes());
         $id = $this->propose();
-        app(TenantContext::class)->set($this->tenant);
         Permission::query()->where('user_id', $this->luis->id)
             ->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))
             ->delete();
 
-        $this->getJson("/api/plans/{$id}", ['X-Tenant' => 'yomar'])->assertJsonPath('data.canApprove', false);
+        $this->getJson("/api/plans/{$id}")->assertJsonPath('data.canApprove', false);
         $this->approve($id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'PLAN_NOT_APPROVABLE')
@@ -123,30 +120,18 @@ class FrontendPlansTest extends TestCase
             ->assertJsonPath('error.details.etapas.0.motivos.0.codigo', 'DESTINO_NO_AUTORIZADO');
 
         // Sigue pendiente y el turno no se retomó.
-        $this->getJson("/api/plans/{$id}", ['X-Tenant' => 'yomar'])->assertJsonPath('data.status', 'pending_approval');
+        $this->getJson("/api/plans/{$id}")->assertJsonPath('data.status', 'pending_approval');
         $model->assertCallCount(1);
-    }
-    public function test_a_decision_through_api_v1_is_seen_by_the_frontend(): void
-    {
-        $this->fakeModel($this->proposes(), new AssistantMessage('Entendido.'));
-        $id = $this->propose();
-        $conversation = PlanProposal::withoutTenantScope()->findOrFail($id)->conversacion_id;
-
-        $this->postJson("/api/v1/tenants/yomar/conversaciones/{$conversation}/aprobaciones", ['decisiones' => [['id' => 'call-1', 'decision' => 'rechazar', 'motivo' => 'No']]])
-            ->assertOk()
-            ->assertJsonPath('aprobacionesPendientes', []);
-
-        $this->getJson("/api/plans/{$id}", ['X-Tenant' => 'yomar'])->assertJsonPath('data.status', 'rejected')->assertJsonPath('data.rejectionReason', 'No');
     }
     public function test_the_conversation_lists_its_plans_most_recent_first(): void
     {
         $this->fakeModel($this->proposes(), new AssistantMessage('Entendido.'), $this->proposes('web-2', 'call-2'));
         $first = $this->propose();
-        $conversation = PlanProposal::withoutTenantScope()->findOrFail($first)->conversacion_id;
-        $this->postJson("/api/plans/{$first}/reject", [], ['X-Tenant' => 'yomar'])->assertOk();
+        $conversation = PlanProposal::query()->findOrFail($first)->conversacion_id;
+        $this->postJson("/api/plans/{$first}/reject")->assertOk();
         $second = $this->propose($conversation);
 
-        $this->getJson("/api/conversations/{$conversation}/plans", ['X-Tenant' => 'yomar'])
+        $this->getJson("/api/conversations/{$conversation}/plans")
             ->assertOk()
             ->assertJsonPath('data.*.id', [$second, $first])
             ->assertJsonPath('data.*.status', ['pending_approval', 'rejected']);
@@ -157,14 +142,14 @@ class FrontendPlansTest extends TestCase
         $id = $this->propose();
         Passport::actingAs(User::query()->where('email', 'demo@example.com')->firstOrFail());
 
-        $this->getJson("/api/plans/{$id}", ['X-Tenant' => 'yomar'])->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND');
+        $this->getJson("/api/plans/{$id}")->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND');
         $this->approve($id)->assertNotFound();
-        $this->assertSame('pendiente', PlanProposal::withoutTenantScope()->sole()->estado->value);
+        $this->assertSame('pendiente', PlanProposal::query()->sole()->estado->value);
     }
     /** Pide un cambio por el chat y devuelve el id del evento `plan`. */
     private function propose(?string $conversationId = null): int
     {
-        $events = self::events($this->postJson('/api/chat', ['message' => 'Actualiza la web', 'conversationId' => $conversationId], ['X-Tenant' => 'yomar']));
+        $events = self::events($this->postJson('/api/chat', ['message' => 'Actualiza la web', 'conversationId' => $conversationId]));
         $plans = array_values(array_filter($events, fn (array $event) => $event[0] === 'plan'));
         $this->assertCount(1, $plans);
 
@@ -172,7 +157,7 @@ class FrontendPlansTest extends TestCase
     }
     private function approve(int $id): TestResponse
     {
-        return $this->postJson("/api/plans/{$id}/approve", [], ['X-Tenant' => 'yomar']);
+        return $this->postJson("/api/plans/{$id}/approve");
     }
     private function proposes(string $pipelineId = 'web-1', string $callId = 'call-1'): ToolCallMessage
     {

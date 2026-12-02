@@ -6,9 +6,7 @@ use App\Models\Conversation;
 use App\Models\Memory;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Testing\TestResponse;
+use Illuminate\Support\Collection;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
@@ -16,6 +14,8 @@ use NeuronAI\Chat\Messages\ToolResultMessage;
 use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
+use Tests\Concerns\InteractsWithTenants;
+use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
 
 /**
@@ -27,9 +27,7 @@ use Tests\TestCase;
  */
 class MemoryToolsTest extends TestCase
 {
-    use RefreshDatabase;
-
-    private Tenant $tenant;
+    use InteractsWithTenants, ReadsServerEvents;
 
     private User $luis;
 
@@ -38,12 +36,10 @@ class MemoryToolsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed();
-        $this->tenant = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($this->tenant);
+        $this->seedAndEnterYomar();
         $this->luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($this->luis);
-        $this->conversation = Conversation::factory()->for($this->tenant)->for($this->luis)->create();
+        $this->conversation = Conversation::factory()->for($this->luis)->create();
         Passport::actingAs($this->luis);
     }
 
@@ -51,7 +47,7 @@ class MemoryToolsTest extends TestCase
     {
         $model = $this->fakeModel(new AssistantMessage('Hola.'));
 
-        $this->send('Hola')->assertOk();
+        $this->chat($this->conversation, 'Hola');
 
         $model->assertSent(function (RequestRecord $record) {
             $tools = collect($record->tools)->keyBy(fn ($tool) => $tool->getName());
@@ -68,11 +64,11 @@ class MemoryToolsTest extends TestCase
             new AssistantMessage('Lo recordaré.'),
         );
 
-        $this->send('Recuerda que en web usamos tabs')->assertOk();
+        $this->chat($this->conversation, 'Recuerda que en web usamos tabs');
 
         $memory = Memory::query()->sole();
-        $this->assertSame([$this->luis->id, $this->tenant->id, 'web', 'En web usamos tabs para indentar.', $this->conversation->id],
-            [$memory->user_id, $memory->tenant_id, $memory->repositorio, $memory->contenido, $memory->conversacion_id]);
+        $this->assertSame([$this->luis->id, 'web', 'En web usamos tabs para indentar.', $this->conversation->id],
+            [$memory->user_id, $memory->repositorio, $memory->contenido, $memory->conversacion_id]);
         $this->assertTrue(json_decode($this->toolResultSentTo($model), true)['guardada']);
     }
 
@@ -85,8 +81,8 @@ class MemoryToolsTest extends TestCase
             new AssistantMessage('Ya lo sabía.'),
         );
 
-        $this->send('Recuerda que prefiero respuestas cortas')->assertOk();
-        $this->send('Recuérdalo otra vez')->assertOk();
+        $this->chat($this->conversation, 'Recuerda que prefiero respuestas cortas');
+        $this->chat($this->conversation, 'Recuérdalo otra vez');
 
         $this->assertSame(1, Memory::query()->count());
     }
@@ -100,10 +96,10 @@ class MemoryToolsTest extends TestCase
             new AssistantMessage('No hay nada que guardar.'),
         );
 
-        $this->send('Recuerda algo de ajeno')->assertOk();
+        $this->chat($this->conversation, 'Recuerda algo de ajeno');
         // NeuronAI valida el enum del esquema (los repos del usuario) antes de ejecutar la herramienta.
         $this->assertStringContainsString('Parameter "repositorio" must be one of "api", "web"', $this->toolResultSentTo($model));
-        $this->send('Recuerda nada')->assertOk();
+        $this->chat($this->conversation, 'Recuerda nada');
         $this->assertStringContainsString('MEMORIA_INVALIDA', $this->toolResultSentTo($model));
 
         $this->assertSame(0, Memory::query()->count());
@@ -120,7 +116,7 @@ class MemoryToolsTest extends TestCase
             new AssistantMessage('En web usas tabs.'),
         );
 
-        $this->send('¿Cómo indento en web?')->assertOk();
+        $this->chat($this->conversation, '¿Cómo indento en web?');
 
         $results = $this->toolResultsSentTo($model);
         $this->assertSame([$tabs->id], array_column(json_decode($results[0], true)['memorias'], 'id'));
@@ -131,17 +127,17 @@ class MemoryToolsTest extends TestCase
     public function test_the_memory_of_another_user_or_tenant_does_not_exist(): void
     {
         $demo = $this->memoryOf(User::query()->where('email', 'demo@example.com')->firstOrFail(), 'Lo de demo.');
-        $other = Tenant::query()->where('slug', 'otro-tenant')->firstOrFail();
-        app(TenantContext::class)->set($other);
-        $foreign = Memory::forceCreate(['user_id' => User::query()->where('email', 'otro@example.com')->firstOrFail()->id, 'contenido' => 'Lo de otro tenant.']);
-        app(TenantContext::class)->set($this->tenant);
+        // Tres, para que el id de la última no exista en esta empresa.
+        $foreign = Tenant::query()->findOrFail('otro-tenant')->run(
+            fn () => Collection::times(3, fn () => $this->memoryOf(User::query()->firstOrFail(), 'Lo de otra empresa.'))->last()
+        );
         $model = $this->fakeModel(
             $this->calls('leer_memoria', ['id' => $demo->id]),
             $this->calls('leer_memoria', ['id' => $foreign->id]),
             new AssistantMessage('No las encuentro.'),
         );
 
-        $this->send('Lee esas memorias')->assertOk();
+        $this->chat($this->conversation, 'Lee esas memorias');
 
         $results = $this->toolResultsSentTo($model);
         $this->assertStringContainsString('MEMORIA_NO_EXISTE', $results[0]);
@@ -157,11 +153,6 @@ class MemoryToolsTest extends TestCase
     private function calls(string $tool, array $inputs): ToolCallMessage
     {
         return new ToolCallMessage(null, [new ToolCall($tool, 'call-'.uniqid(), $inputs)]);
-    }
-
-    private function send(string $message): TestResponse
-    {
-        return $this->postJson("/api/v1/tenants/yomar/conversaciones/{$this->conversation->id}/mensajes", ['mensaje' => $message]);
     }
 
     /** El resultado de la última herramienta que recibió el modelo. */

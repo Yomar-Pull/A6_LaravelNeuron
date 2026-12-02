@@ -38,7 +38,8 @@ return [
 
         'database' => [
             'driver' => 'database',
-            'connection' => env('DB_QUEUE_CONNECTION'),
+            // Central: si no, un trabajo encolado dentro de una empresa buscaría la tabla `jobs` en su base.
+            'connection' => env('DB_QUEUE_CONNECTION', env('DB_CONNECTION', 'pgsql')),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
             // Mayor que el timeout de RunStageJob (el lease del agente): si no, la cola entrega la misma

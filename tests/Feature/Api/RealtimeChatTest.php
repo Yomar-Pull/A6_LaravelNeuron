@@ -1,14 +1,13 @@
 <?php
 
-namespace Tests\Feature\Frontend;
+namespace Tests\Feature\Api;
 
 use App\Models\AgentMessage;
 use App\Models\Conversation;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Tenancy\TenantContext;
-use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -22,26 +21,22 @@ use Tests\TestCase;
  */
 class RealtimeChatTest extends TestCase
 {
+    use InteractsWithTenants;
+
     private const WORD_SECONDS = 1;
-    private string $database;
     private string $baseUrl;
     /** @var list<Process> */
     private array $processes = [];
     protected function setUp(): void
     {
         parent::setUp();
-        $this->database = tempnam(sys_get_temp_dir(), 'a6-tiempo-real-').'.sqlite';
-        touch($this->database);
         $env = [
-            'APP_ENV' => 'testing',
-            'DB_CONNECTION' => 'sqlite',
-            'DB_DATABASE' => $this->database,
             'QUEUE_CONNECTION' => 'sync',
-            'CACHE_STORE' => 'file',
+            // Con etiquetas (las que usa stancl), en su propia base de Redis.
+            'CACHE_STORE' => 'redis',
+            'REDIS_CACHE_DB' => '9',
         ];
-        (new Process(['php', 'artisan', 'migrate:fresh', '--seed', '--force'], base_path(), $env))->mustRun();
-        config(['database.connections.sqlite.database' => $this->database]);
-        DB::purge('sqlite');
+        $this->seed();
 
         $modelPort = self::freePort();
         $this->start(['php', '-S', "127.0.0.1:{$modelPort}", base_path('tests/Support/fake-anthropic.php')], [
@@ -61,16 +56,12 @@ class RealtimeChatTest extends TestCase
         foreach ($this->processes as $process) {
             $process->stop(2);
         }
-        DB::purge('sqlite');
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            @unlink($this->database.$suffix);
-        }
         parent::tearDown();
     }
     public function test_the_answer_arrives_while_the_model_writes_it_and_the_conversation_stays_with_its_user_and_tenant(): void
     {
-        $yomar = Tenant::query()->where('slug', 'yomar')->firstOrFail();
-        app(TenantContext::class)->set($yomar);
+        $yomar = Tenant::query()->findOrFail('yomar');
+        tenancy()->initialize($yomar);
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
         $token = $this->login('yomar', 'luis@example.com');
@@ -87,11 +78,11 @@ class RealtimeChatTest extends TestCase
         $this->assertGreaterThan(3 * self::WORD_SECONDS, $done['at'] - $deltas[0]['at']);
 
         // La conversación y su historial quedaron con el usuario y el tenant del token y de X-Tenant.
-        $conversation = Conversation::withoutTenantScope()->findOrFail($done['data']['conversationId']);
-        $this->assertSame([$luis->id, $yomar->id], [$conversation->user_id, $conversation->tenant_id]);
-        $history = AgentMessage::withoutTenantScope()->where('thread_id', $conversation->id)->get();
+        $conversation = Conversation::query()->findOrFail($done['data']['conversationId']);
+        $this->assertSame($luis->id, $conversation->user_id);
+        $history = AgentMessage::query()->where('thread_id', $conversation->id)->get();
         $this->assertSame(['user', 'assistant'], $history->pluck('role')->all());
-        $this->assertSame([$yomar->id], $history->pluck('tenant_id')->unique()->values()->all());
+        $this->assertSame(0, Tenant::query()->findOrFail('otro-tenant')->run(fn () => Conversation::query()->count()));
     }
     public function test_the_token_of_one_tenant_does_not_open_a_conversation_in_another(): void
     {
@@ -100,7 +91,9 @@ class RealtimeChatTest extends TestCase
         $response = $this->request('POST', '/chat', 'otro-tenant', $token, ['message' => 'Hola']);
 
         $this->assertSame(401, $response['status']);
-        $this->assertSame(0, Conversation::withoutTenantScope()->count());
+        foreach (['yomar', 'otro-tenant'] as $tenant) {
+            $this->assertSame(0, Tenant::query()->findOrFail($tenant)->run(fn () => Conversation::query()->count()));
+        }
     }
     private function login(string $tenant, string $email): string
     {

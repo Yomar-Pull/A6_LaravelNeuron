@@ -24,6 +24,6 @@ abstract class TestCase extends BaseTestCase
     /** El usuario configura su clave de IA (nunca una real en los tests). */
     protected function giveAiKey(User $user, string $key = 'clave-de-prueba-0000000000'): AiKey
     {
-        return AiKey::forceCreate(['tenant_id' => $user->tenant_id, 'user_id' => $user->id, 'proveedor' => 'anthropic', 'clave' => $key]);
+        return AiKey::forceCreate(['user_id' => $user->id, 'proveedor' => 'anthropic', 'clave' => $key]);
     }
 }

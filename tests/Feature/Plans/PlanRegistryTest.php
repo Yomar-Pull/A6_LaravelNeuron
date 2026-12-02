@@ -4,12 +4,10 @@ namespace Tests\Feature\Plans;
 
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
-use App\Models\Tenant;
 use App\Services\Agent\RunContext;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanRejected;
-use App\Tenancy\TenantContext;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
 /**
@@ -18,7 +16,7 @@ use Tests\TestCase;
  */
 class PlanRegistryTest extends TestCase
 {
-    use RefreshDatabase;
+    use InteractsWithTenants;
 
     private const VALIDATION = ['aprobado' => true, 'etapas' => []];
 
@@ -29,9 +27,8 @@ class PlanRegistryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $tenant = Tenant::factory()->create();
-        app(TenantContext::class)->set($tenant);
-        $this->conversation = Conversation::factory()->for($tenant)->create();
+        $this->enterTenant($this->createTenant('yomar'));
+        $this->conversation = Conversation::factory()->create();
         $this->registry = new PlanRegistry;
     }
 
@@ -42,7 +39,7 @@ class PlanRegistryTest extends TestCase
         $this->assertSame('plan-1', $record->pipeline_id);
         $this->assertSame(PlanRegistry::fingerprint($this->plan()), $record->huella);
         $this->assertSame($this->plan(), $record->fresh()->plan);
-        $this->assertSame($this->conversation->tenant_id, $record->tenant_id);
+        $this->assertSame($this->conversation->id, $record->conversacion_id);
     }
 
     public function test_repeating_the_same_plan_returns_the_existing_record_even_with_other_key_order(): void
@@ -76,7 +73,7 @@ class PlanRegistryTest extends TestCase
 
     public function test_the_same_pipeline_id_in_another_conversation_does_not_collide(): void
     {
-        $other = Conversation::factory()->for($this->conversation->tenant)->create();
+        $other = Conversation::factory()->create();
         $changed = $this->plan();
         $changed['stages'][0]['paths'] = ['docs/'];
 
