@@ -12,6 +12,7 @@ use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\User;
 use App\Services\Agent\Tools\StageCommandTool;
+use App\Services\Agent\Tools\StageTool;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\Nodes\ChatNode;
 use NeuronAI\Chat\History\EloquentMessageStore;
@@ -38,6 +39,8 @@ final readonly class StageAgent
         /** @var array{steps: int, rejections: int, unauthorized: int} */
         private array $limits,
         private StageCommandTool $commandTool,
+        /** @var list<StageTool> leer_archivo, listar_archivos y buscar_texto */
+        private array $readTools,
     ) {}
     public function for(ExecutionStage $stage): Agent
     {
@@ -57,7 +60,9 @@ final readonly class StageAgent
             ->addMiddleware(ChatNode::class, new AgentLimits(...$this->limits))
             ->toolErrorHandler(self::toolFailure(...));
 
-        // Un agente sin comandos no recibe la herramienta: no tendría ningún valor válido que pedir.
+        $agent->addTool(array_map(fn (StageTool $tool) => $tool->for($stage, $userId), $this->readTools));
+
+        // Un agente sin comandos no recibe esa herramienta: no tendría ningún valor válido que pedir.
         return $commands->menu() === [] ? $agent : $agent->addTool($commands);
     }
     /**

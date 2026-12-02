@@ -25,7 +25,7 @@ Passport, conversaciones, permisos y validación del plan se traen tal cual). Ne
 | `ayana/contrato-frontend` ✅ | Contrato del frontend compartido con A5: `X-Tenant`, chat en streaming, conversaciones y planes | `tests/Feature/Frontend/*` |
 | `feature/q01-tiempo-real` ✅ (Q01) | El chat llega en tiempo real por HTTP y queda con su usuario y tenant | `RealtimeChatTest` |
 | `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `FrontendMemoriesTest`, `FrontendChatTest` |
-| `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `FolderPermissionTest`; toda la suite: 297 pasan, 2 se saltan (escala) |
+| `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `FolderPermissionTest`, `StageReadToolsTest` (T16); toda la suite: 323 pasan, 2 se saltan (escala) |
 
 Lo que demuestran los tests:
 
@@ -187,8 +187,8 @@ códigos de rechazo y huella). Cambia la herramienta:
   un `UPDATE` condicionado, así se encola una sola vez. Al terminar una, se encolan las que ya tienen
   todas sus dependencias y reciben sus respuestas. Si una falla, se cancelan las que esperaban.
 - **Agente de la etapa** (`StageAgent`): hilo propio con el id de la etapa, instrucciones de
-  `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Su única
-  herramienta es `ejecutar_comando`.
+  `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Sus
+  herramientas son las de lectura y `ejecutar_comando`.
 - **Estado, reintentos y avance** (T11): `etapas_ejecucion` guarda el estado (`reintentando` incluido),
   los intentos, el próximo reintento y el motivo del fallo; `eventos_etapa` guarda lo que pasó en orden
   (`app/Services/Plans/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
@@ -201,6 +201,10 @@ códigos de rechazo y huella). Cambia la herramienta:
 - **Instrucciones de la etapa** (`app/Services/Plans/PromptPaths.php`): un plan cuyas instrucciones nombran
   una ruta claramente prohibida (`../otro`, `/etc/passwd`) vuelve al modelo antes de pedir aprobación. Es un
   aviso temprano: la protección es la de la herramienta al ejecutar.
+- **Lectura de la etapa** (T16, `ReadFileTool`, `ListFilesTool`, `SearchFilesTool`, sobre `StageTool`): `leer_archivo`,
+  `listar_archivos` y `buscar_texto`, con la misma autorización en cada llamada y solo dentro de las rutas de la
+  etapa con los enlaces resueltos. No lee contraseñas, claves ni `.git` (`ProtectedFiles`, por nombre), binarios ni
+  archivos enormes. El contenido nunca va al log ni a `eventos_etapa`.
 - **Comandos de la etapa** (T17, `app/Services/Agent/Tools/StageCommandTool.php`): el modelo elige un
   comando de la lista de su agente (`config/agent.php`, `commands.allowed`) y Laravel pone el programa y
   sus argumentos fijos. En cada llamada se vuelve a comprobar que quien pidió el plan siga activo y
@@ -387,7 +391,7 @@ En `feature/colas-tenant`:
 
 | Tema | Qué falta |
 |---|---|
-| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). Falta la herramienta de lectura (T16, reutiliza `RepositoryPaths`), montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05) y cortar un comando en curso al cancelar o vencer el plazo (T20, T21) |
+| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Falta montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05) y cortar un comando en curso al cancelar o vencer el plazo (T20, T21) |
 | Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |
 | Memoria entre conversaciones automática (T14) | Memoria semántica de NeuronAI: elegir modelo de embeddings y almacén de vectores (Qdrant) |

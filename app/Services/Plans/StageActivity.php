@@ -104,7 +104,7 @@ final class StageActivity
         $result = $call->getResult();
         $failed = $result instanceof ToolOutput && $result->isError();
         $inputs = $call->getInputs();
-        $request = implode(' ', array_filter([$inputs['comando'] ?? '', ...(array) ($inputs['argumentos'] ?? [])], is_string(...)));
+        $request = implode(' ', array_filter([$inputs['comando'] ?? '', ...(array) ($inputs['argumentos'] ?? []), $inputs['texto'] ?? '', $inputs['ruta'] ?? ''], fn (mixed $part) => is_string($part) && $part !== ''));
         $detail = ['message' => mb_substr($request, 0, 300), 'ok' => ! $failed];
         if ($failed) {
             $error = json_decode((string) $result, true)['error'] ?? null;

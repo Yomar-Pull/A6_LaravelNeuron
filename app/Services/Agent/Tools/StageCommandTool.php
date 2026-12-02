@@ -2,22 +2,16 @@
 
 namespace App\Services\Agent\Tools;
 
-use App\Enums\TenantStatus;
-use App\Enums\UserStatus;
-use App\Models\ExecutionStage;
-use App\Models\Repository;
-use App\Models\User;
 use App\Services\Agent\StagePermissionRevoked;
 use App\Services\Plans\PlanCatalog;
+use App\Services\Plans\ProtectedFiles;
 use App\Services\Plans\RepositoryPaths;
 use FilesystemIterator;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use LogicException;
 use NeuronAI\Tools\ArrayProperty;
 use NeuronAI\Tools\PropertyType;
-use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Tools\ToolProperty;
 use RecursiveDirectoryIterator;
@@ -44,33 +38,22 @@ use UnexpectedValueException;
  * comando no debe ver APP_KEY, la base de datos ni ninguna clave. La salida no muestra dónde está el
  * repositorio en el servidor.
  */
-final class StageCommandTool extends Tool
+final class StageCommandTool extends StageTool
 {
-    private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
-    private ExecutionStage $stage;
-    private int $userId;
     /**
      * @param  array<string, array{description: string, program: string, arguments: list<string>, options?: list<string>, paths?: bool, separator?: string, agents: list<string>, timeout?: int}>  $commands
      * @param  int  $timeout  los segundos que puede durar un comando que no fija los suyos
      * @param  int  $outputLimit  los bytes de salida que recibe el modelo; el resto se descarta
      */
     public function __construct(
-        private readonly PlanCatalog $catalog,
+        PlanCatalog $catalog,
         private readonly array $commands,
         private readonly int $timeout,
         private readonly int $outputLimit,
     ) {
+        parent::__construct($catalog);
         $this->name = 'ejecutar_comando';
         $this->description = 'Ejecuta en la raíz del repositorio de la etapa uno de los comandos permitidos para tu agente. Los comandos solo miran el código.';
-    }
-    /** La herramienta de una etapa: la etapa y quien pidió el plan los fija PHP, nunca el modelo. */
-    public function for(ExecutionStage $stage, int $userId): self
-    {
-        $tool = clone $this;
-        $tool->stage = $stage;
-        $tool->userId = $userId;
-
-        return $tool;
     }
     /** @return array<string, string> nombre => descripción de los comandos que tiene el agente de la etapa */
     public function menu(): array
@@ -110,7 +93,7 @@ final class StageCommandTool extends Tool
         if ($command === null) {
             return $this->refuse($comando, 'COMANDO_NO_AUTORIZADO', 'Ese comando no está en la lista de tu agente.', ['permitidos' => array_keys($this->menu())]);
         }
-        $root = RepositoryPaths::root((string) Repository::query()->where('slug', $this->stage->repositorio)->value('ruta_raiz'));
+        $root = $this->root();
         if ($root === null) {
             return $this->refuse($comando, 'REPOSITORIO_NO_DISPONIBLE', 'La carpeta del repositorio no está en este servidor; no se puede ejecutar ningún comando.');
         }
@@ -133,6 +116,9 @@ final class StageCommandTool extends Tool
             if ($path === null) {
                 return $this->refuse($comando, 'RUTA_NO_AUTORIZADA', 'La ruta tiene que existir y estar dentro de las rutas de la etapa.', ['ruta' => $argument, 'rutas' => $this->stage->rutas]);
             }
+            if (ProtectedFiles::covers($argument) || ProtectedFiles::covers($path)) {
+                return $this->refuse($comando, 'ARCHIVO_PROTEGIDO', 'Ese archivo puede tener contraseñas o claves.', ['ruta' => $argument]);
+            }
             $paths[] = $path;
         }
         // Sin rutas, git mostraría todo el repositorio: se limita a las de la etapa.
@@ -151,23 +137,6 @@ final class StageCommandTool extends Tool
         $separator = $paths !== [] && isset($command['separator']) ? [$command['separator']] : [];
 
         return $this->run($comando, $command, $root, [...$options, ...$separator, ...$paths]);
-    }
-    /** Se lee en cada llamada, sin caché: un permiso quitado a mitad de la etapa ya cuenta en el comando siguiente. */
-    private function authorize(string $name): void
-    {
-        $active = User::query()
-            ->whereKey($this->userId)
-            ->where('tenant_id', $this->stage->tenant_id)
-            ->where('estado', UserStatus::Active)
-            ->whereHas('tenant', fn ($tenant) => $tenant->where('estado', TenantStatus::Active))
-            ->exists();
-        $catalog = $this->catalog->for($this->stage->tenant_id, $this->userId);
-        if (! $active || ! $catalog->hasAgent($this->stage->agente) || ! $catalog->hasRepository($this->stage->repositorio)
-            || ! array_all($this->stage->rutas, fn (string $path) => $catalog->allows($this->stage->repositorio, $path, $this->stage->acceso))) {
-            $this->log($name, 'PERMISO_REVOCADO');
-
-            throw new StagePermissionRevoked;
-        }
     }
     /**
      * @param  array{program: string, arguments: list<string>, timeout?: int}  $command
@@ -300,34 +269,5 @@ final class StageCommandTool extends Tool
         return strlen($output) > $this->outputLimit
             ? "{$clipped}\n\n[Salida recortada: solo los primeros {$this->outputLimit} bytes.]"
             : $clipped;
-    }
-    /** @param  array<string, mixed>|null  $details */
-    private function refuse(string $name, string $code, string $message, ?array $details = null): ToolOutput
-    {
-        $this->log($name, $code);
-
-        return ToolOutput::error(json_encode([
-            'ejecutado' => false,
-            'error' => ['code' => $code, 'message' => $message, 'details' => $details],
-        ], self::JSON_FLAGS));
-    }
-    /**
-     * Cada intento queda registrado, ejecutado o no, con quién y qué pidió; nunca la salida, que puede
-     * traer datos del repositorio.
-     *
-     * @param  array<string, int>  $extra
-     */
-    private function log(string $name, string $outcome, array $extra = []): void
-    {
-        Log::info('Comando de etapa', [
-            'etapa' => $this->stage->getKey(),
-            'tenant' => $this->stage->tenant_id,
-            'usuario' => $this->userId,
-            'agente' => $this->stage->agente,
-            'comando' => $name,
-            'argumentos' => $this->getInputs()['argumentos'] ?? [],
-            'resultado' => $outcome,
-            ...$extra,
-        ]);
     }
 }

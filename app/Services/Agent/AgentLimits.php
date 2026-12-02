@@ -27,7 +27,7 @@ use NeuronAI\Workflow\WorkflowState;
 final readonly class AgentLimits implements WorkflowMiddleware
 {
     /** Lo que el usuario no tiene asignado o no está permitido, por su código o porque no está en la lista. */
-    private const UNAUTHORIZED = '/"(AGENTE|DESTINO|REPOSITORIO|COMANDO|ARGUMENTO)_NO_AUTORIZADO"|"INSTRUCCION_NO_AUTORIZADA"|"CARPETA_NO_AUTORIZADA"|"SOLO_LECTURA"|"code":"RUTA_NO_AUTORIZADA"|^Parameter "[^"]+" must be one of /';
+    private const UNAUTHORIZED = '/"(AGENTE|DESTINO|REPOSITORIO|COMANDO|ARGUMENTO)_NO_AUTORIZADO"|"INSTRUCCION_NO_AUTORIZADA"|"CARPETA_NO_AUTORIZADA"|"SOLO_LECTURA"|"ARCHIVO_PROTEGIDO"|"code":"RUTA_NO_AUTORIZADA"|^Parameter "[^"]+" must be one of /';
 
     public function __construct(private int $steps, private int $rejections, private int $unauthorized) {}
 

@@ -9,8 +9,11 @@ use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\ProviderFactory;
 use App\Services\Agent\StageAgent;
 use App\Services\Agent\Tools\ExecutionPlanTool;
+use App\Services\Agent\Tools\ListFilesTool;
+use App\Services\Agent\Tools\ReadFileTool;
 use App\Services\Agent\Tools\ReadMemoryTool;
 use App\Services\Agent\Tools\SaveMemoryTool;
+use App\Services\Agent\Tools\SearchFilesTool;
 use App\Services\Agent\Tools\SearchMemoryTool;
 use App\Services\Agent\Tools\StageCommandTool;
 use App\Services\Plans\PlanCatalog;
@@ -72,6 +75,9 @@ class AgentServiceProvider extends ServiceProvider
                 outputLimit: $commands['output_limit'],
             );
         });
+        $this->app->bind(ReadFileTool::class, fn (Application $app) => new ReadFileTool($app->make(PlanCatalog::class), ...config('agent.read.file')));
+        $this->app->bind(ListFilesTool::class, fn (Application $app) => new ListFilesTool($app->make(PlanCatalog::class), ...config('agent.read.list')));
+        $this->app->bind(SearchFilesTool::class, fn (Application $app) => new SearchFilesTool($app->make(PlanCatalog::class), ...config('agent.read.search')));
         $this->app->bind(StageAgent::class, fn (Application $app) => new StageAgent(
             providers: $app->make(AiProviders::class),
             instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-etapa.md')),
@@ -80,6 +86,7 @@ class AgentServiceProvider extends ServiceProvider
             leaseSeconds: config('agent.lease_seconds'),
             limits: config('agent.limits.stage'),
             commandTool: $app->make(StageCommandTool::class),
+            readTools: [$app->make(ReadFileTool::class), $app->make(ListFilesTool::class), $app->make(SearchFilesTool::class)],
         ));
         $this->app->bind(ConversationTurn::class, fn (Application $app) => new ConversationTurn(
             agents: $app->make(ConversationAgent::class),

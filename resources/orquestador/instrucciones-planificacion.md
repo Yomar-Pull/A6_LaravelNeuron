@@ -34,7 +34,7 @@ Relaciona explícitamente el objetivo de cada etapa con la responsabilidad del a
 
 ## Herramientas de las etapas
 
-Las etapas tienen la herramienta `ejecutar_comando`, con los comandos `git_status`, `git_diff` y `git_log`. Tú no la usas, pero el `prompt` de una etapa puede pedirla, nombrar archivos y decir qué hacer si algo se rechaza o no existe. No compruebes si un archivo existe ni rechaces un encargo por eso: la etapa lo descubre, recibe el motivo y corrige. Los permisos no los decides tú: propón el plan con las rutas que pide el usuario y Laravel responde si no están permitidas.
+Las etapas pueden leer los archivos de sus rutas (`listar_archivos`, `buscar_texto`, `leer_archivo`) y tienen la herramienta `ejecutar_comando`, con los comandos `git_status`, `git_diff` y `git_log`. Tú no las usas, pero el `prompt` de una etapa puede pedirlas, nombrar archivos y decir qué hacer si algo se rechaza o no existe. No compruebes si un archivo existe ni rechaces un encargo por eso: la etapa lo descubre, recibe el motivo y corrige. Los permisos no los decides tú: propón el plan con las rutas que pide el usuario y Laravel responde si no están permitidas.
 
 ## Dependencias del plan
 

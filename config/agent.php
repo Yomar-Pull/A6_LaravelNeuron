@@ -105,6 +105,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Lectura de las etapas
+    |--------------------------------------------------------------------------
+    |
+    | Cuánto lee cada herramienta de una vez, para no llenar el contexto del modelo ni ocupar el worker.
+    |
+    */
+
+    'read' => [
+        'file' => ['fileBytes' => 1_000_000, 'outputBytes' => 30_000, 'lines' => 500],
+        'list' => ['limit' => 200],
+        'search' => ['fileBytes' => 500_000, 'matches' => 50, 'files' => 5_000, 'seconds' => 10],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Límites del agente
     |--------------------------------------------------------------------------
     |
@@ -114,7 +129,7 @@ return [
     */
     'limits' => [
         'chat' => ['steps' => 10, 'rejections' => 3, 'unauthorized' => 2],
-        'stage' => ['steps' => 20, 'rejections' => 4, 'unauthorized' => 2],
+        'stage' => ['steps' => 40, 'rejections' => 4, 'unauthorized' => 2],
     ],
 
     // Un stream que pasa este tiempo sin recibir nada se corta y se prueba la clave siguiente.
