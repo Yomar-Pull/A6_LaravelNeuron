@@ -221,7 +221,8 @@ sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
 puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, pon tu clave en la variable
 `claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
-paralelo`, `06 · Aislamiento`.
+paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo
+real`, `08 · T07 · Memoria del usuario`.
 
 ## Componentes del diagrama → archivos
 
