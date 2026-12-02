@@ -14,14 +14,12 @@ return new class extends Migration
     {
         Schema::create('claves_ia', function (Blueprint $table) {
             $table->id();
-            $table->foreignUlid('tenant_id')->constrained()->restrictOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->string('proveedor', 40);
             $table->text('clave');
             $table->timestamps();
 
             $table->unique(['user_id', 'proveedor']);
-            $table->foreign(['tenant_id', 'user_id'])->references(['tenant_id', 'id'])->on('users')->cascadeOnDelete();
         });
     }
 

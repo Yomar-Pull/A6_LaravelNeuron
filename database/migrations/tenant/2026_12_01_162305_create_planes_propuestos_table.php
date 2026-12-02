@@ -15,8 +15,7 @@ return new class extends Migration
     {
         Schema::create('planes_propuestos', function (Blueprint $table) {
             $table->id();
-            $table->foreignUlid('tenant_id')->constrained()->restrictOnDelete();
-            $table->ulid('conversacion_id');
+            $table->foreignUlid('conversacion_id')->constrained('conversaciones')->cascadeOnDelete();
             // El id de la llamada a `registrar_plan` que NeuronAI dejó esperando la aprobación.
             $table->string('accion_id');
             $table->string('pipeline_id', 120);
@@ -27,7 +26,6 @@ return new class extends Migration
             $table->timestamps();
 
             $table->unique(['conversacion_id', 'accion_id']);
-            $table->foreign(['tenant_id', 'conversacion_id'])->references(['tenant_id', 'id'])->on('conversaciones')->cascadeOnDelete();
         });
     }
 

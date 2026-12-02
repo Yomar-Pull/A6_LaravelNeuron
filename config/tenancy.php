@@ -10,11 +10,13 @@ use Stancl\Tenancy\Database\Models\Domain;
 use Stancl\Tenancy\TenantDatabaseManagers\MySQLDatabaseManager;
 use Stancl\Tenancy\TenantDatabaseManagers\PostgreSQLDatabaseManager;
 use Stancl\Tenancy\TenantDatabaseManagers\SQLiteDatabaseManager;
+use Stancl\Tenancy\UUIDGenerator;
 
 return [
     'tenant_model' => Tenant::class,
-    // El id es el nombre corto de la empresa (yomar), se da al crearla.
-    'id_generator' => null,
+    // El id es el nombre corto de la empresa (yomar) y se da al crearla. Con un generador, stancl lo
+    // trata como texto; con null lo tomaría por un número automático y lo perdería.
+    'id_generator' => UUIDGenerator::class,
 
     'domain_model' => Domain::class,
 

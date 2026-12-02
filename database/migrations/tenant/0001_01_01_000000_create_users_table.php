@@ -13,9 +13,6 @@ return new class extends Migration
     {
         Schema::create('users', function (Blueprint $table) {
             $table->id();
-            // Cada usuario es de un solo tenant: su cuenta es la de su empresa. restrict: un tenant con
-            // usuarios no se borra por accidente (se suspende).
-            $table->foreignUlid('tenant_id')->constrained()->restrictOnDelete();
             $table->string('name');
             $table->string('email')->unique();
             $table->timestamp('email_verified_at')->nullable();
@@ -23,9 +20,6 @@ return new class extends Migration
             $table->rememberToken();
             $table->string('estado')->default('activo');
             $table->timestamps();
-
-            // Destino de las claves foráneas compuestas (tenant_id, user_id) de las tablas del tenant.
-            $table->unique(['tenant_id', 'id']);
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {

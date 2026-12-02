@@ -15,7 +15,6 @@ return new class extends Migration
     {
         Schema::create('memorias', function (Blueprint $table) {
             $table->id();
-            $table->foreignUlid('tenant_id')->constrained()->restrictOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->string('repositorio', 120)->nullable();
             $table->text('contenido');
@@ -24,7 +23,6 @@ return new class extends Migration
             $table->timestamps();
 
             $table->index(['user_id', 'repositorio']);
-            $table->foreign(['tenant_id', 'user_id'])->references(['tenant_id', 'id'])->on('users')->cascadeOnDelete();
         });
     }
 

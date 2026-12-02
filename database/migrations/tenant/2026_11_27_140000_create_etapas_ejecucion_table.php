@@ -14,7 +14,6 @@ return new class extends Migration
     {
         Schema::create('etapas_ejecucion', function (Blueprint $table) {
             $table->ulid('id')->primary();
-            $table->foreignUlid('tenant_id')->constrained()->restrictOnDelete();
             $table->foreignUlid('plan_id')->constrained('planes_ejecucion')->cascadeOnDelete();
             // El `id` de la etapa dentro del plan, el que usa `dependsOn`.
             $table->string('etapa_id', 120);

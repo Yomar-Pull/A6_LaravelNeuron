@@ -7,19 +7,19 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Va antes que `users` (el nombre ordena `create_tenants` antes que `create_users`): cada usuario
-     * pertenece a un tenant.
+     * Las empresas, en la base central (stancl/tenancy). Los datos de cada una están en su propia base:
+     * database/migrations/tenant.
      */
     public function up(): void
     {
-        // Organizaciones. Una sola base compartida: todo lo que pertenece a un tenant lleva tenant_id.
         Schema::create('tenants', function (Blueprint $table) {
-            $table->ulid('id')->primary();
-            // Identificador legible para la ruta: /api/v1/tenants/{slug}/…
-            $table->string('slug')->unique();
+            // El nombre corto de la empresa (yomar): es lo que viaja en X-Tenant y el nombre de su base.
+            $table->string('id')->primary();
             $table->string('nombre');
             $table->string('estado')->default('activo');
             $table->timestamps();
+            // Lo que stancl guarda de cada empresa.
+            $table->json('data')->nullable();
         });
     }
 
