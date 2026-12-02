@@ -2,6 +2,7 @@
 
 namespace App\Services\Agent\Tools;
 
+use App\Services\Agent\StageInterrupted;
 use App\Services\Agent\StagePermissionRevoked;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\ProtectedFiles;
@@ -37,7 +38,7 @@ use UnexpectedValueException;
  * El comando corre sin shell (`;` o `&&` son texto), en la raíz real del repositorio, con límite de
  * tiempo y de salida y sin las variables del worker: Laravel copia el .env al entorno del proceso, y el
  * comando no debe ver APP_KEY, la base de datos ni ninguna clave. La salida no muestra dónde está el
- * repositorio en el servidor.
+ * repositorio en el servidor. Si interrumpen el plan mientras corre, el comando se detiene.
  */
 final class StageCommandTool extends StageTool
 {
@@ -186,14 +187,31 @@ final class StageCommandTool extends StageTool
      * @param  list<string>  $extra  los argumentos ya validados
      *
      * @throws ProcessTimedOutException
+     * @throws StageInterrupted si interrumpieron el plan mientras corría
      */
     private function runProcess(string $name, array $command, string $root, array $extra): ProcessResult
     {
         $started = hrtime(true);
-        $result = Process::path($root)
+        $process = Process::path($root)
             ->timeout($command['timeout'] ?? $this->timeout)
             ->env(self::environment($root))
-            ->run([self::program($command['program']), ...$command['arguments'], ...$extra]);
+            ->start([self::program($command['program']), ...$command['arguments'], ...$extra]);
+        // Mientras corre, cada medio segundo se pregunta si interrumpieron el plan: el comando se detiene.
+        $checked = microtime(true);
+        while ($process->running()) {
+            $process->ensureNotTimedOut();
+            if (microtime(true) - $checked >= 0.5) {
+                $checked = microtime(true);
+                if ($this->stage->interrupted()) {
+                    $process->stop(2);
+                    $this->log($name, 'INTERRUMPIDO');
+
+                    throw new StageInterrupted;
+                }
+            }
+            usleep(10_000);
+        }
+        $result = $process->wait();
         $this->log($name, 'EJECUTADO', ['codigo_salida' => $result->exitCode(), 'duracion_ms' => intdiv(hrtime(true) - $started, 1_000_000)]);
 
         return $result;

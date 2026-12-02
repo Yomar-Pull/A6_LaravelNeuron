@@ -86,16 +86,17 @@ class RunStageJob implements ShouldQueue
             }
             // El agente terminó, pero el worker murió antes de guardarlo: se toma ese resultado sin volver a llamar al modelo.
             $state = $agent->run(ExecutionRequest::resume(expectedRunId: $running->runId));
-        } catch (StageStopped $stopped) {
-            // Reintentar daría lo mismo. Las etapas que dependen de esta no empiezan.
-            $this->fail($stopped);
-
-            return;
         } catch (Throwable $exception) {
-            // Interrumpieron el plan y la llamada al modelo se cortó a propósito: no es un fallo ni se
-            // reintenta. La etapa no se va a retomar, así que NeuronAI suelta lo que guardó para eso.
+            // Interrumpieron el plan y la llamada al modelo o el comando se cortó a propósito: no es un
+            // fallo ni se reintenta. La etapa no se va a retomar, así que NeuronAI suelta lo que guardó para eso.
             if ($stage->refresh()->estado === StageStatus::Cancelled) {
                 $agent->abandon($stage->getKey());
+
+                return;
+            }
+            if ($exception instanceof StageStopped) {
+                // Reintentar daría lo mismo. Las etapas que dependen de esta no empiezan.
+                $this->fail($exception);
 
                 return;
             }

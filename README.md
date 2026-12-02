@@ -200,7 +200,8 @@ códigos de rechazo y huella). Cambia la herramienta:
   un `UPDATE` condicionado, así se encola una sola vez. Al terminar una, se encolan las que ya tienen
   todas sus dependencias y reciben sus respuestas. Si una falla, se cancelan las que esperaban.
   Si el dueño interrumpe el plan, lo terminado se conserva, no empieza nada más y la llamada al
-  modelo de las etapas que estaban corriendo se corta en menos de un segundo, sin reintentos.
+  modelo o el comando de las etapas que estaban corriendo se corta en menos de un segundo, sin
+  reintentos.
 - **Agente de la etapa** (`StageAgent`): hilo propio con el id de la etapa, instrucciones de
   `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Sus
   herramientas son las de lectura y `ejecutar_comando`.
@@ -418,7 +419,7 @@ En `feature/tenancy-stancl`:
 
 | Tema | Qué falta |
 |---|---|
-| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Falta montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05) y cortar un comando en curso al cancelar o vencer el plazo (T20, T21) |
+| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Falta montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05) y cortar un comando en curso al vencer el plazo de la etapa (T21); al interrumpir el plan ya se corta |
 | Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |
 | Memoria entre conversaciones automática (T14) | Memoria semántica de NeuronAI: elegir modelo de embeddings y almacén de vectores (Qdrant) |

@@ -5,6 +5,7 @@ namespace Tests\Feature\Agent;
 use App\Enums\PlanStatus;
 use App\Enums\StageStatus;
 use App\Models\Agent;
+use App\Models\AgentRun;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
@@ -19,8 +20,11 @@ use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
 use Closure;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Process\FakeProcessDescription;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use LogicException;
@@ -363,6 +367,33 @@ class StageCommandToolTest extends TestCase
         $this->assertSame('TIEMPO_AGOTADO', self::results($model)[0]['error']['code']);
         $this->assertLessThan(4, microtime(true) - $started);
     }
+    public function test_interrupting_the_plan_stops_the_command_that_was_running(): void
+    {
+        config(['agent.commands.allowed' => ['lento' => [
+            'description' => 'Tarda varios segundos.',
+            'program' => 'php',
+            'arguments' => ['-r', 'sleep(8);'],
+            'agents' => ['coder'],
+        ]]]);
+        // El plan se interrumpe con el comando ya corriendo: la primera vez que la herramienta pregunta por él.
+        $interrupted = false;
+        DB::listen(function (QueryExecuted $query) use (&$interrupted) {
+            if (! $interrupted && str_starts_with($query->sql, 'select exists') && in_array(StageStatus::Cancelled->value, $query->bindings, true)) {
+                $interrupted = true;
+                app(PlanExecution::class)->cancel(ExecutionPlan::query()->sole());
+            }
+        });
+        $started = microtime(true);
+
+        $model = $this->runStage([['comando' => 'lento']]);
+
+        $this->assertLessThan(5, microtime(true) - $started);
+        // El modelo no vuelve a ser llamado, y la etapa no queda fallida ni con algo guardado para retomarla.
+        $model->assertCallCount(1);
+        $stage = ExecutionStage::query()->sole();
+        $this->assertSame([StageStatus::Cancelled, null], [$stage->estado, $stage->error]);
+        $this->assertSame(0, AgentRun::query()->count());
+    }
     public function test_the_model_gets_no_more_output_than_the_limit(): void
     {
         config(['agent.commands.output_limit' => 10, 'agent.commands.allowed' => ['largo' => [
@@ -405,18 +436,18 @@ class StageCommandToolTest extends TestCase
     /** Procesos falsos; la revisión del repositorio responde que es seguro (sin filtros: código 1). */
     private function fakeProcesses(string $output = ''): void
     {
-        // Los nombres de git terminan en \0; un resultado falso les agregaría un salto de línea.
-        $names = new class extends FakeProcessResult
+        // Los nombres de git terminan en \0; un proceso falso normal les agregaría un salto de línea.
+        $names = new class extends FakeProcessDescription
         {
-            public function output(): string
+            public function toProcessResult(string $command): FakeProcessResult
             {
-                return "src/app.php\0";
-            }
-
-            /** Sin esto, Laravel lo cambia por un resultado falso normal. */
-            public function withCommand(string $command): static
-            {
-                return $this;
+                return new class(command: $command) extends FakeProcessResult
+                {
+                    public function output(): string
+                    {
+                        return "src/app.php\0";
+                    }
+                };
             }
         };
         Process::fake(fn (PendingProcess $process) => in_array('--name-only', $process->command, true) ? $names : Process::result(
