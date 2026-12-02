@@ -16,6 +16,57 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Comandos de las etapas
+    |--------------------------------------------------------------------------
+    |
+    | Lo que una etapa puede ejecutar con `ejecutar_comando` (StageCommandTool). El modelo solo elige el
+    | nombre: el programa y sus argumentos fijos salen de aquí, y el comando corre sin shell en la raíz
+    | real del repositorio. `agents`: los agentes que lo tienen. `options`: expresiones regulares para
+    | los argumentos permitidos que no son rutas. `paths`: si acepta rutas, que tienen que estar dentro
+    | de las rutas de la etapa (sin ninguna, se usan todas las de la etapa); `separator` va antes de ellas.
+    |
+    | Solo git y solo lectura. No agregar comandos que corran código del repositorio (pruebas, Pint) sin
+    | un entorno aislado: ese código puede cambiar archivos o leer el .env del servidor. Git corre sin
+    | fsmonitor, hooks, submódulos ni firmas, y un repositorio con filtros configurados se rechaza: todo
+    | eso ejecutaría otros programas.
+    |
+    */
+
+    'commands' => [
+        // Tiene que ser menor que lease_seconds (también el `timeout` de cada comando): un comando no
+        // puede durar más que la reserva de su etapa.
+        'timeout' => (int) env('AGENT_COMMAND_TIMEOUT', 120),
+        'output_limit' => 30_000,
+        'allowed' => [
+            'git_status' => [
+                'description' => 'Lista los archivos modificados.',
+                'program' => 'git',
+                'arguments' => ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '--no-pager', 'status', '--short', '--ignore-submodules=all'],
+                'paths' => true,
+                'separator' => '--',
+                'agents' => ['coder', 'revisor'],
+            ],
+            'git_diff' => [
+                'description' => 'Muestra los cambios sin confirmar, línea por línea.',
+                'program' => 'git',
+                'arguments' => ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '--no-pager', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all'],
+                'paths' => true,
+                'separator' => '--',
+                'agents' => ['coder', 'revisor'],
+            ],
+            'git_log' => [
+                'description' => 'Muestra los últimos 20 commits.',
+                'program' => 'git',
+                'arguments' => ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '--no-pager', 'log', '--oneline', '--no-color', '--no-show-signature', '-n', '20'],
+                'paths' => true,
+                'separator' => '--',
+                'agents' => ['coder', 'revisor'],
+            ],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Modelo
     |--------------------------------------------------------------------------
     |
@@ -38,6 +89,8 @@ return [
         'max_tokens' => (int) env('AGENT_MAX_TOKENS', 8192),
         'context_window' => (int) env('AGENT_CONTEXT_WINDOW', 200000),
         'history_trim_ratio' => 0.5,
+        // Si un modelo de Gemini rechaza `includeThoughts`, se apaga aquí.
+        'gemini_thoughts' => (bool) env('AGENT_GEMINI_THOUGHTS', true),
     ],
 
     /*
@@ -49,6 +102,9 @@ return [
     | proceso muere, otro worker la retoma cuando vence. Debe ser mayor que el paso más largo.
     |
     */
+
+    // Un stream que pasa este tiempo sin recibir nada se corta y se prueba la clave siguiente.
+    'silence_seconds' => (int) env('AGENT_SILENCE_SECONDS', 60),
 
     'lease_seconds' => (int) env('AGENT_LEASE_SECONDS', 600),
 

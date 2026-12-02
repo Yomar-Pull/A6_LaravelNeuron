@@ -24,6 +24,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class PlanResource extends JsonResource
 {
+    /** Los de RunStageJob::$maxExceptions. */
+    private const MAX_ATTEMPTS = 3;
+
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
@@ -85,14 +88,19 @@ class PlanResource extends JsonResource
             'status' => match ($stage?->estado) {
                 null, StageStatus::Pending, StageStatus::Queued => 'pending',
                 StageStatus::Running => 'running',
+                StageStatus::Retrying => 'retrying',
                 StageStatus::Completed => 'completed',
                 StageStatus::Failed => 'failed',
                 StageStatus::Cancelled => 'cancelled',
             },
+            'phase' => $stage?->estado === StageStatus::Running ? 'working' : null,
+            'attempts' => $stage?->intentos ?? 0,
+            'maxAttempts' => self::MAX_ATTEMPTS,
+            'nextRetryAt' => $stage?->proximo_reintento_en?->toIso8601String(),
             'branch' => null,
             'pullRequestUrl' => null,
             'summary' => $stage?->respuesta,
-            'error' => null,
+            'error' => $stage?->error,
         ];
     }
 }

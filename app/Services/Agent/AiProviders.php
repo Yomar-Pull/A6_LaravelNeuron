@@ -3,6 +3,7 @@
 namespace App\Services\Agent;
 
 use App\Models\AiKey;
+use Closure;
 use Illuminate\Contracts\Container\Container;
 use NeuronAI\Providers\AIProviderInterface;
 
@@ -15,8 +16,12 @@ use NeuronAI\Providers\AIProviderInterface;
 final readonly class AiProviders
 {
     public function __construct(private Container $container) {}
-    /** @throws MissingAiKey si el usuario no tiene ninguna clave usable */
-    public function for(int $userId): AIProviderInterface
+    /**
+     * @param  (Closure(): bool)|null  $shouldStop  si el usuario detuvo la respuesta
+     *
+     * @throws MissingAiKey si el usuario no tiene ninguna clave usable
+     */
+    public function for(int $userId, ?Closure $shouldStop = null): AIProviderInterface
     {
         $keys = AiKey::query()->where('user_id', $userId)->usable()->with('provider')->get();
         if ($keys->isEmpty()) {
@@ -24,9 +29,12 @@ final readonly class AiProviders
         }
 
         // Se pasa el modelo y no la clave: así la clave descifrada no queda en los argumentos del contenedor.
-        return new FallbackProvider(
+        $provider = new FallbackProvider(
             $keys->map(fn (AiKey $key) => [$key->id, $this->container->make(AIProviderInterface::class, ['aiKey' => $key])])->all(),
             fn (int $keyId) => AiKey::query()->whereKey($keyId)->where('user_id', $userId)->update(['invalida' => true]),
+            $shouldStop,
         );
+
+        return $provider->setHttpClient(new AiHttpClient(config('agent.silence_seconds'), $shouldStop));
     }
 }

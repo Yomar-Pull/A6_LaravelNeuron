@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class PlanExecution
 {
+    public function __construct(private readonly StageActivity $activity) {}
     public function start(ExecutionPlan $plan): void
     {
         DB::transaction(function () use ($plan) {
@@ -39,10 +40,28 @@ final class PlanExecution
             $this->enqueueReady($plan);
         });
     }
+    /** Empieza un intento de la etapa. */
     public function begin(ExecutionStage $stage): void
     {
-        ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Queued)
-            ->update(['estado' => StageStatus::Running, 'iniciada_en' => now()]);
+        $started = ExecutionStage::query()->whereKey($stage->id)->whereIn('estado', [StageStatus::Queued, StageStatus::Retrying])
+            ->update(['estado' => StageStatus::Running, 'proximo_reintento_en' => null, 'iniciada_en' => $stage->iniciada_en ?? now()]);
+        ExecutionStage::query()->whereKey($stage->id)->increment('intentos');
+        $stage->refresh();
+        if ($started === 1) {
+            $this->activity->record($stage, 'phase', ['phase' => 'working']);
+        }
+    }
+    /** Otro worker ya tenía la etapa: este intento no llegó a empezar. */
+    public function undoAttempt(ExecutionStage $stage): void
+    {
+        ExecutionStage::query()->whereKey($stage->id)->where('intentos', '>', 0)->decrement('intentos');
+    }
+    /** El intento falló y la cola lo repetirá en `$seconds` segundos. */
+    public function retrying(ExecutionStage $stage, int $seconds, int $maxAttempts): void
+    {
+        ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Running)
+            ->update(['estado' => StageStatus::Retrying, 'proximo_reintento_en' => now()->addSeconds($seconds)]);
+        $this->activity->record($stage, 'retry', ['next' => $stage->intentos + 1, 'of' => $maxAttempts, 'seconds' => $seconds]);
     }
     public function complete(ExecutionStage $stage, string $answer): void
     {
@@ -60,15 +79,19 @@ final class PlanExecution
         });
     }
     /** Las etapas que corren siguen hasta terminar; las que esperaban se cancelan. */
-    public function fail(ExecutionStage $stage): void
+    public function fail(ExecutionStage $stage, string $reason): void
     {
-        DB::transaction(function () use ($stage) {
+        $failed = 0;
+        DB::transaction(function () use ($stage, $reason, &$failed) {
             $this->lockPlan($stage);
-            ExecutionStage::query()->whereKey($stage->id)->whereIn('estado', [StageStatus::Queued, StageStatus::Running])
-                ->update(['estado' => StageStatus::Failed, 'terminada_en' => now()]);
+            $failed = ExecutionStage::query()->whereKey($stage->id)->whereIn('estado', [StageStatus::Queued, StageStatus::Running, StageStatus::Retrying])
+                ->update(['estado' => StageStatus::Failed, 'terminada_en' => now(), 'proximo_reintento_en' => null, 'error' => $reason]);
             $stage->plan->stages()->where('estado', StageStatus::Pending)->update(['estado' => StageStatus::Cancelled]);
             ExecutionPlan::query()->whereKey($stage->plan_id)->update(['estado' => PlanStatus::Failed]);
         });
+        if ($failed === 1) {
+            $this->activity->record($stage->refresh(), 'error', ['message' => $reason]);
+        }
     }
     private function enqueueReady(ExecutionPlan $plan): void
     {

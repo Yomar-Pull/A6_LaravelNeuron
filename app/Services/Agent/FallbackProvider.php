@@ -35,8 +35,9 @@ final class FallbackProvider implements AIProviderInterface
     /**
      * @param  non-empty-list<array{int, AIProviderInterface}>  $providers  [id de la clave, su proveedor], en orden
      * @param  Closure(int): void  $rejected  marca inválida la clave de ese id
+     * @param  (Closure(): bool)|null  $shouldStop  si el usuario detuvo la respuesta: no se prueba otra clave
      */
-    public function __construct(private array $providers, private readonly Closure $rejected)
+    public function __construct(private array $providers, private readonly Closure $rejected, private readonly ?Closure $shouldStop = null)
     {
         if ($providers === []) {
             throw new LogicException('FallbackProvider necesita al menos una clave.');
@@ -87,6 +88,12 @@ final class FallbackProvider implements AIProviderInterface
     {
         $failure = null;
         foreach ($this->providers as $index => [$keyId, $provider]) {
+            if ($this->shouldStop !== null && ($this->shouldStop)()) {
+                throw new TurnStopped;
+            }
+            if ($failure !== null) {
+                yield new KeySwitchChunk;
+            }
             $delivered = false;
             try {
                 $chunks = $provider->stream(...$messages);
@@ -132,6 +139,9 @@ final class FallbackProvider implements AIProviderInterface
     /** Si el error es del proveedor o de la clave (vale probar otra) o del pedido (fallaría igual). */
     private function canTryNext(Throwable $exception, int $keyId): bool
     {
+        if ($this->shouldStop !== null && ($this->shouldStop)()) {
+            return false;
+        }
         $status = $exception instanceof HttpException ? $exception->response?->statusCode : null;
         if (in_array($status, [401, 403], true)) {
             ($this->rejected)($keyId);

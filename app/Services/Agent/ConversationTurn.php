@@ -13,11 +13,14 @@ use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\AgentState;
 use NeuronAI\Agent\Interrupt\Action;
 use NeuronAI\Chat\Messages\Message;
+use NeuronAI\Chat\Messages\Stream\Chunks\ReasoningChunk;
 use NeuronAI\Chat\Messages\Stream\Chunks\TextChunk;
+use NeuronAI\Chat\Messages\Stream\Chunks\ToolResultChunk;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\NeuronException;
 use NeuronAI\Exceptions\RunInFlightException;
 use NeuronAI\Exceptions\WorkflowRefusedException;
+use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Workflow\WorkflowStatus;
 use Throwable;
 
@@ -46,7 +49,7 @@ final readonly class ConversationTurn
      * espera de una decisión o sin clave de IA falla antes de que el cliente reciba nada. Recorrerlo
      * hasta el final libera la conversación; si nadie lo recorre, el lock vence solo.
      *
-     * @return Generator<int, string, mixed, TurnResult>
+     * @return Generator<int, array{string, array<string, mixed>}, mixed, TurnResult>
      *
      * @throws ConversationBusyException
      * @throws ConversationAwaitingApproval
@@ -115,54 +118,37 @@ final readonly class ConversationTurn
             $lock->release();
         }
     }
-    /** @return Generator<int, string, mixed, TurnResult> */
+    /** @return Generator<int, array{string, array<string, mixed>}, mixed, TurnResult> */
     private function streamed(Conversation $conversation, Agent $agent, Lock $lock, string $prompt): Generator
     {
         try {
             try {
                 $events = $agent->stream(new UserMessage($prompt));
-                $buffer = '';
-                $inThinking = false;
-
+                $tags = new ThinkingTags;
                 foreach ($events as $event) {
-                    if ($event instanceof TextChunk && $event->content !== '') {
-                        $buffer .= $event->content;
-
-                        while ($buffer !== '') {
-                            if ($inThinking) {
-                                $endPos = strpos($buffer, '</thinking>');
-                                if ($endPos !== false) {
-                                    $buffer = substr($buffer, $endPos + 11);
-                                    $inThinking = false;
-                                } else {
-                                    break;
-                                }
-                            } else {
-                                $startPos = strpos($buffer, '<thinking>');
-                                if ($startPos !== false) {
-                                    $visible = substr($buffer, 0, $startPos);
-                                    if ($visible !== '') {
-                                        yield $visible;
-                                    }
-                                    $buffer = substr($buffer, $startPos + 10);
-                                    $inThinking = true;
-                                } else {
-                                    yield $buffer;
-                                    $buffer = '';
-                                    break;
-                                }
-                            }
+                    if ($event instanceof TextChunk) {
+                        foreach ($tags->feed($event->content) as [$kind, $text]) {
+                            yield [$kind, ['text' => $text]];
                         }
+                    } elseif ($event instanceof ReasoningChunk) {
+                        yield ['thinking', ['text' => $event->content]];
+                    } elseif ($event instanceof KeySwitchChunk) {
+                        yield ['step', ['type' => 'key_switch']];
+                    } elseif ($event instanceof ToolResultChunk) {
+                        $result = $event->tool->getResult();
+                        $failed = $result instanceof ToolOutput && $result->isError();
+                        yield ['step', [
+                            'type' => $failed ? 'plan_rejected' : 'tool_done',
+                            'reason' => $failed ? (json_decode((string) $result, true)['error']['message'] ?? null) : null,
+                        ]];
                     }
                 }
-
-                if ($buffer !== '' && ! $inThinking) {
-                    yield $buffer;
+                foreach ($tags->flush() as [$kind, $text]) {
+                    yield [$kind, ['text' => $text]];
                 }
-
                 $state = $events->getReturn();
             } catch (Throwable $exception) {
-                throw self::translated($exception);
+                throw TurnStops::requested($conversation->getKey()) ? new TurnStopped : self::translated($exception);
             }
 
             return $this->result($conversation, $agent, $state);
@@ -186,6 +172,7 @@ final readonly class ConversationTurn
             throw new ConversationBusyException;
         }
         set_time_limit($this->lockSeconds);
+        TurnStops::clear($conversation->getKey());
         try {
             return [$lock, $this->agents->for($conversation)];
         } catch (Throwable $exception) {

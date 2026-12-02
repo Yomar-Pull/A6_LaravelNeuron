@@ -22,6 +22,7 @@ Passport, conversaciones, permisos y validación del plan se traen tal cual). Ne
 | `feature/clave-por-usuario` ✅ | Clave de IA por usuario, cifrada; sin clave global | `AiKeyTest`, más casos en `ConversationMemoryTest`, `PlanExecutionTest`, `TenantWorkersTest` |
 | `feature/revision-backend` ✅ | Sin frontend, README y comparación con A1; etapas de un usuario suspendido y `retry_after` alineado con el lease | `PlanExecutionTest` |
 | `feature/colas-tenant` ✅ (T02) | Sin Amp; etapas en Horizon con Redis y tags por tenant; canal privado por tenant y usuario | `TenantWorkersTest`, `UserChannelTest`; toda la suite: 123 pasan, 1 se salta (escala) |
+| `ayana/t17-comandos` (T17) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`; toda la suite: 230 pasan, 2 se saltan (escala) |
 
 Lo que demuestran los tests:
 
@@ -130,8 +131,25 @@ códigos de rechazo y huella). Cambia la herramienta:
   un `UPDATE` condicionado, así se encola una sola vez. Al terminar una, se encolan las que ya tienen
   todas sus dependencias y reciben sus respuestas. Si una falla, se cancelan las que esperaban.
 - **Agente de la etapa** (`StageAgent`): hilo propio con el id de la etapa, instrucciones de
-  `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Hoy no tiene
-  herramientas: responde con texto.
+  `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Su única
+  herramienta es `ejecutar_comando`.
+- **Estado, reintentos y avance** (T11): `etapas_ejecucion` guarda el estado (`reintentando` incluido),
+  los intentos, el próximo reintento y el motivo del fallo; `eventos_etapa` guarda lo que pasó en orden
+  (`app/Services/Plans/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
+  frontend pide cada 1,5 s. También se publica en su canal privado (`PlanActivity`), que empieza a
+  entregar al instalar un servidor de WebSockets (Reverb).
+- **Comandos de la etapa** (T17, `app/Services/Agent/Tools/StageCommandTool.php`): el modelo elige un
+  comando de la lista de su agente (`config/agent.php`, `commands.allowed`) y Laravel pone el programa y
+  sus argumentos fijos. En cada llamada se vuelve a comprobar que quien pidió el plan siga activo y
+  conserve el agente y el repositorio; si no, la etapa falla sin reintentos y sin ejecutar nada. Cada
+  argumento extra es una opción de la lista del comando o una ruta que, con sus enlaces resueltos
+  (`RepositoryPaths`), existe y queda dentro de las rutas de la etapa. El comando corre sin shell, en la
+  raíz real del repositorio, con límite de tiempo (menor que el lease) y de salida, y sin las variables
+  del worker (ni `APP_KEY` ni la base). Lo rechazado vuelve al modelo con un código
+  (`ARGUMENTO_NO_AUTORIZADO`, `RUTA_NO_AUTORIZADA`, `REPOSITORIO_NO_DISPONIBLE`, `TIEMPO_AGOTADO`) y cada
+  intento queda en el log. Hoy solo hay `git status/diff/log`, limitados a las rutas de la etapa; un
+  repositorio sin su propio `.git` o con filtros se rechaza (`REPOSITORIO_NO_SEGURO`). No hay pruebas ni
+  Pint: corren código del repositorio y necesitan un entorno aislado.
 
 ### Clave de IA por usuario
 
@@ -179,7 +197,7 @@ paralelo`, `06 · Aislamiento`.
 | Proveedor del modelo | `app/Services/Agent/AiProviders.php` (con la clave del usuario), `AnthropicProvider.php` (URL configurable) |
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
 | Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
-| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`) |
+| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`); `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Services/Plans/RepositoryPaths.php` |
 | Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
 | Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
@@ -304,6 +322,6 @@ En `feature/colas-tenant`:
 
 | Tema | Qué falta |
 |---|---|
-| Etapas que trabajan en el repositorio | `StageAgent` no tiene herramientas: falta darle acceso confinado a su repositorio y rutas |
+| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). Falta la herramienta de lectura (T16, reutiliza `RepositoryPaths`), montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05) y cortar un comando en curso al cancelar o vencer el plazo (T20, T21) |
 | Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |

@@ -4,15 +4,16 @@ namespace App\Http\Controllers\Frontend;
 
 use App\Enums\PlanProposalStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Frontend\PlanEventResource;
 use App\Http\Resources\Frontend\PlanResource;
 use App\Models\Conversation;
 use App\Models\PlanProposal;
+use App\Models\StageEvent;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\NoPendingApproval;
 use App\Services\Plans\PlanNotApprovable;
 use App\Services\Plans\PlanNotPending;
 use App\Services\Plans\PlanProposals;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\ValidationException;
@@ -40,14 +41,19 @@ class PlanController extends Controller
         );
     }
 
-    /**
-     * Lo que hicieron los agentes del plan (GET /api/plans/{id}/events). A6 todavía no registra esa
-     * actividad (llega con T11), así que la lista va vacía; el estado de cada tarea sí llega con show().
-     * Sin esta ruta, la tarjeta del frontend deja de actualizar el plan: pide los eventos antes que el plan.
-     */
-    public function events(PlanProposal $plan): JsonResponse
+    /** Lo que hicieron los agentes del plan después del evento `after`, en orden y hasta 500 por vez. */
+    public function events(Request $request, PlanProposal $plan): AnonymousResourceCollection
     {
-        return response()->json(['data' => []]);
+        $validated = $request->validate(['after' => ['nullable', 'integer', 'min:0']]);
+        $execution = $plan->execution();
+
+        return PlanEventResource::collection($execution === null ? [] : StageEvent::query()
+            ->where('plan_id', $execution->id)
+            ->where('id', '>', $validated['after'] ?? 0)
+            ->with('stage')
+            ->orderBy('id')
+            ->limit(500)
+            ->get());
     }
 
     /**

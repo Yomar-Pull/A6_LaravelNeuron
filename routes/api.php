@@ -45,6 +45,8 @@ Route::middleware('tenant.header')->name('frontend.')->group(function () {
         Route::post('/me/github/connect', [FrontendGithubController::class, 'connect'])->name('me.github.connect');
         Route::delete('/me/github', [FrontendGithubController::class, 'destroy'])->name('me.github.destroy');
         Route::post('/chat', FrontendChatController::class)->middleware('throttle:chat')->name('chat');
+        Route::post('/conversations/{conversation}/stop', [FrontendChatController::class, 'stop'])
+            ->can('view', 'conversation')->name('conversations.stop');
         Route::get('/conversations', [FrontendConversationController::class, 'index'])->name('conversations.index');
         Route::get('/conversations/{conversation}/messages', [FrontendConversationController::class, 'messages'])
             ->can('view', 'conversation')

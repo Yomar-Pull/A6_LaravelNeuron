@@ -7,7 +7,9 @@ use App\Models\Tenant;
 use App\Services\Agent\InactiveRequester;
 use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\StageAgent;
+use App\Services\Agent\StagePermissionRevoked;
 use App\Services\Plans\PlanExecution;
+use App\Services\Plans\StageActivity;
 use App\Tenancy\TenantContext;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -16,6 +18,7 @@ use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\RunInFlightException;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
 use NeuronAI\Workflow\WorkflowStatus;
+use Throwable;
 
 /**
  * Ejecuta una etapa en un worker. Varios workers ejecutan etapas distintas al mismo tiempo.
@@ -46,7 +49,7 @@ class RunStageJob implements ShouldQueue
     {
         return ["tenant:{$this->tenantId}", "etapa:{$this->stageId}"];
     }
-    public function handle(TenantContext $context, StageAgent $agents, PlanExecution $execution): void
+    public function handle(TenantContext $context, StageAgent $agents, PlanExecution $execution, StageActivity $activity): void
     {
         $context->set(Tenant::query()->findOrFail($this->tenantId));
         $stage = ExecutionStage::query()->findOrFail($this->stageId);
@@ -65,31 +68,57 @@ class RunStageJob implements ShouldQueue
         }
         $execution->begin($stage);
         try {
-            $state = $agent->run(ExecutionRequest::start(
-                new AgentStartEvent([new UserMessage($stage->prompt)]),
+            // En streaming: lo que el agente piensa, escribe y ejecuta queda guardado mientras ocurre.
+            $start = new AgentStartEvent([new UserMessage($stage->prompt)]);
+            $start->options->stream = true;
+            $state = $activity->follow($stage, $agent->events(ExecutionRequest::start(
+                $start,
                 runId: $stage->getKey(),
                 recoverFailed: true,
-            ));
+            )));
         } catch (RunInFlightException $running) {
             if ($running->status !== WorkflowStatus::Completed) {
                 // Otro worker la ejecuta, o murió y su lease todavía no vence: se vuelve a intentar al vencer.
+                $execution->undoAttempt($stage);
                 $this->release(max(1, ($running->leaseExpiresAt ?? time() + 60) - time()));
 
                 return;
             }
             // El agente terminó, pero el worker murió antes de guardarlo: se toma ese resultado sin volver a llamar al modelo.
             $state = $agent->run(ExecutionRequest::resume(expectedRunId: $running->runId));
+        } catch (StagePermissionRevoked $revoked) {
+            // Quien pidió el plan perdió un permiso a mitad de la etapa: falla ya, sin reintentos y sin
+            // haber ejecutado el comando que el modelo pidió.
+            $this->fail($revoked);
+
+            return;
+        } catch (Throwable $exception) {
+            if ($this->willRetry($stage)) {
+                $execution->retrying($stage, $this->backoff[$this->attempts() - 1] ?? end($this->backoff), $this->maxExceptions);
+            }
+
+            throw $exception;
         }
         $execution->complete($stage, (string) $state->getMessage()?->getContent());
         $agent->acknowledge($stage->getKey());
     }
+    /** La cola síncrona no reintenta, y sin cola (una llamada directa) tampoco hay quien lo haga. */
+    private function willRetry(ExecutionStage $stage): bool
+    {
+        return $this->job !== null
+            && $this->job->getConnectionName() !== 'sync'
+            && $stage->intentos < $this->maxExceptions
+            && $this->attempts() < $this->tries;
+    }
     /** Agotados los intentos: la etapa falla y las que esperaban por ella se cancelan. */
-    public function failed(): void
+    public function failed(?Throwable $exception = null): void
     {
         app(TenantContext::class)->set(Tenant::query()->findOrFail($this->tenantId));
         $stage = ExecutionStage::query()->find($this->stageId);
         if ($stage !== null) {
-            app(PlanExecution::class)->fail($stage);
+            // Solo estos motivos son para el usuario; el de otro error puede traer datos internos.
+            $readable = $exception instanceof MissingAiKey || $exception instanceof InactiveRequester || $exception instanceof StagePermissionRevoked;
+            app(PlanExecution::class)->fail($stage, $readable ? $exception->getMessage() : 'El agente no pudo completar la etapa.');
         }
     }
 }

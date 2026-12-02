@@ -3,7 +3,8 @@
 namespace App\Enums;
 
 /**
- * pendiente → encolada → en_curso → completada | fallida. Una etapa pendiente se cancela si otra del
+ * pendiente → encolada → en_curso → completada | fallida. Si falla y le quedan intentos, pasa a
+ * `reintentando` y vuelve a en_curso. Una etapa pendiente se cancela si otra del
  * plan falla. Pasar a `encolada` es atómico: así cada etapa se encola una sola vez.
  */
 enum StageStatus: string
@@ -11,6 +12,7 @@ enum StageStatus: string
     case Pending = 'pendiente';
     case Queued = 'encolada';
     case Running = 'en_curso';
+    case Retrying = 'reintentando';
     case Completed = 'completada';
     case Failed = 'fallida';
     case Cancelled = 'cancelada';

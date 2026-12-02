@@ -7,6 +7,7 @@ use App\Models\ExecutionPlan;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Agent\FallbackProvider;
+use App\Services\Agent\KeySwitchChunk;
 use Generator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
@@ -89,7 +90,10 @@ class FallbackProviderTest extends TestCase
     {
         $before = new FallbackProvider([[1, self::failing(503)], [2, new FakeAIProvider(new AssistantMessage('Hola'))]], fn () => null);
         $chunks = $before->stream(new UserMessage('Hola'));
-        $text = implode('', array_map(fn (TextChunk $chunk) => $chunk->content, iterator_to_array($chunks, false)));
+        $received = iterator_to_array($chunks, false);
+        // El cambio de clave se avisa antes de la respuesta.
+        $this->assertInstanceOf(KeySwitchChunk::class, array_shift($received));
+        $text = implode('', array_map(fn (TextChunk $chunk) => $chunk->content, $received));
         $this->assertSame('Hola', $text);
         $this->assertSame('Hola', $chunks->getReturn()->message()->getContent());
 

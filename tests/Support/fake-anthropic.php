@@ -32,6 +32,22 @@ if ($log = getenv('FAKE_ANTHROPIC_LOG')) {
 
 sleep((int) (getenv('FAKE_ANTHROPIC_DELAY') ?: 3));
 
+if ($request['stream'] ?? false) {
+    header('Content-Type: text/event-stream');
+    foreach ([
+        ['type' => 'message_start', 'message' => ['id' => 'msg_'.bin2hex(random_bytes(8)), 'type' => 'message', 'role' => 'assistant', 'model' => 'fake', 'content' => [], 'usage' => ['input_tokens' => 1, 'output_tokens' => 0]]],
+        ['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'text', 'text' => '']],
+        ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'text_delta', 'text' => "Hecho: {$text}"]],
+        ['type' => 'content_block_stop', 'index' => 0],
+        ['type' => 'message_delta', 'delta' => ['stop_reason' => 'end_turn'], 'usage' => ['output_tokens' => 1]],
+        ['type' => 'message_stop'],
+    ] as $event) {
+        echo "event: {$event['type']}\ndata: ".json_encode($event)."\n\n";
+    }
+
+    return;
+}
+
 header('Content-Type: application/json');
 echo json_encode([
     'id' => 'msg_'.bin2hex(random_bytes(8)),

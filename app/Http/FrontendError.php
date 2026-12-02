@@ -7,6 +7,7 @@ use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
 use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\NoPendingApproval;
+use App\Services\Agent\TurnStopped;
 use App\Services\Plans\PlanNotApprovable;
 use App\Services\Plans\PlanNotPending;
 use App\Tenancy\TenantNotFound;
@@ -51,6 +52,7 @@ final class FrontendError
             $exception instanceof ConversationBusyException => [409, 'CONVERSATION_BUSY', $exception->getMessage()],
             $exception instanceof ConversationAwaitingApproval => [409, 'AWAITING_APPROVAL', $exception->getMessage()],
             $exception instanceof NoPendingApproval => [409, 'CONFLICT', $exception->getMessage()],
+            $exception instanceof TurnStopped => [409, 'REPLY_STOPPED', $exception->getMessage()],
             $exception instanceof AgentTurnFailed => [502, 'AI_PROVIDER_ERROR', $exception->getMessage()],
             $exception instanceof PlanNotPending => [409, 'PLAN_NOT_PENDING', $exception->getMessage()],
             $exception instanceof PlanNotApprovable => [403, 'PLAN_NOT_APPROVABLE', $exception->getMessage()],

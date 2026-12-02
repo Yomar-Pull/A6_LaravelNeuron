@@ -9,6 +9,7 @@ use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\ProviderFactory;
 use App\Services\Agent\StageAgent;
 use App\Services\Agent\Tools\ExecutionPlanTool;
+use App\Services\Agent\Tools\StageCommandTool;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanProposals;
@@ -52,12 +53,27 @@ class AgentServiceProvider extends ServiceProvider
             leaseSeconds: config('agent.lease_seconds'),
             planTool: $app->make(ExecutionPlanTool::class),
         ));
+        $this->app->bind(StageCommandTool::class, function (Application $app) {
+            $commands = config('agent.commands');
+            $longest = max($commands['timeout'], ...array_map(fn (array $command) => $command['timeout'] ?? 0, array_values($commands['allowed'])));
+            if ($longest >= config('agent.lease_seconds')) {
+                throw new LogicException('Un comando de etapa no puede durar tanto como la reserva de su etapa: baja agent.commands.timeout o sube agent.lease_seconds.');
+            }
+
+            return new StageCommandTool(
+                catalog: $app->make(PlanCatalog::class),
+                commands: $commands['allowed'],
+                timeout: $commands['timeout'],
+                outputLimit: $commands['output_limit'],
+            );
+        });
         $this->app->bind(StageAgent::class, fn (Application $app) => new StageAgent(
             providers: $app->make(AiProviders::class),
             instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-etapa.md')),
             contextWindow: config('agent.model.context_window'),
             historyTrimRatio: config('agent.model.history_trim_ratio'),
             leaseSeconds: config('agent.lease_seconds'),
+            commandTool: $app->make(StageCommandTool::class),
         ));
         $this->app->bind(ConversationTurn::class, fn (Application $app) => new ConversationTurn(
             agents: $app->make(ConversationAgent::class),

@@ -54,7 +54,7 @@ class FrontendPlansTest extends TestCase
             ->assertJsonPath('data.tasks', [[
                 'key' => 'web', 'agent' => 'coder', 'repository' => 'web', 'action' => null, 'area' => null,
                 'instructions' => 'Actualiza el formulario', 'integratesWith' => [], 'paths' => ['src/'], 'handoff' => null,
-                'status' => 'pending', 'branch' => null, 'pullRequestUrl' => null, 'summary' => null, 'error' => null,
+                'status' => 'pending', 'phase' => null, 'attempts' => 0, 'maxAttempts' => 3, 'nextRetryAt' => null, 'branch' => null, 'pullRequestUrl' => null, 'summary' => null, 'error' => null,
             ]]);
         $this->assertSame(0, ExecutionPlan::withoutTenantScope()->count());
     }
@@ -151,8 +151,7 @@ class FrontendPlansTest extends TestCase
             ->assertJsonPath('data.*.id', [$second, $first])
             ->assertJsonPath('data.*.status', ['pending_approval', 'rejected']);
     }
-    /** A6 todavía no registra la actividad de los agentes (T11): la tarjeta recibe una lista vacía. */
-    public function test_the_plan_has_no_recorded_activity_yet(): void
+    public function test_a_plan_waiting_for_approval_has_no_activity(): void
     {
         $this->fakeModel($this->proposes());
         $id = $this->propose();

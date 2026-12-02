@@ -20,7 +20,9 @@ final class GeminiProvider extends Gemini
     // La clave no aparece en las trazas de error (los argumentos se muestran como SensitiveParameterValue).
     public function __construct(#[\SensitiveParameter] string $key, string $model, ?string $baseUri = null)
     {
-        $baseUri === null ? parent::__construct($key, $model) : parent::__construct($key, $model, baseUri: $baseUri);
+        // Pide el resumen de lo que piensa el modelo; los que no piensan no mandan nada.
+        $parameters = config('agent.model.gemini_thoughts') ? ['generationConfig' => ['thinkingConfig' => ['includeThoughts' => true]]] : [];
+        $baseUri === null ? parent::__construct($key, $model, $parameters) : parent::__construct($key, $model, $parameters, baseUri: $baseUri);
     }
     protected function toolPayloadMapper(): ToolMapperInterface
     {

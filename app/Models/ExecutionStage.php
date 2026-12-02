@@ -22,6 +22,7 @@ class ExecutionStage extends Model
             'depende_de' => 'array',
             'estado' => StageStatus::class,
             'iniciada_en' => 'datetime',
+            'proximo_reintento_en' => 'datetime',
             'terminada_en' => 'datetime',
         ];
     }

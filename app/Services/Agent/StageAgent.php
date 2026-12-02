@@ -11,14 +11,20 @@ use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\User;
+use App\Services\Agent\Tools\StageCommandTool;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\History\EloquentMessageStore;
+use NeuronAI\Exceptions\ToolException;
+use NeuronAI\Tools\ToolCall;
+use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Workflow\Persistence\EloquentPersistence;
+use Throwable;
 
 /**
  * Arma el agente de NeuronAI que ejecuta una etapa: un hilo propio por etapa (su id), así varias
  * etapas corren a la vez sin compartir historial. Lo que produjeron sus dependencias le llega en las
- * instrucciones. Llama al modelo con la clave de quien pidió el plan.
+ * instrucciones. Llama al modelo con la clave de quien pidió el plan, y ejecuta los comandos que su
+ * agente tiene permitidos (StageCommandTool).
  */
 final readonly class StageAgent
 {
@@ -28,19 +34,43 @@ final readonly class StageAgent
         private int $contextWindow,
         private float $historyTrimRatio,
         private int $leaseSeconds,
+        private StageCommandTool $commandTool,
     ) {}
     public function for(ExecutionStage $stage): Agent
     {
-        return Agent::make()
+        $userId = $this->userOf($stage);
+        $commands = $this->commandTool->for($stage, $userId);
+        $agent = Agent::make()
             ->setThreadId($stage->getKey())
-            ->setAiProvider($this->providers->for($this->userOf($stage)))
-            ->setInstructions($this->instructionsFor($stage))
+            ->setAiProvider($this->providers->for($userId))
+            ->setInstructions($this->instructionsFor($stage, $commands->menu()))
             ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
             ->setPersistence(new EloquentPersistence(AgentRun::class))
             ->setContextWindow($this->contextWindow)
             ->setHistoryTrimRatio($this->historyTrimRatio)
             ->setLeaseTimeout($this->leaseSeconds)
-            ->retainCompletionUntilAcknowledged();
+            ->retainCompletionUntilAcknowledged()
+            ->toolErrorHandler(self::toolFailure(...));
+
+        // Un agente sin comandos no recibe la herramienta: no tendría ningún valor válido que pedir.
+        return $commands->menu() === [] ? $agent : $agent->addTool($commands);
+    }
+    /**
+     * Una herramienta que falla no aborta la etapa: el error vuelve al modelo como resultado de la
+     * llamada. Un permiso perdido sí la detiene (RunStageJob la falla sin reintentos).
+     */
+    private static function toolFailure(Throwable $exception, ToolCall $call): ?ToolOutput
+    {
+        if ($exception instanceof StagePermissionRevoked) {
+            return null;
+        }
+        if ($exception instanceof ToolException) {
+            return ToolOutput::error($exception->getMessage());
+        }
+        // Un fallo nuestro (un bug, la base caída): el detalle queda en el log y el modelo no lo ve.
+        report($exception);
+
+        return ToolOutput::error("La herramienta {$call->getName()} falló por un error interno y no se completó.");
     }
     /**
      * Quien pidió el plan: la etapa llama al modelo con su clave. Se comprueba en cada etapa, como al
@@ -65,7 +95,8 @@ final readonly class StageAgent
 
         return $userId;
     }
-    private function instructionsFor(ExecutionStage $stage): string
+    /** @param  array<string, string>  $commands  nombre => descripción */
+    private function instructionsFor(ExecutionStage $stage, array $commands): string
     {
         $previous = ExecutionStage::query()
             ->where('plan_id', $stage->plan_id)
@@ -81,6 +112,10 @@ final readonly class StageAgent
             '{repositorio}' => $stage->repositorio,
             '{rutas}' => implode(', ', $stage->rutas),
             '{previas}' => $previous === '' ? 'Esta etapa no depende de otras.' : $previous,
+            '{comandos}' => $commands === []
+                ? 'Tu agente no tiene comandos: trabaja con lo que recibes.'
+                : "Con la herramienta `ejecutar_comando` puedes ejecutar estos comandos en la raíz del repositorio:\n\n"
+                    .implode("\n", array_map(fn (string $name, string $description) => "- `{$name}`: {$description}", array_keys($commands), $commands)),
         ]);
     }
 }

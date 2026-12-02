@@ -34,7 +34,7 @@ final readonly class ConversationAgent
     {
         return Agent::make()
             ->setThreadId($conversation->getKey())
-            ->setAiProvider($this->providers->for($conversation->user_id))
+            ->setAiProvider($this->providers->for($conversation->user_id, fn () => TurnStops::requested($conversation->getKey())))
             ->setInstructions($this->instructions)
             ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
             ->setPersistence(new EloquentPersistence(AgentRun::class))
