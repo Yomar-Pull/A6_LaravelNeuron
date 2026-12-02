@@ -25,7 +25,8 @@ use Throwable;
  * | `plan`   | `id`               | el agente propuso un plan: se pide con GET /api/plans/{id} y se    |
  * |          |                    | aprueba o rechaza; otro mensaje lo descarta y pide replantearlo    |
  * | `done`   | `conversationId`   | terminó y quedó guardada; se envía ese id en el siguiente mensaje  |
- * | `error`  | `code`, `message`  | falló después de empezar el stream                                 |
+ * | `error`  | `code`, `message`, | falló después de empezar el stream; el siguiente mensaje sigue en  |
+ * |            | `conversationId`   | esa conversación                                                   |
  *
  * Lo que falla antes de empezar (validación, conversación ajena, sin clave de IA, conversación
  * ocupada) es un error JSON normal (ApiError).
@@ -103,7 +104,8 @@ class ChatController extends Controller
             if (! $exception instanceof AgentTurnFailed) {
                 report($exception);
             }
-            self::event('error', ApiError::describe($exception)['error']);
+            // Con la conversación, reintentar el mensaje sigue en ella y no abre otra.
+            self::event('error', [...ApiError::describe($exception)['error'], 'conversationId' => $conversation->id]);
         }
     }
 

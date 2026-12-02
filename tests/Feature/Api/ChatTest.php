@@ -112,10 +112,13 @@ class ChatTest extends TestCase
 
         $events = self::events($this->send('Hola'));
 
-        $this->assertSame(['error', ['code' => 'AI_PROVIDER_ERROR', 'message' => 'El agente no pudo completar la respuesta.']], end($events));
+        $conversation = Conversation::query()->sole();
+        $this->assertSame(['error', ['code' => 'AI_PROVIDER_ERROR', 'message' => 'El agente no pudo completar la respuesta.', 'conversationId' => $conversation->id]], end($events));
         $model->addResponses(new AssistantMessage('Ahora sí'));
-        $retry = self::events($this->send('Hola de nuevo', Conversation::query()->sole()->id));
+        $retry = self::events($this->send('Hola', $conversation->id));
         $this->assertSame('done', end($retry)[0]);
+        // El mensaje que falló no quedó guardado: reintentarlo no lo duplica.
+        $this->assertSame(['Hola', 'Ahora sí'], array_column($this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'), 'content'));
     }
     public function test_without_an_ai_key_the_user_is_told_before_the_stream_and_no_conversation_is_left(): void
     {
