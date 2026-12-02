@@ -68,7 +68,7 @@ class ConversationController extends Controller
     {
         return match (true) {
             $message instanceof ToolResultMessage => self::text(collect($message->getToolCalls())->map->getRejectReason()->unique()),
-            $message instanceof ToolCallMessage => self::text(self::plans($message, $plans)->map->summary()->prepend($message->getContent())),
+            $message instanceof ToolCallMessage => self::text(self::plans($message, $plans)->map->text()->prepend($message->getContent())),
             $message instanceof UserMessage, $message instanceof AssistantMessage => $message->getContent(),
             default => null,
         };

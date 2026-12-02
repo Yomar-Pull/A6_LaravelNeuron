@@ -21,7 +21,7 @@ use Throwable;
  *
  * | Evento     | Datos              |                                                              |
  * |------------|--------------------|--------------------------------------------------------------|
- * | `delta`  | `text`             | un trozo de la respuesta, en orden; un plan propuesto va resumido  |
+ * | `delta`  | `text`             | un trozo de la respuesta, en orden; un plan propuesto va entero    |
  * | `plan`   | `id`               | el agente propuso un plan: se pide con GET /api/plans/{id} y se    |
  * |          |                    | aprueba o rechaza; otro mensaje lo descarta y pide replantearlo    |
  * | `done`   | `conversationId`   | terminó y quedó guardada; se envía ese id en el siguiente mensaje  |
@@ -91,8 +91,8 @@ class ChatController extends Controller
             }
             foreach ($answer->getReturn()->pendingApprovals as $approval) {
                 if ($approval['planId'] !== null) {
-                    // El plan también va en texto: se ve aunque el frontend no tenga tarjetas de plan.
-                    self::event('delta', ['text' => ($hasText ? "\n\n" : '').$approval['resumen']]);
+                    // El plan entero también va en texto: se ve aunque el frontend no tenga tarjetas de plan.
+                    self::event('delta', ['text' => ($hasText ? "\n\n" : '').$approval['texto']]);
                     $hasText = true;
                     self::event('plan', ['id' => $approval['planId']]);
                 }

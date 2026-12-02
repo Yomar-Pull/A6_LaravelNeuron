@@ -99,7 +99,10 @@ class ChatTest extends TestCase
         $proposal = PlanProposal::query()->sole();
         $this->assertSame(['call-1', $plan], [$proposal->accion_id, $proposal->plan]);
         $this->assertSame([['plan', ['id' => $proposal->id]], ['done', ['conversationId' => $proposal->conversacion_id]]], array_slice($events, -2));
-        $this->assertStringContainsString('Propongo el plan **web-1** (1 etapa)', self::answer($events));
+        // El chat muestra el plan entero, no un resumen.
+        foreach (['web-1', 'Etapa 1: web', '**Agente:** coder', '**Repositorio:** web', '`src/`', 'al aprobar el plan', 'Actualiza el formulario'] as $part) {
+            $this->assertStringContainsString($part, self::answer($events));
+        }
         // Al recargar, el plan sigue a la vista.
         $this->assertSame(self::answer($events), $this->getJson("/api/conversations/{$proposal->conversacion_id}/messages")->json('data.1.content'));
     }

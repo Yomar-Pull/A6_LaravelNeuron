@@ -225,7 +225,7 @@ final readonly class ConversationTurn
                 'motivo' => $action->reason,
                 'argumentos' => $action->inputs,
                 'planId' => ($plans[$action->id] ?? null)?->id,
-                'resumen' => ($plans[$action->id] ?? null)?->summary(),
+                'texto' => ($plans[$action->id] ?? null)?->text(),
             ], $pending),
         );
     }
