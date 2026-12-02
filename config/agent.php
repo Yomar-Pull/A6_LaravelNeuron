@@ -24,6 +24,8 @@ return [
     | real del repositorio. `agents`: los agentes que lo tienen. `options`: expresiones regulares para
     | los argumentos permitidos que no son rutas. `paths`: si acepta rutas, que tienen que estar dentro
     | de las rutas de la etapa (sin ninguna, se usan todas las de la etapa); `separator` va antes de ellas.
+    | `names`: obligatorio en un comando que muestra contenido; con esos argumentos solo lista, separados por
+    | \0, los archivos que mostraría, y los protegidos se quitan antes de correrlo.
     |
     | Solo git y solo lectura. No agregar comandos que corran código del repositorio (pruebas, Pint) sin
     | un entorno aislado: ese código puede cambiar archivos o leer el .env del servidor. Git corre sin
@@ -50,6 +52,7 @@ return [
                 'description' => 'Muestra los cambios sin confirmar, línea por línea.',
                 'program' => 'git',
                 'arguments' => ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '--no-pager', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all'],
+                'names' => ['--name-only', '-z', '--no-renames'],
                 'paths' => true,
                 'separator' => '--',
                 'agents' => ['coder', 'revisor'],

@@ -19,6 +19,7 @@ use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
 use Closure;
+use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -148,7 +149,7 @@ class StageCommandToolTest extends TestCase
 
         $results = self::results($model);
         $this->assertSame(['RUTA_NO_AUTORIZADA', 0], [$results[0]['error']['code'], $results[1]['codigo_salida']]);
-        Process::assertRanTimes(fn (PendingProcess $process) => end($process->command) === 'src/app.php', 1);
+        Process::assertRanTimes(fn (PendingProcess $process) => end($process->command) === 'src/app.php' && ! in_array('--name-only', $process->command, true), 1);
     }
     public function test_an_agent_is_offered_and_allowed_only_its_own_commands(): void
     {
@@ -251,6 +252,64 @@ class StageCommandToolTest extends TestCase
 
         $this->assertSame('REPOSITORIO_NO_SEGURO', self::results($model)[0]['error']['code']);
     }
+    public function test_a_diff_of_a_folder_leaves_out_protected_files_and_hard_links(): void
+    {
+        $this->commitAndChange(['src/app.php', 'src/.env', 'src/sub/server.key', 'src/con espacio[1].php', 'src/duro.php', 'docs/leeme.md']);
+        File::delete("{$this->root}/src/duro.php");
+        link("{$this->base}/fuera/secreto.txt", "{$this->root}/src/duro.php");
+
+        $results = self::results($this->runStage([['comando' => 'git_diff'], ['comando' => 'git_diff', 'argumentos' => ['src']]]));
+
+        foreach ($results as $result) {
+            $this->assertStringContainsString('+nuevo src/app.php', $result['salida']);
+            $this->assertStringContainsString('+nuevo src/con espacio[1].php', $result['salida']);
+            $this->assertDoesNotMatchRegularExpression('/\.env|server\.key|duro|secreto|leeme/', $result['salida']);
+            $this->assertSame(3, $result['archivos_protegidos_omitidos']);
+        }
+    }
+
+    public function test_a_diff_with_only_protected_changes_shows_nothing(): void
+    {
+        $this->commitAndChange(['src/.env', 'docs/leeme.md']);
+
+        $result = self::results($this->runStage([['comando' => 'git_diff']]))[0];
+
+        $this->assertSame([0, '', 1], [$result['codigo_salida'], $result['salida'], $result['archivos_protegidos_omitidos']]);
+    }
+
+    public function test_a_diff_that_cannot_list_its_files_shows_no_content(): void
+    {
+        $this->commitAndChange(['src/app.php', 'src/.env']);
+        File::put("{$this->root}/.git/index", 'roto');
+
+        $result = self::results($this->runStage([['comando' => 'git_diff']]))[0];
+
+        $this->assertNotSame(0, $result['codigo_salida']);
+        $this->assertSame('', $result['salida']);
+    }
+
+    public function test_a_diff_of_more_files_than_fit_is_clipped(): void
+    {
+        config(['agent.commands.output_limit' => 40]);
+        $this->commitAndChange(array_map(fn (int $n) => "src/archivo-{$n}.php", range(1, 30)));
+
+        $result = self::results($this->runStage([['comando' => 'git_diff']]))[0];
+
+        $this->assertSame(0, $result['codigo_salida']);
+        $this->assertStringContainsString('[Salida recortada', $result['salida']);
+    }
+
+    public function test_a_hard_link_asked_by_name_is_refused(): void
+    {
+        Process::fake();
+        link("{$this->base}/fuera/secreto.txt", "{$this->root}/src/duro.php");
+
+        $model = $this->runStage([['comando' => 'git_diff', 'argumentos' => ['src/duro.php']]]);
+
+        $this->assertSame('ARCHIVO_PROTEGIDO', self::results($model)[0]['error']['code']);
+        Process::assertNothingRan();
+    }
+
     public function test_the_filters_of_a_repository_never_run(): void
     {
         $git = fn (string ...$arguments) => Process::path($this->root)->run(['git', ...$arguments])->throw();
@@ -325,10 +384,42 @@ class StageCommandToolTest extends TestCase
 
         app(StageCommandTool::class);
     }
+    /**
+     * Guarda los archivos en git y después cambia cada uno.
+     *
+     * @param  list<string>  $files
+     */
+    private function commitAndChange(array $files): void
+    {
+        foreach ($files as $file) {
+            File::ensureDirectoryExists(dirname("{$this->root}/{$file}"));
+            File::put("{$this->root}/{$file}", "viejo {$file}\n");
+        }
+        Process::path($this->root)->run(['git', 'add', '-f', ...$files])->throw();
+        Process::path($this->root)->run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'])->throw();
+        foreach ($files as $file) {
+            File::put("{$this->root}/{$file}", "nuevo {$file}\n");
+        }
+    }
+
     /** Procesos falsos; la revisión del repositorio responde que es seguro (sin filtros: código 1). */
     private function fakeProcesses(string $output = ''): void
     {
-        Process::fake(fn (PendingProcess $process) => Process::result(
+        // Los nombres de git terminan en \0; un resultado falso les agregaría un salto de línea.
+        $names = new class extends FakeProcessResult
+        {
+            public function output(): string
+            {
+                return "src/app.php\0";
+            }
+
+            /** Sin esto, Laravel lo cambia por un resultado falso normal. */
+            public function withCommand(string $command): static
+            {
+                return $this;
+            }
+        };
+        Process::fake(fn (PendingProcess $process) => in_array('--name-only', $process->command, true) ? $names : Process::result(
             output: $output,
             exitCode: in_array('--get-regexp', $process->command, true) ? 1 : 0,
         ));

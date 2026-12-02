@@ -17,7 +17,7 @@ use SplFileInfo;
 
 /**
  * `buscar_texto`: las líneas que contienen un texto literal, en las rutas de la etapa. No entra en
- * enlaces, en lo protegido ni en las dependencias instaladas.
+ * enlaces (tampoco duros), en lo protegido ni en las dependencias instaladas.
  */
 final class SearchFilesTool extends StageTool
 {
@@ -53,7 +53,7 @@ final class SearchFilesTool extends StageTool
         } else {
             foreach ($this->stage->rutas as $allowed) {
                 $path = RepositoryPaths::inside($root, $allowed, $this->stage->rutas);
-                if ($path !== null && ! ProtectedFiles::covers($path)) {
+                if ($path !== null && ! ProtectedFiles::hides($root, $path)) {
                     $paths[] = $path;
                 }
             }
@@ -104,6 +104,7 @@ final class SearchFilesTool extends StageTool
     {
         $wanted = fn (SplFileInfo $file) => ! $file->isLink()
             && ! ProtectedFiles::covers($file->getFilename())
+            && ! ProtectedFiles::hasOtherName($file->getPathname())
             && ! ($file->isDir() && in_array($file->getFilename(), ['vendor', 'node_modules'], true));
         foreach ($paths as $path) {
             if (is_file("{$root}/{$path}")) {

@@ -22,6 +22,8 @@ abstract class StageTool extends Tool
 {
     protected const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
+    protected const PROTECTED = 'Ese archivo puede tener contraseñas o claves, o es un enlace duro a otro archivo: no se lee.';
+
     protected ExecutionStage $stage;
 
     protected int $userId;
@@ -116,8 +118,8 @@ abstract class StageTool extends Tool
         if ($resolved === null) {
             return $this->refuse($this->name, 'RUTA_NO_AUTORIZADA', 'La ruta tiene que existir y estar dentro de las rutas de la etapa.', ['ruta' => $path, 'rutas' => $this->stage->rutas]);
         }
-        if (ProtectedFiles::covers($path) || ProtectedFiles::covers($resolved)) {
-            return $this->refuse($this->name, 'ARCHIVO_PROTEGIDO', 'Ese archivo puede tener contraseñas o claves y no se lee.', ['ruta' => $path]);
+        if (ProtectedFiles::covers($path) || ProtectedFiles::hides($root, $resolved)) {
+            return $this->refuse($this->name, 'ARCHIVO_PROTEGIDO', self::PROTECTED, ['ruta' => $path]);
         }
 
         return $resolved;

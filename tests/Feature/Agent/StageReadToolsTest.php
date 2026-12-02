@@ -69,6 +69,9 @@ class StageReadToolsTest extends TestCase
         symlink("{$this->base}/repo/docs/leeme.md", "{$this->base}/repo/src/docs.md");
         symlink("{$this->base}/repo/src/.env", "{$this->base}/repo/src/inocente.txt");
         symlink("{$this->base}/repo/src/app.php", "{$this->base}/repo/src/alias.php");
+        // Enlaces duros: otro nombre del mismo archivo, que realpath() no resuelve.
+        link("{$this->base}/fuera/secreto.txt", "{$this->base}/repo/src/duro.txt");
+        link("{$this->base}/repo/src/.env", "{$this->base}/repo/src/sub/duro.txt");
         Repository::query()->where('slug', 'api')->update(['ruta_raiz' => "{$this->base}/repo"]);
     }
 
@@ -102,6 +105,8 @@ class StageReadToolsTest extends TestCase
             'enlace con otro nombre a las contraseñas' => ['src/inocente.txt', 'ARCHIVO_PROTEGIDO'],
             'clave' => ['src/server.key', 'ARCHIVO_PROTEGIDO'],
             'git' => ['src/.git/config', 'ARCHIVO_PROTEGIDO'],
+            'enlace duro a un archivo de fuera' => ['src/duro.txt', 'ARCHIVO_PROTEGIDO'],
+            'enlace duro a las contraseñas' => ['src/sub/duro.txt', 'ARCHIVO_PROTEGIDO'],
             'no existe' => ['src/nada.txt', 'RUTA_NO_EXISTE'],
             'carpeta' => ['src/sub', 'NO_ES_ARCHIVO'],
             'binario' => ['src/foto.bin', 'ARCHIVO_BINARIO'],
@@ -149,6 +154,18 @@ class StageReadToolsTest extends TestCase
 
         $this->assertFalse($found['recortado']);
         $this->assertEqualsCanonicalizing([['ruta' => 'src/app.php', 'linea' => 2, 'texto' => 'BUSCAME aquí'], ['ruta' => 'src/sub/b.txt', 'linea' => 1, 'texto' => 'buscame también']], $found['resultados']);
+    }
+
+    public function test_a_search_in_a_hard_link_is_refused(): void
+    {
+        $this->assertSame('ARCHIVO_PROTEGIDO', $this->answer(['buscar_texto', ['texto' => 'buscame', 'ruta' => 'src/duro.txt']])['error']['code']);
+    }
+
+    public function test_a_stage_path_that_is_a_hard_link_is_neither_listed_nor_searched(): void
+    {
+        $results = self::results($this->runStage([['listar_archivos', []], ['buscar_texto', ['texto' => 'buscame']]], paths: ['src/duro.txt']));
+
+        $this->assertSame([[], []], [$results[0]['entradas'], $results[1]['resultados']]);
     }
 
     public function test_a_search_stops_at_its_limit_and_refuses_folders_outside_the_stage(): void
@@ -202,11 +219,11 @@ class StageReadToolsTest extends TestCase
         return self::results($this->runStage([$call]))[0];
     }
 
-    /** @param  list<array{string, array<string, mixed>}>  $calls */
-    private function runStage(array $calls, ?Closure $afterApproval = null): FakeAIProvider
+    /** @param  list<array{string, array<string, mixed>}>  $calls  @param  list<string>  $paths */
+    private function runStage(array $calls, ?Closure $afterApproval = null, array $paths = ['src/']): FakeAIProvider
     {
         $model = $this->fakeModel(...array_map(fn (array $call, int $i) => new ToolCallMessage(null, [new ToolCall($call[0], "c{$i}", $call[1])]), $calls, array_keys($calls)), ...[new AssistantMessage('Listo')]);
-        $plan = ['pipelineId' => 'lectura', 'stages' => [['id' => 'api', 'prompt' => 'Lee', 'agent' => 'coder', 'repository' => 'api', 'access' => 'leer', 'dependsOn' => [], 'paths' => ['src/']]]];
+        $plan = ['pipelineId' => 'lectura', 'stages' => [['id' => 'api', 'prompt' => 'Lee', 'agent' => 'coder', 'repository' => 'api', 'access' => 'leer', 'dependsOn' => [], 'paths' => $paths]]];
         $context = RunContext::for($this->conversation);
         $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
         if ($afterApproval !== null) {
