@@ -5,10 +5,7 @@ namespace App\Services\Agent;
 use App\Models\Agent as CatalogAgent;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
-use App\Models\Conversation;
-use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
-use App\Models\User;
 use App\Services\Agent\Tools\StageCommandTool;
 use App\Services\Agent\Tools\StageNotCompletedTool;
 use App\Services\Agent\Tools\StageTool;
@@ -90,14 +87,12 @@ final readonly class StageAgent
      */
     private function userOf(ExecutionStage $stage): int
     {
-        $userId = Conversation::query()
-            ->whereIn('id', ExecutionPlan::query()->whereKey($stage->plan_id)->select('conversacion_id'))
-            ->value('user_id');
-        if (! User::query()->find($userId)?->isActive()) {
+        $user = $stage->plan->conversation?->user;
+        if (! $user?->isActive()) {
             throw new InactiveRequester;
         }
 
-        return $userId;
+        return $user->id;
     }
     /** @param  array<string, string>  $commands  nombre => descripción */
     private function instructionsFor(ExecutionStage $stage, array $commands): string
