@@ -10,8 +10,8 @@ use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Tools\ToolProperty;
 
 /**
- * `listar_archivos`: lo que hay en una carpeta de la etapa. No muestra lo protegido ni los enlaces que
- * llevan fuera de las rutas de la etapa.
+ * `listar_archivos`: lo que hay en una carpeta de la etapa. No muestra lo protegido, los enlaces que
+ * llevan fuera de las rutas de la etapa ni los enlaces duros.
  */
 final class ListFilesTool extends StageTool
 {
@@ -37,7 +37,7 @@ final class ListFilesTool extends StageTool
         if ($ruta === null || $ruta === '') {
             $this->log($this->name, 'LEIDO');
 
-            return json_encode(['entradas' => array_values(array_filter($this->stage->rutas, fn (string $path) => RepositoryPaths::inside($root, $path, $this->stage->rutas) !== null && ! ProtectedFiles::covers($path))), 'recortado' => false], self::JSON_FLAGS);
+            return json_encode(['entradas' => array_values(array_filter($this->stage->rutas, fn (string $path) => RepositoryPaths::inside($root, $path, $this->stage->rutas) !== null && ! ProtectedFiles::hides($root, $path))), 'recortado' => false], self::JSON_FLAGS);
         }
         $path = $this->readable($root, $ruta);
         if ($path instanceof ToolOutput) {
@@ -50,7 +50,7 @@ final class ListFilesTool extends StageTool
         $entries = [];
         foreach (array_diff($names, ['.', '..']) as $name) {
             $real = RepositoryPaths::inside($root, "{$path}/{$name}", $this->stage->rutas);
-            if ($real !== null && ! ProtectedFiles::covers($name) && ! ProtectedFiles::covers($real)) {
+            if ($real !== null && ! ProtectedFiles::covers($name) && ! ProtectedFiles::hides($root, $real)) {
                 $entries[] = mb_scrub("{$path}/{$name}", 'UTF-8').(is_dir("{$root}/{$real}") ? '/' : '');
             }
         }

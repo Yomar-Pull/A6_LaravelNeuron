@@ -7,6 +7,7 @@ use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\ProtectedFiles;
 use App\Services\Plans\RepositoryPaths;
 use FilesystemIterator;
+use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Process;
 use LogicException;
@@ -41,7 +42,7 @@ use UnexpectedValueException;
 final class StageCommandTool extends StageTool
 {
     /**
-     * @param  array<string, array{description: string, program: string, arguments: list<string>, options?: list<string>, paths?: bool, separator?: string, agents: list<string>, timeout?: int}>  $commands
+     * @param  array<string, array{description: string, program: string, arguments: list<string>, options?: list<string>, paths?: bool, separator?: string, names?: list<string>, agents: list<string>, timeout?: int}>  $commands
      * @param  int  $timeout  los segundos que puede durar un comando que no fija los suyos
      * @param  int  $outputLimit  los bytes de salida que recibe el modelo; el resto se descarta
      */
@@ -116,8 +117,8 @@ final class StageCommandTool extends StageTool
             if ($path === null) {
                 return $this->refuse($comando, 'RUTA_NO_AUTORIZADA', 'La ruta tiene que existir y estar dentro de las rutas de la etapa.', ['ruta' => $argument, 'rutas' => $this->stage->rutas]);
             }
-            if (ProtectedFiles::covers($argument) || ProtectedFiles::covers($path)) {
-                return $this->refuse($comando, 'ARCHIVO_PROTEGIDO', 'Ese archivo puede tener contraseñas o claves.', ['ruta' => $argument]);
+            if (ProtectedFiles::covers($argument) || ProtectedFiles::hides($root, $path)) {
+                return $this->refuse($comando, 'ARCHIVO_PROTEGIDO', self::PROTECTED, ['ruta' => $argument]);
             }
             $paths[] = $path;
         }
@@ -135,41 +136,98 @@ final class StageCommandTool extends StageTool
             return $this->refuse($comando, 'REPOSITORIO_NO_SEGURO', 'El repositorio no tiene su propia carpeta .git, esta lee datos de otra, o su configuración define filtros que ejecutan programas.');
         }
         $separator = $paths !== [] && isset($command['separator']) ? [$command['separator']] : [];
+        $extra = [...$options, ...$separator, ...$paths];
 
-        return $this->run($comando, $command, $root, [...$options, ...$separator, ...$paths]);
+        try {
+            return isset($command['names'])
+                ? $this->runOnVisibleFiles($comando, $command, $root, $options, $extra)
+                : $this->answer($comando, $this->runProcess($comando, $command, $root, $extra), $root);
+        } catch (ProcessTimedOutException) {
+            return $this->timedOut($comando, $command);
+        }
+    }
+
+    /**
+     * Un comando que muestra contenido: primero se le piden los nombres y después corre solo sobre los
+     * archivos que la etapa puede ver. Una carpeta de la etapa puede tener un `.env` guardado en git.
+     *
+     * @param  array{program: string, arguments: list<string>, separator?: string, names: list<string>, timeout?: int}  $command
+     * @param  list<string>  $options
+     * @param  list<string>  $extra  los argumentos ya validados, con las rutas
+     */
+    private function runOnVisibleFiles(string $name, array $command, string $root, array $options, array $extra): string
+    {
+        $listing = $this->runProcess($name, $command, $root, [...$command['names'], ...$extra]);
+        if ($listing->failed()) {
+            return $this->answer($name, $listing, $root);
+        }
+        // Git repite el nombre de un archivo con conflictos.
+        $changed = array_values(array_unique(array_filter(explode("\0", $listing->output()), fn (string $file) => $file !== '')));
+        $visible = array_values(array_filter($changed, fn (string $file) => ! ProtectedFiles::hides($root, $file)));
+        $omitted = count($changed) - count($visible);
+        // Sin archivos visibles no se corre: sin rutas, mostraría todo el repositorio.
+        if ($visible === []) {
+            return $this->answer($name, null, $root, $omitted);
+        }
+        // La salida repite cada nombre: los que pasan del límite se recortarían igual, y así la línea de
+        // comandos nunca es demasiado larga.
+        $bytes = 0;
+        $shown = [];
+        foreach ($visible as $file) {
+            if ($shown !== [] && $bytes > $this->outputLimit) {
+                break;
+            }
+            $shown[] = $file;
+            $bytes += strlen($file);
+        }
+        $separator = isset($command['separator']) ? [$command['separator']] : [];
+
+        return $this->answer($name, $this->runProcess($name, $command, $root, [...$options, ...$separator, ...$shown]), $root, $omitted);
     }
     /**
      * @param  array{program: string, arguments: list<string>, timeout?: int}  $command
      * @param  list<string>  $extra  los argumentos ya validados
+     *
+     * @throws ProcessTimedOutException
      */
-    private function run(string $name, array $command, string $root, array $extra): ToolOutput|string
+    private function runProcess(string $name, array $command, string $root, array $extra): ProcessResult
     {
-        $timeout = $command['timeout'] ?? $this->timeout;
         $started = hrtime(true);
-        try {
-            $result = Process::path($root)
-                ->timeout($timeout)
-                ->env(self::environment($root))
-                ->run([self::program($command['program']), ...$command['arguments'], ...$extra]);
-        } catch (ProcessTimedOutException) {
-            $this->log($name, 'TIEMPO_AGOTADO');
-
-            return ToolOutput::error(json_encode([
-                'ejecutado' => true,
-                'error' => ['code' => 'TIEMPO_AGOTADO', 'message' => "El comando superó el límite de {$timeout} segundos y se detuvo."],
-            ], self::JSON_FLAGS));
-        }
+        $result = Process::path($root)
+            ->timeout($command['timeout'] ?? $this->timeout)
+            ->env(self::environment($root))
+            ->run([self::program($command['program']), ...$command['arguments'], ...$extra]);
         $this->log($name, 'EJECUTADO', ['codigo_salida' => $result->exitCode(), 'duracion_ms' => intdiv(hrtime(true) - $started, 1_000_000)]);
 
+        return $result;
+    }
+
+    /** @param  array{timeout?: int}  $command */
+    private function timedOut(string $name, array $command): ToolOutput
+    {
+        $timeout = $command['timeout'] ?? $this->timeout;
+        $this->log($name, 'TIEMPO_AGOTADO');
+
+        return ToolOutput::error(json_encode([
+            'ejecutado' => true,
+            'error' => ['code' => 'TIEMPO_AGOTADO', 'message' => "El comando superó el límite de {$timeout} segundos y se detuvo."],
+        ], self::JSON_FLAGS));
+    }
+
+    /** @param  int  $omitted  los archivos protegidos que no se muestran */
+    private function answer(string $name, ?ProcessResult $result, string $root, int $omitted = 0): string
+    {
         return json_encode([
             'comando' => $name,
             'argumentos' => $this->getInputs()['argumentos'] ?? [],
-            'codigo_salida' => $result->exitCode(),
-            'salida' => $this->clip($result->output(), $root),
-            'errores' => $this->clip($result->errorOutput(), $root),
+            'codigo_salida' => $result?->exitCode() ?? 0,
+            'salida' => $this->clip($result?->output() ?? '', $root),
+            'errores' => $this->clip($result?->errorOutput() ?? '', $root),
+            ...($omitted > 0 ? ['archivos_protegidos_omitidos' => $omitted] : []),
         ], self::JSON_FLAGS);
     }
-    /** @return array<string, array{description: string, program: string, arguments: list<string>, options?: list<string>, paths?: bool, separator?: string, agents: list<string>, timeout?: int}> */
+
+    /** @return array<string, array{description: string, program: string, arguments: list<string>, options?: list<string>, paths?: bool, separator?: string, names?: list<string>, agents: list<string>, timeout?: int}> */
     private function agentCommands(): array
     {
         return array_filter($this->commands, fn (array $command) => in_array($this->stage->agente, $command['agents'], true));
