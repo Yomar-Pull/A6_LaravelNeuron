@@ -223,6 +223,32 @@ class PlanApprovalTest extends TestCase
         $this->assertSame('Ahora sí.', self::answer($this->chat($this->conversation, 'Sigue')));
     }
 
+    public function test_a_model_failure_after_approving_a_plan_leaves_it_approved_and_running(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel($this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+
+        $this->approve()->assertStatus(502);
+
+        $this->assertSame(PlanProposalStatus::Approved, PlanProposal::query()->sole()->estado);
+        $this->assertSame(PlanStatus::Running, ExecutionPlan::query()->sole()->estado);
+        Queue::assertPushed(RunStageJob::class, 1);
+        $model->addResponses(new AssistantMessage('Ahora sí.'));
+        $this->assertSame('Ahora sí.', self::answer($this->chat($this->conversation, 'Sigue')));
+    }
+
+    public function test_a_model_failure_after_rejecting_a_plan_leaves_it_rejected_with_its_reason(): void
+    {
+        $this->fakeModel($this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+
+        $this->postJson("/api/plans/{$this->pending()->id}/reject", ['reason' => 'Primero la API'])->assertStatus(502);
+
+        $plan = PlanProposal::query()->sole();
+        $this->assertSame([PlanProposalStatus::Rejected, 'Primero la API'], [$plan->estado, $plan->motivo]);
+    }
+
     public function test_a_decision_without_anything_pending_is_rejected(): void
     {
         $this->fakeModel(new AssistantMessage('Hola'));

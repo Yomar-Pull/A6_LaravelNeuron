@@ -66,7 +66,7 @@ final readonly class ConversationTurn
      */
     public function decide(Conversation $conversation, array $decisions): TurnResult
     {
-        $result = $this->locked($conversation, function (Agent $agent) use ($decisions) {
+        return $this->locked($conversation, function (Agent $agent) use ($conversation, $decisions) {
             $pending = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
             if ($pending === []) {
                 throw new NoPendingApproval;
@@ -85,11 +85,12 @@ final readonly class ConversationTurn
                 };
             }
 
-            return $agent->submitApprovalDecisions($payload)->run();
+            try {
+                return $agent->submitApprovalDecisions($payload)->run();
+            } finally {
+                $this->settle($conversation, $agent, $decisions);
+            }
         });
-        $this->proposals->decided($conversation, $decisions);
-
-        return $result;
     }
     /** @param  Closure(Agent): AgentState  $step */
     private function locked(Conversation $conversation, Closure $step): TurnResult
@@ -113,6 +114,8 @@ final readonly class ConversationTurn
         try {
             try {
                 $pending = $agent->pendingApprovals();
+                // La columna admite 1000 caracteres; el mensaje completo queda en el historial.
+                $decisions = array_map(fn (Action $action) => ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, 990)], $pending);
                 $discarded = array_map(fn (Action $action) => $action->id, $pending);
                 $events = $pending === []
                     ? $agent->stream(new UserMessage($prompt))
@@ -139,8 +142,7 @@ final readonly class ConversationTurn
                         }
                     }
                 } finally {
-                    // Aunque el modelo falle después, NeuronAI ya tomó la decisión: el plan no sigue pendiente.
-                    $this->discard($conversation, $agent, $pending, $prompt);
+                    $this->settle($conversation, $agent, $decisions);
                 }
                 foreach ($tags->flush() as [$kind, $text]) {
                     yield [$kind, ['text' => $text]];
@@ -170,24 +172,21 @@ final readonly class ConversationTurn
         return $agent->submitApprovalDecisions($decisions)->events();
     }
     /**
-     * Marca como rechazados los planes que el mensaje descartó, salvo los que aún esperan decisión.
+     * Marca los planes decididos, salvo los que aún esperan decisión. Aunque el modelo falle después,
+     * NeuronAI ya tomó la decisión: el plan no sigue pendiente.
      *
-     * @param  list<Action>  $discarded
+     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
      */
-    private function discard(Conversation $conversation, Agent $agent, array $discarded, string $prompt): void
+    private function settle(Conversation $conversation, Agent $agent, array $decisions): void
     {
-        if ($discarded === []) {
+        if ($decisions === []) {
             return;
         }
         $waiting = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
-        $decisions = [];
-        foreach ($discarded as $action) {
-            if (! in_array($action->id, $waiting, true)) {
-                // La columna admite 1000 caracteres; el mensaje completo queda en el historial.
-                $decisions[] = ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, 990)];
-            }
-        }
-        $this->proposals->decided($conversation, $decisions);
+        $this->proposals->decided($conversation, array_values(array_filter(
+            $decisions,
+            fn (array $decision) => ! in_array($decision['id'], $waiting, true),
+        )));
     }
     /**
      * Toma la conversación y arma su agente. Si el agente no se puede armar (falta la clave de IA), la
