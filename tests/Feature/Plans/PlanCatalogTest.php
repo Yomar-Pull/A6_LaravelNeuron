@@ -3,11 +3,12 @@
 namespace Tests\Feature\Plans;
 
 use App\Models\Agent;
-use App\Models\Permission;
 use App\Models\Repository;
 use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserPermission;
 use App\Services\Plans\Catalog;
 use App\Services\Plans\PlanCatalog;
 use App\Tenancy\TenantContext;
@@ -55,7 +56,7 @@ class PlanCatalogTest extends TestCase
     public function test_a_user_without_roles_gets_only_their_direct_permissions(): void
     {
         $user = User::factory()->for($this->yomar)->create();
-        Permission::create(['user_id' => $user->id, 'agente_id' => Agent::query()->where('slug', 'revisor')->value('id')]);
+        UserPermission::create(['user_id' => $user->id, 'agente_id' => Agent::query()->where('slug', 'revisor')->value('id')]);
 
         $catalog = app(PlanCatalog::class)->for($this->yomar->id, $user->id);
 
@@ -67,7 +68,7 @@ class PlanCatalogTest extends TestCase
     {
         $this->assertTrue($this->catalogOf('luis@example.com')->hasRepository('web'));
 
-        Permission::query()->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))->delete();
+        UserPermission::query()->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))->delete();
 
         $this->assertFalse($this->catalogOf('luis@example.com')->hasRepository('web'));
     }
@@ -90,7 +91,7 @@ class PlanCatalogTest extends TestCase
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         foreach (Role::factory()->count(5)->create() as $role) {
             $luis->roles()->attach($role);
-            Permission::create(['rol_id' => $role->id, 'agente_id' => Agent::factory()->create()->id]);
+            RolePermission::create(['rol_id' => $role->id, 'agente_id' => Agent::factory()->create()->id]);
         }
 
         DB::enableQueryLog();

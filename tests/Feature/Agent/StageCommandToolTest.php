@@ -8,10 +8,11 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
-use App\Models\Permission;
 use App\Models\Repository;
+use App\Models\RolePermission;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserPermission;
 use App\Services\Agent\RunContext;
 use App\Services\Agent\Tools\StageCommandTool;
 use App\Services\Plans\PlanCatalog;
@@ -121,8 +122,10 @@ class StageCommandToolTest extends TestCase
             'una ruta que sale del repositorio' => [['src/../../fuera/secreto.txt'], 'RUTA_NO_AUTORIZADA'],
             'una ruta fuera de las de la etapa' => [['docs/leeme.md'], 'RUTA_NO_AUTORIZADA'],
             'un enlace que apunta fuera del repositorio' => [['src/enlace/secreto.txt'], 'RUTA_NO_AUTORIZADA'],
-            'una ruta que no existe' => [['src/no-existe.php'], 'RUTA_NO_AUTORIZADA'],
-            'otro comando encadenado' => [['src/app.php; rm -rf /'], 'RUTA_NO_AUTORIZADA'],
+            'una ruta que no existe' => [['src/no-existe.php'], 'RUTA_NO_EXISTE'],
+            'una que no existe fuera de las de la etapa' => [['docs/no-existe.md'], 'RUTA_NO_AUTORIZADA'],
+            'una que no existe detrás de un enlace hacia fuera' => [['src/enlace/no-existe.txt'], 'RUTA_NO_AUTORIZADA'],
+            'otro comando encadenado' => [['src/app.php; rm -rf /'], 'RUTA_NO_EXISTE'],
         ];
     }
     /** @param  list<string>  $arguments */
@@ -156,7 +159,7 @@ class StageCommandToolTest extends TestCase
         Process::fake();
         config(['agent.commands.allowed.solo_coder' => ['description' => 'Solo coder.', 'program' => 'php', 'arguments' => [], 'agents' => ['coder']]]);
         $revisor = Agent::query()->where('slug', 'revisor')->value('id');
-        Permission::forceCreate(['tenant_id' => $this->tenant->id, 'user_id' => $this->conversation->user_id, 'agente_id' => $revisor]);
+        UserPermission::forceCreate(['tenant_id' => $this->tenant->id, 'user_id' => $this->conversation->user_id, 'agente_id' => $revisor]);
 
         $model = $this->runStage([['comando' => 'solo_coder']], agent: 'revisor');
 
@@ -171,7 +174,7 @@ class StageCommandToolTest extends TestCase
 
         $model = $this->runStage([['comando' => 'git_status']], afterApproval: function () {
             // luis tiene el agente coder por su rol: se le quita al rol después de aprobar el plan.
-            Permission::query()->where('agente_id', Agent::query()->where('slug', 'coder')->value('id'))->delete();
+            RolePermission::query()->where('agente_id', Agent::query()->where('slug', 'coder')->value('id'))->delete();
         });
 
         Process::assertNothingRan();

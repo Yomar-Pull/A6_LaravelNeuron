@@ -2,6 +2,7 @@
 
 namespace App\Http;
 
+use App\Services\Agent\AgentLimitReached;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
@@ -52,6 +53,7 @@ final class FrontendError
             $exception instanceof ConversationBusyException => [409, 'CONVERSATION_BUSY', $exception->getMessage()],
             $exception instanceof ConversationAwaitingApproval => [409, 'AWAITING_APPROVAL', $exception->getMessage()],
             $exception instanceof NoPendingApproval => [409, 'CONFLICT', $exception->getMessage()],
+            $exception instanceof AgentLimitReached => [422, $exception->errorCode, $exception->getMessage()],
             $exception instanceof TurnStopped => [409, 'REPLY_STOPPED', $exception->getMessage()],
             $exception instanceof AgentTurnFailed => [502, 'AI_PROVIDER_ERROR', $exception->getMessage()],
             $exception instanceof PlanNotPending => [409, 'PLAN_NOT_PENDING', $exception->getMessage()],

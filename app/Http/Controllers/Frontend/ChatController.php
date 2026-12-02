@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Frontend;
 use App\Http\Controllers\Controller;
 use App\Http\FrontendError;
 use App\Models\Conversation;
+use App\Services\Agent\AgentLimitReached;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\TurnResult;
@@ -115,7 +116,7 @@ class ChatController extends Controller
             self::event('done', ['conversationId' => $conversation->id, 'model' => $result->model, 'fallback' => $result->fromBackup]);
         } catch (Throwable $exception) {
             // AgentTurnFailed ya se reportó con su causa; cualquier otro error es nuestro.
-            if (! $exception instanceof AgentTurnFailed && ! $exception instanceof TurnStopped) {
+            if (! $exception instanceof AgentTurnFailed && ! $exception instanceof TurnStopped && ! $exception instanceof AgentLimitReached) {
                 report($exception);
             }
             self::event('error', FrontendError::describe($exception)['error']);

@@ -29,7 +29,7 @@ use UnexpectedValueException;
  * `ejecutar_comando`: una etapa ejecuta uno de los comandos de su agente (config `agent.commands`).
  *
  * En cada llamada, antes de ejecutar nada:
- * 1. Quien pidió el plan sigue activo y conserva el agente y el repositorio de la etapa. Si no, la etapa
+ * 1. Quien pidió el plan sigue activo y conserva el agente y el permiso en las rutas de la etapa. Si no, la etapa
  *    se detiene (StagePermissionRevoked): el modelo no puede corregir un permiso.
  * 2. El comando está en la lista del agente. El modelo elige un nombre; el programa y sus argumentos
  *    fijos salen de la configuración, nunca del modelo.
@@ -127,6 +127,9 @@ final class StageCommandTool extends Tool
                 return $this->refuse($comando, 'ARGUMENTO_NO_AUTORIZADO', 'Ese argumento no está permitido para este comando.', ['argumento' => $argument]);
             }
             $path = RepositoryPaths::inside($root, $argument, $this->stage->rutas);
+            if ($path === null && RepositoryPaths::isMissing($root, $argument, $this->stage->rutas)) {
+                return $this->refuse($comando, 'RUTA_NO_EXISTE', 'Esa ruta no existe.', ['ruta' => $argument]);
+            }
             if ($path === null) {
                 return $this->refuse($comando, 'RUTA_NO_AUTORIZADA', 'La ruta tiene que existir y estar dentro de las rutas de la etapa.', ['ruta' => $argument, 'rutas' => $this->stage->rutas]);
             }
@@ -159,7 +162,8 @@ final class StageCommandTool extends Tool
             ->whereHas('tenant', fn ($tenant) => $tenant->where('estado', TenantStatus::Active))
             ->exists();
         $catalog = $this->catalog->for($this->stage->tenant_id, $this->userId);
-        if (! $active || ! $catalog->hasAgent($this->stage->agente) || ! $catalog->hasRepository($this->stage->repositorio)) {
+        if (! $active || ! $catalog->hasAgent($this->stage->agente) || ! $catalog->hasRepository($this->stage->repositorio)
+            || ! array_all($this->stage->rutas, fn (string $path) => $catalog->allows($this->stage->repositorio, $path, $this->stage->acceso))) {
             $this->log($name, 'PERMISO_REVOCADO');
 
             throw new StagePermissionRevoked;

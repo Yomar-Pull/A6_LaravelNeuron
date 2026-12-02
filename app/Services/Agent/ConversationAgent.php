@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Services\Agent\Tools\ExecutionPlanTool;
 use App\Services\Agent\Tools\MemoryTool;
 use NeuronAI\Agent\Agent;
+use NeuronAI\Agent\Nodes\ChatNode;
 use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Exceptions\ToolException;
 use NeuronAI\Tools\ToolCall;
@@ -29,6 +30,8 @@ final readonly class ConversationAgent
         private int $contextWindow,
         private float $historyTrimRatio,
         private int $leaseSeconds,
+        /** @var array{steps: int, rejections: int, unauthorized: int} */
+        private array $limits,
         private ExecutionPlanTool $planTool,
         /** @var list<MemoryTool> guardar_memoria, buscar_memoria y leer_memoria */
         private array $memoryTools,
@@ -50,6 +53,8 @@ final readonly class ConversationAgent
                 $this->planTool->for($context),
                 ...array_map(fn (MemoryTool $tool) => $tool->for($context), $this->memoryTools),
             ])
+            ->toolMaxRuns($this->limits['steps'])
+            ->addMiddleware(ChatNode::class, new AgentLimits(...$this->limits))
             ->toolErrorHandler(self::toolFailure(...));
     }
     /**

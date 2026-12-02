@@ -41,4 +41,20 @@ final class RepositoryPaths
 
         return null;
     }
+
+    /**
+     * Si solo falta el archivo: su carpeta está dentro de las rutas permitidas. Fuera de ellas no se dice
+     * si algo existe.
+     *
+     * @param  list<string>  $allowed
+     */
+    public static function isMissing(string $root, string $path, array $allowed): bool
+    {
+        $relative = PathRules::relative($path);
+
+        return $relative !== null
+            && self::inside($root, dirname($relative), $allowed) !== null
+            && ! file_exists($root.'/'.$relative)
+            && ! is_link($root.'/'.$relative);
+    }
 }

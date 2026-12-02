@@ -13,6 +13,7 @@ use App\Models\ExecutionStage;
 use App\Models\User;
 use App\Services\Agent\Tools\StageCommandTool;
 use NeuronAI\Agent\Agent;
+use NeuronAI\Agent\Nodes\ChatNode;
 use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Exceptions\ToolException;
 use NeuronAI\Tools\ToolCall;
@@ -34,6 +35,8 @@ final readonly class StageAgent
         private int $contextWindow,
         private float $historyTrimRatio,
         private int $leaseSeconds,
+        /** @var array{steps: int, rejections: int, unauthorized: int} */
+        private array $limits,
         private StageCommandTool $commandTool,
     ) {}
     public function for(ExecutionStage $stage): Agent
@@ -50,6 +53,8 @@ final readonly class StageAgent
             ->setHistoryTrimRatio($this->historyTrimRatio)
             ->setLeaseTimeout($this->leaseSeconds)
             ->retainCompletionUntilAcknowledged()
+            ->toolMaxRuns($this->limits['steps'])
+            ->addMiddleware(ChatNode::class, new AgentLimits(...$this->limits))
             ->toolErrorHandler(self::toolFailure(...));
 
         // Un agente sin comandos no recibe la herramienta: no tendría ningún valor válido que pedir.
@@ -110,6 +115,7 @@ final readonly class StageAgent
             '{agente}' => $stage->agente,
             '{descripcion}' => CatalogAgent::query()->where('slug', $stage->agente)->value('descripcion') ?? 'sin descripción',
             '{repositorio}' => $stage->repositorio,
+            '{acceso}' => $stage->acceso === 'leer' ? 'solo leer, sin cambiar nada' : 'leer y escribir',
             '{rutas}' => implode(', ', $stage->rutas),
             '{previas}' => $previous === '' ? 'Esta etapa no depende de otras.' : $previous,
             '{comandos}' => $commands === []

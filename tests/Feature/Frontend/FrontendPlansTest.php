@@ -3,11 +3,11 @@
 namespace Tests\Feature\Frontend;
 
 use App\Models\ExecutionPlan;
-use App\Models\Permission;
 use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserPermission;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
@@ -111,7 +111,7 @@ class FrontendPlansTest extends TestCase
         $model = $this->fakeModel($this->proposes());
         $id = $this->propose();
         app(TenantContext::class)->set($this->tenant);
-        Permission::query()->where('user_id', $this->luis->id)
+        UserPermission::query()->where('user_id', $this->luis->id)
             ->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))
             ->delete();
 

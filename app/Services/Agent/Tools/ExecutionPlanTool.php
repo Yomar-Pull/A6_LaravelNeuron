@@ -62,7 +62,7 @@ final class ExecutionPlanTool extends Tool
         $parameters = json_decode(json_encode($this->definition->parameters, self::JSON_FLAGS), false);
         $stage = $parameters->properties->stages->items->properties;
         $stage->agent = self::restrict($stage->agent, $catalog->agentSlugs(), self::agentGuide($catalog));
-        $stage->repository = self::restrict($stage->repository, $catalog->repositorySlugs());
+        $stage->repository = self::restrict($stage->repository, $catalog->repositorySlugs(), $catalog->repositoryGuide());
 
         return (array) $parameters;
     }

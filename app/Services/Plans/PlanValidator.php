@@ -99,7 +99,7 @@ final class PlanValidator
     }
 
     /**
-     * @param  array{id: string, agent: string, repository: string, paths: list<string>}  $stage
+     * @param  array{id: string, agent: string, repository: string, prompt: string, access?: string, paths: list<string>}  $stage
      * @return array{etapaId: string, aprobado: bool, motivos: list<array<string, mixed>>}
      */
     private function checkStage(array $stage, Catalog $catalog): array
@@ -111,10 +111,20 @@ final class PlanValidator
         if (! $catalog->hasRepository($stage['repository'])) {
             $reasons[] = ['codigo' => 'DESTINO_NO_AUTORIZADO', 'mensaje' => 'El usuario no tiene ese repositorio.', 'repositorio' => $stage['repository']];
         }
+        $access = $stage['access'] ?? 'escribir';
         foreach ($stage['paths'] as $path) {
+            if ($catalog->hasRepository($stage['repository']) && PathRules::relative($path) !== null && ! $catalog->allows($stage['repository'], $path, $access)) {
+                $reasons[] = $catalog->allows($stage['repository'], $path, 'leer')
+                    ? ['codigo' => 'SOLO_LECTURA', 'mensaje' => 'El usuario puede leer esa ruta, pero no escribir en ella.', 'ruta' => $path]
+                    : ['codigo' => 'CARPETA_NO_AUTORIZADA', 'mensaje' => 'El usuario no tiene permiso en esa ruta.', 'ruta' => $path];
+            }
             if (PathRules::relative($path) === null) {
                 $reasons[] = ['codigo' => 'RUTA_NO_AUTORIZADA', 'mensaje' => 'La ruta debe ser relativa al repositorio y concreta.', 'ruta' => $path];
             }
+        }
+
+        foreach (PromptPaths::forbidden($stage['prompt']) as $path) {
+            $reasons[] = ['codigo' => 'INSTRUCCION_NO_AUTORIZADA', 'mensaje' => 'Las instrucciones de la etapa piden una ruta fuera del repositorio.', 'ruta' => $path];
         }
 
         return ['etapaId' => $stage['id'], 'aprobado' => $reasons === [], 'motivos' => $reasons];

@@ -103,8 +103,22 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Límites del agente
+    |--------------------------------------------------------------------------
+    |
+    | Por mensaje del chat y por etapa. `steps`: peticiones a herramientas. `rejections`: rechazos que
+    | puede intentar corregir. `unauthorized`: veces que puede pedir algo no permitido; se corta antes.
+    |
+    */
+    'limits' => [
+        'chat' => ['steps' => 10, 'rejections' => 3, 'unauthorized' => 2],
+        'stage' => ['steps' => 20, 'rejections' => 4, 'unauthorized' => 2],
+    ],
+
     // Un stream que pasa este tiempo sin recibir nada se corta y se prueba la clave siguiente.
-    'silence_seconds' => (int) env('AGENT_SILENCE_SECONDS', 60),
+    'silence_seconds' => (int) env('AGENT_SILENCE_SECONDS', 30),
 
     'lease_seconds' => (int) env('AGENT_LEASE_SECONDS', 600),
 

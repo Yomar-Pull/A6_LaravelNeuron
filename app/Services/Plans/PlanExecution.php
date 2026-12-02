@@ -31,6 +31,7 @@ final class PlanExecution
                         'agente' => $stage['agent'],
                         'repositorio' => $stage['repository'],
                         'prompt' => $stage['prompt'],
+                        'acceso' => $stage['access'] ?? 'escribir',
                         'rutas' => $stage['paths'],
                         'depende_de' => $stage['dependsOn'],
                     ],

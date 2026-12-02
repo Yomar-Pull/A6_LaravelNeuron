@@ -54,6 +54,7 @@ class AgentServiceProvider extends ServiceProvider
             contextWindow: config('agent.model.context_window'),
             historyTrimRatio: config('agent.model.history_trim_ratio'),
             leaseSeconds: config('agent.lease_seconds'),
+            limits: config('agent.limits.chat'),
             planTool: $app->make(ExecutionPlanTool::class),
             memoryTools: [$app->make(SaveMemoryTool::class), $app->make(SearchMemoryTool::class), $app->make(ReadMemoryTool::class)],
         ));
@@ -77,6 +78,7 @@ class AgentServiceProvider extends ServiceProvider
             contextWindow: config('agent.model.context_window'),
             historyTrimRatio: config('agent.model.history_trim_ratio'),
             leaseSeconds: config('agent.lease_seconds'),
+            limits: config('agent.limits.stage'),
             commandTool: $app->make(StageCommandTool::class),
         ));
         $this->app->bind(ConversationTurn::class, fn (Application $app) => new ConversationTurn(

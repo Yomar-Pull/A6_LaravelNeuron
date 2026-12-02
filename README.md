@@ -25,7 +25,7 @@ Passport, conversaciones, permisos y validación del plan se traen tal cual). Ne
 | `ayana/contrato-frontend` ✅ | Contrato del frontend compartido con A5: `X-Tenant`, chat en streaming, conversaciones y planes | `tests/Feature/Frontend/*` |
 | `feature/q01-tiempo-real` ✅ (Q01) | El chat llega en tiempo real por HTTP y queda con su usuario y tenant | `RealtimeChatTest` |
 | `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `FrontendMemoriesTest`, `FrontendChatTest` |
-| `ayana/t17-comandos` (T17, T11) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`; toda la suite: 256 pasan, 2 se saltan (escala) |
+| `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `FolderPermissionTest`; toda la suite: 297 pasan, 2 se saltan (escala) |
 
 Lo que demuestran los tests:
 
@@ -171,7 +171,10 @@ embeddings (Anthropic no tiene) y un almacén de vectores que escale (por ejempl
 
 ### Permisos y planes
 
-Igual que T04 de A1 (`permisos`, `PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`, mismos
+`permisos_por_rol` y `permisos_por_usuario` dan agentes, y repositorios enteros o por carpeta (`ruta`) para
+`leer` o `escribir`; se unen sin repetidos y gana el nivel mayor. Cada etapa declara `access`.
+
+El resto, igual que T04 de A1 ( `PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`, mismos
 códigos de rechazo y huella). Cambia la herramienta:
 
 - **Herramienta `registrar_plan`** (`app/Services/Agent/Tools/ExecutionPlanTool.php`, antes
@@ -191,6 +194,13 @@ códigos de rechazo y huella). Cambia la herramienta:
   (`app/Services/Plans/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
   frontend pide cada 1,5 s. También se publica en su canal privado (`PlanActivity`), que empieza a
   entregar al instalar un servidor de WebSockets (Reverb).
+- **Límites del agente** (T08, `app/Services/Agent/AgentLimits.php`, `config/agent.php`): un rechazo vuelve
+  al modelo para que corrija, pero se corta a los 3 por mensaje (4 por etapa), a los 2 si pide algo no
+  permitido, o a los 10 pasos (20 por etapa). Se cuenta en el historial, así un reintento no lo reinicia;
+  una etapa cortada no se reintenta.
+- **Instrucciones de la etapa** (`app/Services/Plans/PromptPaths.php`): un plan cuyas instrucciones nombran
+  una ruta claramente prohibida (`../otro`, `/etc/passwd`) vuelve al modelo antes de pedir aprobación. Es un
+  aviso temprano: la protección es la de la herramienta al ejecutar.
 - **Comandos de la etapa** (T17, `app/Services/Agent/Tools/StageCommandTool.php`): el modelo elige un
   comando de la lista de su agente (`config/agent.php`, `commands.allowed`) y Laravel pone el programa y
   sus argumentos fijos. En cada llamada se vuelve a comprobar que quien pidió el plan siga activo y
@@ -255,7 +265,7 @@ paralelo`, `06 · Aislamiento`.
 | Contrato del frontend | `app/Http/Controllers/Frontend/`, `app/Http/Resources/Frontend/`, `app/Http/FrontendError.php`, `app/Http/Middleware/EnsureTenantFromHeader.php` |
 | Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
-| Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
+| Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `RolePermission`, `UserPermission`, `ExecutionPlan` (heredado de A1) |
 | Ejecución del plan | `app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
 | Workers (paralelo por procesos) | Horizon: `config/horizon.php` (de fábrica), `app/Providers/HorizonServiceProvider.php` (panel solo en local); tags por tenant en `RunStageJob::tags()` |
 | Tiempo real por usuario | `app/Broadcasting/UserChannel.php`, `routes/channels.php`, `config/broadcasting.php`; autorización en `bootstrap/app.php` (`withBroadcasting`) |

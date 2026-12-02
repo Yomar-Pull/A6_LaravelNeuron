@@ -3,11 +3,12 @@
 namespace Database\Seeders;
 
 use App\Models\Agent;
-use App\Models\Permission;
 use App\Models\Repository;
 use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserPermission;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Laravel\Passport\ClientRepository;
@@ -51,12 +52,8 @@ class DatabaseSeeder extends Seeder
         $luis->roles()->attach($dev);
 
         // Sin eventos de modelo (WithoutModelEvents) el tenant no se toma del contexto: va explícito.
-        foreach ([
-            ['rol_id' => $dev->id, 'agente_id' => $coder->id],
-            ['rol_id' => $dev->id, 'repositorio_id' => $api->id],
-            ['user_id' => $luis->id, 'repositorio_id' => $web->id],
-        ] as $grant) {
-            Permission::forceCreate(['tenant_id' => $tenant->id, ...$grant]);
-        }
+        RolePermission::forceCreate(['tenant_id' => $tenant->id, 'rol_id' => $dev->id, 'agente_id' => $coder->id]);
+        RolePermission::forceCreate(['tenant_id' => $tenant->id, 'rol_id' => $dev->id, 'repositorio_id' => $api->id, 'nivel' => 'escribir']);
+        UserPermission::forceCreate(['tenant_id' => $tenant->id, 'user_id' => $luis->id, 'repositorio_id' => $web->id, 'nivel' => 'escribir']);
     }
 }

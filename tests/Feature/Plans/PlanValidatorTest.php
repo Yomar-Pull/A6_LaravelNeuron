@@ -23,7 +23,7 @@ class PlanValidatorTest extends TestCase
         parent::setUp();
         $this->validator = new PlanValidator(config('agent.plan_tool'));
         // Como luis en el seeder: coder del rol; api del rol y web directo.
-        $this->catalog = new Catalog(['coder' => 'Implementa cambios'], ['api', 'web']);
+        $this->catalog = new Catalog(['coder' => 'Implementa cambios'], array_fill_keys(['api', 'web'], [['ruta' => '', 'nivel' => 'escribir']]));
     }
 
     public function test_a_plan_within_the_permissions_is_accepted_with_parallel_and_dependent_stages(): void

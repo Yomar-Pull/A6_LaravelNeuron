@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** Una etapa de un plan aprobado: la ejecuta un agente en su propio hilo, dentro de un worker. */
-#[Fillable(['plan_id', 'etapa_id', 'agente', 'repositorio', 'prompt', 'rutas', 'depende_de'])]
+#[Fillable(['plan_id', 'etapa_id', 'agente', 'repositorio', 'prompt', 'acceso', 'rutas', 'depende_de'])]
 class ExecutionStage extends Model
 {
     use BelongsToTenant, HasUlids;

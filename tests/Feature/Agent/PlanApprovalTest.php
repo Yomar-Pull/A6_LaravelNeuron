@@ -8,10 +8,10 @@ use App\Jobs\RunStageJob;
 use App\Models\AgentRun;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
-use App\Models\Permission;
 use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserPermission;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -155,7 +155,7 @@ class PlanApprovalTest extends TestCase
         $this->send('Actualiza la web')->assertOk()->assertJsonCount(1, 'aprobacionesPendientes');
 
         app(TenantContext::class)->set($this->tenant);
-        Permission::query()->where('user_id', $this->luis->id)
+        UserPermission::query()->where('user_id', $this->luis->id)
             ->where('repositorio_id', Repository::query()->where('slug', 'web')->value('id'))
             ->delete();
 

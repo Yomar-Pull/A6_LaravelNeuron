@@ -27,9 +27,9 @@ class Role extends Model
             ->withTimestamps();
     }
 
-    /** @return HasMany<Permission, $this> */
+    /** @return HasMany<RolePermission, $this> */
     public function permissions(): HasMany
     {
-        return $this->hasMany(Permission::class, 'rol_id');
+        return $this->hasMany(RolePermission::class, 'rol_id');
     }
 }

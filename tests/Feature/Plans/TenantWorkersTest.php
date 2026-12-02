@@ -9,10 +9,10 @@ use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
-use App\Models\Permission;
 use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserPermission;
 use App\Services\Agent\RunContext;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
@@ -198,8 +198,8 @@ class TenantWorkersTest extends TestCase
     {
         app(TenantContext::class)->set($tenant);
         $user = User::query()->where('email', 'otro@example.com')->firstOrFail();
-        Permission::create(['user_id' => $user->id, 'agente_id' => Agent::factory()->for($tenant)->create(['slug' => 'coder'])->id]);
-        Permission::create(['user_id' => $user->id, 'repositorio_id' => Repository::factory()->for($tenant)->create(['slug' => 'api'])->id]);
+        UserPermission::create(['user_id' => $user->id, 'agente_id' => Agent::factory()->for($tenant)->create(['slug' => 'coder'])->id]);
+        UserPermission::create(['user_id' => $user->id, 'repositorio_id' => Repository::factory()->for($tenant)->create(['slug' => 'api'])->id, 'nivel' => 'escribir']);
 
         return $user;
     }

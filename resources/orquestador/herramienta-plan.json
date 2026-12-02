@@ -40,7 +40,12 @@
               "type": "string",
               "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
               "maxLength": 120,
-              "description": "Identificador exacto de un repositorio del catálogo de esta solicitud. El repositorio se asigna entero."
+              "description": "Identificador exacto de un repositorio del catálogo de esta solicitud. Cada usuario puede tener solo algunas carpetas, para leer o para escribir."
+            },
+            "access": {
+              "type": "string",
+              "enum": ["leer", "escribir"],
+              "description": "Indícalo siempre: leer si la etapa solo revisa o explica; escribir si cambia algo. El usuario necesita ese permiso en todas las rutas de la etapa. Si se omite, cuenta como escribir."
             },
             "dependsOn": {
               "type": "array",

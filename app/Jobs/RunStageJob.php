@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\ExecutionStage;
 use App\Models\Tenant;
+use App\Services\Agent\AgentLimitReached;
 use App\Services\Agent\InactiveRequester;
 use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\StageAgent;
@@ -86,6 +87,11 @@ class RunStageJob implements ShouldQueue
             }
             // El agente terminó, pero el worker murió antes de guardarlo: se toma ese resultado sin volver a llamar al modelo.
             $state = $agent->run(ExecutionRequest::resume(expectedRunId: $running->runId));
+        } catch (AgentLimitReached $limit) {
+            // Reintentar daría lo mismo: la cuenta sigue en el historial de la etapa.
+            $this->fail($limit);
+
+            return;
         } catch (StagePermissionRevoked $revoked) {
             // Quien pidió el plan perdió un permiso a mitad de la etapa: falla ya, sin reintentos y sin
             // haber ejecutado el comando que el modelo pidió.
@@ -117,7 +123,7 @@ class RunStageJob implements ShouldQueue
         $stage = ExecutionStage::query()->find($this->stageId);
         if ($stage !== null) {
             // Solo estos motivos son para el usuario; el de otro error puede traer datos internos.
-            $readable = $exception instanceof MissingAiKey || $exception instanceof InactiveRequester || $exception instanceof StagePermissionRevoked;
+            $readable = $exception instanceof MissingAiKey || $exception instanceof InactiveRequester || $exception instanceof StagePermissionRevoked || $exception instanceof AgentLimitReached;
             app(PlanExecution::class)->fail($stage, $readable ? $exception->getMessage() : 'El agente no pudo completar la etapa.');
         }
     }

@@ -3,6 +3,7 @@
 use App\Http\FrontendError;
 use App\Http\Middleware\EnsureTenantFromHeader;
 use App\Http\Middleware\EnsureTenantMember;
+use App\Services\Agent\AgentLimitReached;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
@@ -46,6 +47,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // reporta otra vez y al cliente solo le llega el motivo.
         $exceptions->dontReport(AgentTurnFailed::class);
         $exceptions->render(fn (AgentTurnFailed $exception) => response()->json(['message' => $exception->getMessage()], 502));
+        $exceptions->dontReport(AgentLimitReached::class);
+        $exceptions->render(fn (AgentLimitReached $exception) => response()->json(['message' => $exception->getMessage()], 422));
         $exceptions->dontReport(MissingAiKey::class);
         $exceptions->render(fn (MissingAiKey $exception) => response()->json(['message' => $exception->getMessage()], 422));
         $exceptions->render(fn (ConversationBusyException $exception) => response()->json(['message' => $exception->getMessage()], 409));
