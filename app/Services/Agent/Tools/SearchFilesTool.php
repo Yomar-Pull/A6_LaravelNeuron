@@ -43,9 +43,6 @@ final class SearchFilesTool extends StageTool
             return $this->refuse($this->name, 'TEXTO_INVALIDO', 'El texto debe tener de 2 a 200 caracteres.');
         }
         $root = $this->root();
-        if ($root === null) {
-            return $this->refuse($this->name, 'REPOSITORIO_NO_DISPONIBLE', 'La carpeta del repositorio no está en este servidor.');
-        }
         $paths = [];
         if ($ruta !== null && $ruta !== '') {
             $path = $this->readable($root, $ruta);

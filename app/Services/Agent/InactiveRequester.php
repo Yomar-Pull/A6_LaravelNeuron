@@ -5,7 +5,7 @@ namespace App\Services\Agent;
 use RuntimeException;
 
 /** Quien pidió el plan ya no está activo (o su tenant): sus etapas no llaman al modelo con su clave. */
-final class InactiveRequester extends RuntimeException
+final class InactiveRequester extends RuntimeException implements StageStopped
 {
     public function __construct()
     {

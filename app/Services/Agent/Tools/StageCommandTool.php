@@ -95,9 +95,6 @@ final class StageCommandTool extends StageTool
             return $this->refuse($comando, 'COMANDO_NO_AUTORIZADO', 'Ese comando no está en la lista de tu agente.', ['permitidos' => array_keys($this->menu())]);
         }
         $root = $this->root();
-        if ($root === null) {
-            return $this->refuse($comando, 'REPOSITORIO_NO_DISPONIBLE', 'La carpeta del repositorio no está en este servidor; no se puede ejecutar ningún comando.');
-        }
         $options = [];
         $paths = [];
         foreach ($argumentos as $argument) {

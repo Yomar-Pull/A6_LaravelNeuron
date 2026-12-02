@@ -29,9 +29,9 @@ class ApiKeyController extends Controller
     }
 
     /**
-     * El proveedor tiene que estar habilitado en el catálogo. La URL solo es obligatoria si el proveedor
-     * no trae una (Ollama, Azure o una API compatible con OpenAI propia); Ollama no usa clave. `model`
-     * es opcional: sin él, la clave usa el modelo del proveedor.
+     * El proveedor tiene que estar habilitado en el catálogo. La URL es obligatoria si el proveedor no
+     * trae una (Ollama, Azure o una API compatible con OpenAI propia), y en los demás no se acepta.
+     * Ollama no usa clave. `model` es opcional: sin él, la clave usa el modelo del proveedor.
      */
     public function store(Request $request): ApiKeyResource
     {
@@ -40,7 +40,7 @@ class ApiKeyController extends Controller
             'provider' => ['required', 'string', Rule::in($provider === null ? [] : [$provider->nombre])],
             'label' => ['nullable', 'string', 'max:100'],
             'key' => [Rule::requiredIf($provider?->conector !== 'ollama'), 'nullable', 'string', 'min:8', 'max:500'],
-            'url' => [Rule::requiredIf((bool) $provider?->needsKeyUrl()), 'nullable', 'url', 'max:500'],
+            'url' => self::urlRules($provider),
             'model' => ['nullable', 'string', 'max:200'],
         ]);
 
@@ -63,7 +63,7 @@ class ApiKeyController extends Controller
             'label' => ['sometimes', 'string', 'max:100'],
             'isEnabled' => ['sometimes', 'boolean'],
             'key' => ['sometimes', 'string', 'min:8', 'max:500'],
-            'url' => ['sometimes', 'nullable', 'url', 'max:500'],
+            'url' => ['sometimes', ...self::urlRules($apiKey->provider)],
             'model' => ['sometimes', 'nullable', 'string', 'max:200'],
         ]);
 
@@ -90,6 +90,16 @@ class ApiKeyController extends Controller
         $apiKey->delete();
 
         return response()->noContent();
+    }
+
+    /**
+     * Solo si el proveedor la necesita: con otra, el usuario elegiría a qué servidor llama el nuestro.
+     *
+     * @return list<string>
+     */
+    private static function urlRules(?AiProvider $provider): array
+    {
+        return $provider?->needsKeyUrl() ? ['required', 'url:http,https', 'max:500'] : ['prohibited'];
     }
 
     /** Dos claves del mismo proveedor con la misma etiqueta no se distinguirían: 409 CONFLICT. */

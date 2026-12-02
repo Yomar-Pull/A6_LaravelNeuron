@@ -5,11 +5,9 @@ namespace App\Services\Agent;
 use App\Models\Agent as CatalogAgent;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
-use App\Models\Conversation;
-use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
-use App\Models\User;
 use App\Services\Agent\Tools\StageCommandTool;
+use App\Services\Agent\Tools\StageNotCompletedTool;
 use App\Services\Agent\Tools\StageTool;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\Nodes\ChatNode;
@@ -59,17 +57,18 @@ final readonly class StageAgent
             ->toolErrorHandler(self::toolFailure(...));
 
         $agent->addTool(array_map(fn (StageTool $tool) => $tool->for($stage, $userId), $this->readTools));
+        $agent->addTool(new StageNotCompletedTool);
 
         // Un agente sin comandos no recibe esa herramienta: no tendría ningún valor válido que pedir.
         return $commands->menu() === [] ? $agent : $agent->addTool($commands);
     }
     /**
      * Una herramienta que falla no aborta la etapa: el error vuelve al modelo como resultado de la
-     * llamada. Un permiso perdido sí la detiene (RunStageJob la falla sin reintentos).
+     * llamada. Un permiso perdido o una tarea que no se pudo hacer sí la detienen (RunStageJob la falla sin reintentos).
      */
     private static function toolFailure(Throwable $exception, ToolCall $call): ?ToolOutput
     {
-        if ($exception instanceof StagePermissionRevoked) {
+        if ($exception instanceof StageStopped) {
             return null;
         }
         if ($exception instanceof ToolException) {
@@ -88,14 +87,12 @@ final readonly class StageAgent
      */
     private function userOf(ExecutionStage $stage): int
     {
-        $userId = Conversation::query()
-            ->whereIn('id', ExecutionPlan::query()->whereKey($stage->plan_id)->select('conversacion_id'))
-            ->value('user_id');
-        if (! User::query()->find($userId)?->isActive()) {
+        $user = $stage->plan->conversation?->user;
+        if (! $user?->isActive()) {
             throw new InactiveRequester;
         }
 
-        return $userId;
+        return $user->id;
     }
     /** @param  array<string, string>  $commands  nombre => descripción */
     private function instructionsFor(ExecutionStage $stage, array $commands): string

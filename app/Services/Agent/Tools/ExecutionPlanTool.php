@@ -2,6 +2,7 @@
 
 namespace App\Services\Agent\Tools;
 
+use App\Enums\PlanStatus;
 use App\Models\User;
 use App\Services\Agent\RunContext;
 use App\Services\Plans\Catalog;
@@ -73,6 +74,7 @@ final class ExecutionPlanTool extends Tool
         }
         try {
             $this->validator->validate($this->getInputs(), $this->currentCatalog());
+            $this->registry->ensureRegistrable($this->getInputs(), $this->context);
         } catch (PlanRejected) {
             return false;
         }
@@ -105,7 +107,8 @@ final class ExecutionPlanTool extends Tool
             'registrado' => true,
             'autorizado' => true,
             'ejecutado' => false,
-            'enEjecucion' => true,
+            // Repetir un plan que ya terminó devuelve su registro, pero no lo ejecuta otra vez.
+            'enEjecucion' => $record->refresh()->estado === PlanStatus::Running,
             'validacion' => $record->validacion,
         ], self::JSON_FLAGS);
     }

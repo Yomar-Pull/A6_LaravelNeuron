@@ -70,8 +70,7 @@ final readonly class ConversationTurn
             try {
                 return yield from $this->answered($agent, $pending, $prompt);
             } finally {
-                // Aunque el modelo falle después, NeuronAI ya tomó la decisión: el plan no sigue pendiente.
-                $this->decided($conversation, $agent, array_map(
+                $this->settle($conversation, $agent, array_map(
                     // La columna admite 1000 caracteres; el mensaje completo queda en el historial.
                     fn (Action $action) => ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, 990)],
                     $pending,
@@ -144,8 +143,7 @@ final readonly class ConversationTurn
             try {
                 return $agent->submitApprovalDecisions($payload)->run();
             } finally {
-                // Aunque el modelo falle después, la decisión ya se tomó: el plan aprobado puede estar corriendo.
-                $this->decided($conversation, $agent, $decisions);
+                $this->settle($conversation, $agent, $decisions);
             }
         });
     }
@@ -222,12 +220,16 @@ final readonly class ConversationTurn
         return $agent->submitApprovalDecisions($decisions)->events();
     }
     /**
-     * Anota lo que el usuario decidió, salvo lo que aún espera decisión.
+     * Marca los planes decididos, salvo los que aún esperan decisión. Aunque el modelo falle después,
+     * NeuronAI ya tomó la decisión: el plan no sigue pendiente.
      *
      * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
      */
-    private function decided(Conversation $conversation, Agent $agent, array $decisions): void
+    private function settle(Conversation $conversation, Agent $agent, array $decisions): void
     {
+        if ($decisions === []) {
+            return;
+        }
         $waiting = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
         $this->proposals->decided($conversation, array_values(array_filter(
             $decisions,
@@ -251,7 +253,7 @@ final readonly class ConversationTurn
                 }
             }
         }
-        $this->decided($conversation, $agent, $decisions);
+        $this->settle($conversation, $agent, $decisions);
     }
 
     /**

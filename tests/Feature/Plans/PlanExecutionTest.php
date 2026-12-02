@@ -15,6 +15,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Agent\RunContext;
 use App\Services\Agent\StageAgent;
+use App\Services\Agent\StageNotCompleted;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
@@ -22,9 +23,11 @@ use App\Services\Plans\PlanValidator;
 use Illuminate\Support\Facades\Queue;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\AssistantMessage;
+use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\ProviderException;
 use NeuronAI\Testing\RequestRecord;
+use NeuronAI\Tools\ToolCall;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\InteractsWithTenants;
@@ -116,6 +119,24 @@ class PlanExecutionTest extends TestCase
         // La que ya estaba en cola sigue: otro worker puede estar ejecutándola.
         $this->assertSame(StageStatus::Queued, $this->stage('web')->estado);
         $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+    }
+    public function test_a_stage_the_agent_could_not_do_fails_with_its_reason_and_the_ones_waiting_do_not_start(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new ToolCallMessage(null, [new ToolCall('no_completada', 'call-1', ['motivo' => 'No tengo con qué escribir el archivo.'.str_repeat('á', 600)])]));
+        $plan = $this->startPlan();
+
+        $job = $this->jobFor('api')->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+        $job->assertFailedWith(StageNotCompleted::class);
+        $job->failed($job->job->failedWith);
+
+        $stage = $this->stage('api');
+        $this->assertSame([StageStatus::Failed, null], [$stage->estado, $stage->respuesta]);
+        $this->assertStringStartsWith('No tengo con qué escribir el archivo.', $stage->error);
+        $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
+        $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+        $model->assertCallCount(1);
     }
     public function test_without_the_ai_key_of_who_asked_for_the_plan_its_stages_fail_without_calling_the_model(): void
     {

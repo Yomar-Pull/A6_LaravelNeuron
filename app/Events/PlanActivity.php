@@ -3,7 +3,10 @@
 namespace App\Events;
 
 use App\Broadcasting\UserChannel;
-use App\Models\User;
+use App\Http\Resources\PlanEventResource;
+use App\Models\PlanProposal;
+use App\Models\StageEvent;
+use App\Services\Plans\PlanRegistry;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Broadcasting\ShouldRescue;
@@ -17,13 +20,12 @@ final class PlanActivity implements ShouldBroadcastNow, ShouldRescue
 {
     use Dispatchable;
 
-    /** @param  array<string, mixed>  $event */
-    public function __construct(public readonly User $owner, public readonly int $planId, public readonly array $event) {}
+    public function __construct(public readonly StageEvent $event) {}
 
     /** @return list<PrivateChannel> */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel(UserChannel::name($this->owner))];
+        return [new PrivateChannel(UserChannel::name($this->event->stage->plan->conversation->user))];
     }
 
     public function broadcastAs(): string
@@ -34,12 +36,31 @@ final class PlanActivity implements ShouldBroadcastNow, ShouldRescue
     /** @return array{planId: int, event: array<string, mixed>} */
     public function broadcastWith(): array
     {
-        return ['planId' => $this->planId, 'event' => $this->event];
+        return ['planId' => $this->planId(), 'event' => (new PlanEventResource($this->event))->resolve()];
     }
 
-    /** Sin un servidor de WebSockets no hay a quién avisar, y el driver `log` copiaría todo al log. */
+    /**
+     * Sin un servidor de WebSockets no hay a quién avisar (el driver `log` copiaría todo al log) y no se
+     * consulta nada; tampoco si el plan o su dueño ya no existen.
+     */
     public function broadcastWhen(): bool
     {
-        return ! in_array(config('broadcasting.default'), ['log', 'null', null], true);
+        return ! in_array(config('broadcasting.default'), ['log', 'null', null], true)
+            && $this->event->stage->plan?->conversation?->user !== null
+            && $this->planId() !== null;
+    }
+
+    /** El id que conoce el frontend: el del plan propuesto, aunque haya otro con el mismo nombre. */
+    private function planId(): ?int
+    {
+        $plan = $this->event->stage->plan;
+
+        return once(fn () => PlanProposal::query()
+            ->where('conversacion_id', $plan->conversacion_id)
+            ->where('pipeline_id', $plan->pipeline_id)
+            ->latest('id')
+            ->get()
+            ->first(fn (PlanProposal $proposal) => hash_equals($plan->huella, PlanRegistry::fingerprint($proposal->plan)))
+            ?->id);
     }
 }

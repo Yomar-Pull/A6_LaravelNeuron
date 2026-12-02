@@ -223,6 +223,91 @@ class PlanApprovalTest extends TestCase
         $this->assertSame('Ahora sí.', self::answer($this->chat($this->conversation, 'Sigue')));
     }
 
+    public function test_a_model_failure_after_approving_a_plan_leaves_it_approved_and_running(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel($this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+
+        $this->approve()->assertStatus(502);
+
+        $this->assertSame(PlanProposalStatus::Approved, PlanProposal::query()->sole()->estado);
+        $this->assertSame(PlanStatus::Running, ExecutionPlan::query()->sole()->estado);
+        Queue::assertPushed(RunStageJob::class, 1);
+        $model->addResponses(new AssistantMessage('Ahora sí.'));
+        $this->assertSame('Ahora sí.', self::answer($this->chat($this->conversation, 'Sigue')));
+    }
+
+    public function test_a_model_failure_after_rejecting_a_plan_leaves_it_rejected_with_its_reason(): void
+    {
+        $this->fakeModel($this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+
+        $this->postJson("/api/plans/{$this->pending()->id}/reject", ['reason' => 'Primero la API'])->assertStatus(502);
+
+        $plan = PlanProposal::query()->sole();
+        $this->assertSame([PlanProposalStatus::Rejected, 'Primero la API'], [$plan->estado, $plan->motivo]);
+    }
+
+    public function test_a_different_plan_with_a_used_name_goes_back_to_the_model_without_asking_the_user(): void
+    {
+        Queue::fake();
+        $other = $this->plan();
+        $other['stages'][0]['prompt'] = 'Otra tarea';
+        $model = $this->fakeModel(
+            $this->proposes($this->plan()),
+            new AssistantMessage('En marcha.'),
+            new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-2', $other)]),
+            new AssistantMessage('Uso otro nombre.'),
+        );
+        $this->chat($this->conversation, 'Actualiza la web');
+        $this->approve()->assertOk();
+
+        $events = $this->chat($this->conversation, 'Haz otra cosa');
+
+        $this->assertNotContains('plan', array_column($events, 0));
+        $this->assertSame([1, 1], [PlanProposal::query()->count(), ExecutionPlan::query()->count()]);
+        $this->assertStringContainsString('PLAN_CONFLICTIVO', $this->toolResultSentTo($model));
+        Queue::assertPushed(RunStageJob::class, 1);
+    }
+
+    public function test_two_different_plans_with_the_same_name_in_one_message_do_not_share_their_state(): void
+    {
+        Queue::fake();
+        $other = $this->plan();
+        $other['stages'][0]['prompt'] = 'Otra tarea';
+        $this->fakeModel(
+            new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-1', $this->plan()), new ToolCall('registrar_plan', 'call-2', $other)]),
+            new AssistantMessage('Uno se registró.'),
+        );
+        $this->chat($this->conversation, 'Actualiza la web');
+
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar'], ['id' => 'call-2', 'decision' => 'aprobar']]);
+
+        $this->assertSame(
+            ['call-1' => 'running', 'call-2' => 'failed'],
+            PlanProposal::query()->orderBy('id')->get()->mapWithKeys(fn (PlanProposal $plan) => [$plan->accion_id => $this->getJson("/api/plans/{$plan->id}")->json('data.status')])->all(),
+        );
+    }
+
+    public function test_repeating_a_finished_plan_does_not_say_that_it_is_running(): void
+    {
+        $model = $this->fakeModel(
+            $this->proposes($this->plan()),
+            new AssistantMessage('Formulario actualizado.'),
+            new AssistantMessage('Listo.'),
+            new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-2', $this->plan())]),
+            new AssistantMessage('Ya estaba hecho.'),
+        );
+        $this->chat($this->conversation, 'Actualiza la web');
+        $this->approve()->assertOk();
+
+        $this->chat($this->conversation, 'Repítelo');
+        $this->approve()->assertOk();
+
+        $this->assertStringContainsString('"enEjecucion":false', $this->toolResultSentTo($model));
+    }
+
     public function test_a_model_failure_after_approving_keeps_the_decision_and_the_answer_continues(): void
     {
         Queue::fake();
@@ -331,15 +416,15 @@ class PlanApprovalTest extends TestCase
         Exceptions::fake();
         $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('No pude registrar el plan.'));
         $this->chat($this->conversation, 'Actualiza la web');
-        // La base falla justo al registrar el plan aprobado.
-        DB::statement('drop table planes_ejecucion cascade');
+        // La base falla justo al registrar las etapas del plan aprobado.
+        DB::statement('drop table etapas_ejecucion cascade');
 
         app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
 
         $this->assertSame('No pude registrar el plan.', $this->lastAnswer());
         $result = $this->toolResultSentTo($model);
         $this->assertStringContainsString('falló por un error interno', $result);
-        $this->assertStringNotContainsString('planes_ejecucion', $result);
+        $this->assertStringNotContainsString('etapas_ejecucion', $result);
         Exceptions::assertReported(QueryException::class);
     }
 

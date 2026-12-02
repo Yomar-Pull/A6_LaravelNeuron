@@ -31,9 +31,6 @@ final class ListFilesTool extends StageTool
     {
         $this->authorize($this->name);
         $root = $this->root();
-        if ($root === null) {
-            return $this->refuse($this->name, 'REPOSITORIO_NO_DISPONIBLE', 'La carpeta del repositorio no está en este servidor.');
-        }
         if ($ruta === null || $ruta === '') {
             $this->log($this->name, 'LEIDO');
 
