@@ -99,9 +99,12 @@ class ChatTest extends TestCase
         $proposal = PlanProposal::query()->sole();
         $this->assertSame(['call-1', $plan], [$proposal->accion_id, $proposal->plan]);
         $this->assertSame([['plan', ['id' => $proposal->id]], ['done', ['conversationId' => $proposal->conversacion_id, 'model' => 'fake', 'fallback' => false]]], array_slice($events, -2));
-
-        // Mientras espera la decisión, un mensaje nuevo se rechaza antes de empezar el stream.
-        $this->send('Otra cosa', end($events)[1]['conversationId'])->assertConflict()->assertJsonPath('error.code', 'AWAITING_APPROVAL');
+        // El chat muestra el plan entero, no un resumen.
+        foreach (['web-1', 'Etapa 1: web', '**Agente:** coder', '**Repositorio:** web', '`src/`', '**Acceso:** leer y escribir', 'al aprobar el plan', 'Actualiza el formulario'] as $part) {
+            $this->assertStringContainsString($part, self::answer($events));
+        }
+        // Al recargar, el plan sigue a la vista.
+        $this->assertSame(self::answer($events), $this->getJson("/api/conversations/{$proposal->conversacion_id}/messages")->json('data.1.content'));
     }
     public function test_a_model_failure_after_the_stream_started_arrives_as_an_error_event_and_frees_the_conversation(): void
     {
@@ -109,10 +112,13 @@ class ChatTest extends TestCase
 
         $events = self::events($this->send('Hola'));
 
-        $this->assertSame(['error', ['code' => 'AI_PROVIDER_ERROR', 'message' => 'El agente no pudo completar la respuesta.']], end($events));
+        $conversation = Conversation::query()->sole();
+        $this->assertSame(['error', ['code' => 'AI_PROVIDER_ERROR', 'message' => 'El agente no pudo completar la respuesta.', 'conversationId' => $conversation->id]], end($events));
         $model->addResponses(new AssistantMessage('Ahora sí'));
-        $retry = self::events($this->send('Hola de nuevo', Conversation::query()->sole()->id));
+        $retry = self::events($this->send('Hola', $conversation->id));
         $this->assertSame('done', end($retry)[0]);
+        // El mensaje que falló no quedó guardado: reintentarlo no lo duplica.
+        $this->assertSame(['Hola', 'Ahora sí'], array_column($this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'), 'content'));
     }
     public function test_without_an_ai_key_the_user_is_told_before_the_stream_and_no_conversation_is_left(): void
     {

@@ -3,16 +3,20 @@
 namespace Tests\Feature\Agent;
 
 use App\Enums\StageStatus;
+use App\Models\Agent;
 use App\Models\AgentMessage;
 use App\Models\Conversation;
 use App\Models\ExecutionStage;
+use App\Models\Permission;
 use App\Models\PlanProposal;
 use App\Models\Repository;
+use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Agent\AgentLimitReached;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\RunContext;
+use App\Services\Plans\PermissionCatalog;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
@@ -23,6 +27,7 @@ use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Tools\ToolCall;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
@@ -76,7 +81,7 @@ class AgentLimitsTest extends TestCase
 
         $events = $this->chat('Hazlo');
 
-        $this->assertSame(['error', ['code' => 'AGENT_NOT_AUTHORIZED', 'message' => 'Se detuvo al agente: pidió 2 veces algo que no está permitido.']], end($events));
+        $this->assertSame(['error', ['code' => 'AGENT_NOT_AUTHORIZED', 'message' => 'Se detuvo al agente: pidió 2 veces algo que no está permitido.', 'conversationId' => $this->conversation->id]], end($events));
         $model->assertCallCount(2);
         $this->assertSame(0, PlanProposal::query()->count());
     }
@@ -142,6 +147,37 @@ class AgentLimitsTest extends TestCase
         $this->postJson('/api/plans/'.PlanProposal::query()->sole()->id.'/reject', ['reason' => 'Otro día'])
             ->assertOk()
             ->assertJsonPath('data.status', 'rejected');
+    }
+
+    public function test_a_message_that_discards_a_plan_starts_the_count_again_and_is_not_a_failed_step(): void
+    {
+        $model = $this->fakeModel($this->plan('ajeno'), $this->plan('api'), $this->plan('ajeno'), new AssistantMessage('Entendido.'));
+        $this->chat('Hazlo');
+
+        $events = $this->chat('Cámbialo');
+
+        $this->assertSame('done', end($events)[0]);
+        $model->assertCallCount(4);
+        // Solo el plan que Laravel rechazó es un paso fallido; el que descartó el usuario no.
+        $this->assertSame(['plan_rejected'], array_column(array_column($events, 1), 'type'));
+    }
+
+    #[TestWith(['plan.create'])]
+    #[TestWith(['repository.write'])]
+    public function test_asking_twice_without_the_permission_stops_the_chat(string $permission): void
+    {
+        Permission::query()->where('name', $permission)->sole()->roles()->detach();
+        if ($permission === 'plan.create') {
+            // Le queda otro repositorio donde proponer, así que la herramienta sigue disponible.
+            $role = Role::factory()->create()->allow(...array_keys(PermissionCatalog::PERMISSIONS));
+            $role->agents()->attach(Agent::query()->where('slug', 'coder')->value('id'));
+            User::query()->whereKey($this->conversation->user_id)->sole()->repositories()->sync([Repository::query()->where('slug', 'web')->value('id') => ['role_id' => $role->id]]);
+        }
+        $this->fakeModel($this->plan('api'), $this->plan('api'), new AssistantMessage('no debería llegar'));
+
+        $events = $this->chat('Hazlo');
+
+        $this->assertSame('AGENT_NOT_AUTHORIZED', end($events)[1]['code']);
     }
 
     public function test_a_stage_that_asks_twice_for_something_not_allowed_fails_without_retries(): void

@@ -526,17 +526,21 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const last = events[events.length - 1];",
                   "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
                   "pm.test('200 y termina con done', () => {",
                   "    pm.response.to.have.status(200);",
                   "    pm.expect(last.event).to.eql('done');",
                   "});",
-                  "pm.collectionVariables.set('conversationId', last.data.conversationId);"
+                  "if (last.data.conversationId) pm.collectionVariables.set('conversationId', last.data.conversationId);"
                 ]
               }
             }
@@ -590,10 +594,14 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const last = events[events.length - 1];",
                   "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
                   "pm.test('200 y termina con done', () => {",
@@ -714,10 +722,14 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const last = events[events.length - 1];",
                   "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
                   "pm.test('200 y termina con done', () => {",
@@ -727,60 +739,6 @@
                   "const plan = events.find(e => e.event === 'plan');",
                   "pm.test('el plan espera tu aprobación', () => pm.expect(plan, 'el modelo no propuso el plan: repite el mensaje o aclara').to.be.an('object'));",
                   "if (plan) pm.collectionVariables.set('planId', plan.data.id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Un mensaje mientras el plan espera",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/chat",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "chat"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"message\": \"¿Y ahora?\",\n  \"conversationId\": \"{{conversationId}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('409', () => pm.response.to.have.status(409));",
-                  "pm.test('código AWAITING_APPROVAL', () => pm.expect(pm.response.json().error.code).to.eql('AWAITING_APPROVAL'));"
                 ]
               }
             }
@@ -1040,17 +998,21 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const last = events[events.length - 1];",
                   "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
                   "pm.test('200 y termina con done', () => {",
                   "    pm.response.to.have.status(200);",
                   "    pm.expect(last.event).to.eql('done');",
                   "});",
-                  "pm.collectionVariables.set('conversationRechazo', last.data.conversationId);",
+                  "if (last.data.conversationId) pm.collectionVariables.set('conversationRechazo', last.data.conversationId);",
                   "const plan = events.find(e => e.event === 'plan');",
                   "pm.test('el plan espera tu aprobación', () => pm.expect(plan, 'el modelo no propuso el plan: repite el mensaje o aclara').to.be.an('object'));",
                   "if (plan) pm.collectionVariables.set('planRechazo', plan.data.id);"
@@ -1320,10 +1282,14 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const last = events[events.length - 1];",
                   "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
                   "pm.test('200 y termina con done', () => {",
@@ -1390,10 +1356,14 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los eventos del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const last = events[events.length - 1];",
                   "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));",
                   "pm.test('200 y termina con done', () => {",
@@ -1849,10 +1819,14 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los server-sent events del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const deltas = events.filter(e => e.event === 'delta');",
                   "const done = events[events.length - 1];",
                   "pm.test('200 en text/event-stream', () => {",
@@ -1864,7 +1838,7 @@
                   "    pm.expect(done.event).to.eql('done');",
                   "    pm.expect(done.data.conversationId).to.be.a('string');",
                   "});",
-                  "pm.collectionVariables.set('conversationFront', done.data.conversationId);",
+                  "if (done.data.conversationId) pm.collectionVariables.set('conversationFront', done.data.conversationId);",
                   "console.log('Respuesta:', deltas.map(e => e.data.text).join(''));"
                 ]
               }
@@ -1919,10 +1893,14 @@
                 "type": "text/javascript",
                 "exec": [
                   "// Los server-sent events del chat, en orden: bloques `event:` / `data:` separados por una línea en blanco.",
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const deltas = events.filter(e => e.event === 'delta');",
                   "const done = events[events.length - 1];",
                   "pm.test('200 y termina en la misma conversación', () => {",
@@ -2226,10 +2204,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const texto = events.filter(e => e.event === 'delta').map(e => e.data.text).join('');",
                   "console.log('Respuesta:', texto);",
                   "pm.test('200 y termina con done', () => {",
@@ -2337,10 +2319,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const texto = events.filter(e => e.event === 'delta').map(e => e.data.text).join('');",
                   "console.log('Respuesta:', texto);",
                   "pm.test('200 y termina con done', () => {",
@@ -2400,10 +2386,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const events = pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "// Si falla antes de empezar, el chat responde un error JSON y no eventos.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
                   "    const [event, data] = block.split('\\n');",
                   "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
                   "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
                   "const texto = events.filter(e => e.event === 'delta').map(e => e.data.text).join('');",
                   "console.log('Respuesta:', texto);",
                   "pm.test('200 y termina con done', () => {",

@@ -38,6 +38,27 @@ class PlanProposal extends Model
         return $this->belongsTo(Conversation::class, 'conversacion_id');
     }
 
+    /** El plan entero en Markdown, como se ve en el chat: cada etapa con todos sus datos. */
+    public function text(): string
+    {
+        $parts = ["## Plan propuesto: {$this->pipeline_id}"];
+        foreach ($this->plan['stages'] ?? [] as $index => $stage) {
+            $after = $stage['dependsOn'] ?? [];
+            $parts[] = '### Etapa '.($index + 1).": {$stage['id']}";
+            $parts[] = implode("\n", [
+                "- **Agente:** {$stage['agent']}",
+                "- **Repositorio:** {$stage['repository']}",
+                '- **Acceso:** '.(($stage['access'] ?? 'escribir') === 'leer' ? 'solo leer' : 'leer y escribir'),
+                '- **Rutas:** '.implode(', ', array_map(fn (string $path) => "`{$path}`", $stage['paths'] ?? [])),
+                '- **Empieza:** '.($after === [] ? 'al aprobar el plan' : 'cuando termine '.implode(', ', $after)),
+            ]);
+            $parts[] = "**Tarea:**\n\n{$stage['prompt']}";
+        }
+        $parts[] = 'Apruébalo para ejecutarlo, recházalo o escribe qué quieres cambiar.';
+
+        return implode("\n\n", $parts);
+    }
+
     /** El plan registrado al aprobarlo, con sus etapas; null mientras no se aprobó. */
     public function execution(): ?ExecutionPlan
     {

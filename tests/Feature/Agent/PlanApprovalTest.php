@@ -176,16 +176,51 @@ class PlanApprovalTest extends TestCase
         $this->assertStringContainsString('APROBACION_NO_AUTORIZADA', $this->toolResultSentTo($model));
     }
 
-    public function test_a_new_message_while_a_plan_waits_is_rejected(): void
+    public function test_a_new_message_while_a_plan_waits_discards_it_and_the_agent_replans(): void
     {
-        $model = $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('no debería llegar'));
+        $model = $this->fakeModel(
+            $this->proposes($this->plan()),
+            new ToolCallMessage(null, [new ToolCall('registrar_plan', 'call-2', ['pipelineId' => 'web-2'] + $this->plan())]),
+        );
+        $this->chat($this->conversation, 'Actualiza la web');
+        $first = $this->pending();
+
+        $events = $this->chat($this->conversation, 'Apruebo, pero primero la API');
+
+        // El mensaje no aprueba nada: el plan se descarta con esa indicación y queda otro esperando.
+        $this->assertSame([PlanProposalStatus::Rejected, 'Apruebo, pero primero la API'], [$first->refresh()->estado, $first->motivo]);
+        $this->assertSame('web-2', $this->pending()->pipeline_id);
+        $this->assertContains(['plan', ['id' => $this->pending()->id]], $events);
+        $this->assertSame(0, ExecutionPlan::query()->count());
+        $this->assertStringContainsString('Apruebo, pero primero la API', $this->toolResultSentTo($model));
+        $messages = $this->getJson("/api/conversations/{$this->conversation->id}/messages")->json('data');
+        $this->assertSame(['user', 'assistant', 'user', 'assistant'], array_column($messages, 'role'));
+        $this->assertSame('Apruebo, pero primero la API', $messages[2]['content']);
+    }
+
+    public function test_a_long_message_can_discard_a_plan(): void
+    {
+        $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('Entendido.'));
+        $this->chat($this->conversation, 'Actualiza la web');
+        $long = str_repeat('a', 5000);
+
+        $this->assertSame('Entendido.', self::answer($this->chat($this->conversation, $long)));
+
+        $this->assertSame(PlanProposalStatus::Rejected, PlanProposal::query()->sole()->estado);
+        $this->assertSame($long, $this->getJson("/api/conversations/{$this->conversation->id}/messages")->json('data.2.content'));
+    }
+
+    public function test_a_model_failure_after_discarding_a_plan_leaves_the_conversation_usable(): void
+    {
+        $model = $this->fakeModel($this->proposes($this->plan()));
         $this->chat($this->conversation, 'Actualiza la web');
 
-        $this->postJson('/api/chat', ['message' => '¿Y ahora?', 'conversationId' => $this->conversation->id])
-            ->assertConflict()
-            ->assertJsonPath('error.message', 'La conversación espera que apruebes o rechaces el plan propuesto.');
+        $failed = self::events($this->postJson('/api/chat', ['message' => 'Cámbialo', 'conversationId' => $this->conversation->id]));
 
-        $model->assertCallCount(1);
+        $this->assertSame('error', end($failed)[0]);
+        $this->assertSame(PlanProposalStatus::Rejected, PlanProposal::query()->sole()->estado);
+        $model->addResponses(new AssistantMessage('Ahora sí.'));
+        $this->assertSame('Ahora sí.', self::answer($this->chat($this->conversation, 'Sigue')));
     }
 
     public function test_a_decision_without_anything_pending_is_rejected(): void

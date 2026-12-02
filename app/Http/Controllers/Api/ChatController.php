@@ -25,18 +25,19 @@ use Throwable;
  *
  * | Evento     | Datos              |                                                              |
  * |------------|--------------------|--------------------------------------------------------------|
- * | `delta`  | `text`             | un trozo de la respuesta, en orden                                  |
+ * | `delta`  | `text`             | un trozo de la respuesta, en orden; un plan propuesto va entero    |
  * | `start`  | `conversationId`   | empezó; con ese id se puede detener                                |
  * | `thinking` | `text`           | un trozo de lo que piensa el modelo, si lo comparte                |
  * | `step`   | `type`, `reason`   | `key_switch`: una clave falló y se usa otra; `plan_rejected`        |
  * | `plan`   | `id`               | el agente propuso un plan: se pide con GET /api/plans/{id} y se    |
- * |          |                    | aprueba o rechaza; hasta entonces la conversación espera           |
+ * |          |                    | aprueba o rechaza; otro mensaje lo descarta y pide replantearlo    |
  * | `done`   | `conversationId`,  | terminó y quedó guardada; se envía ese id en el siguiente mensaje. |
  * |          | `model`, `fallback`| el modelo que respondió y si fue una clave de respaldo            |
- * | `error`  | `code`, `message`  | falló después de empezar el stream                                 |
+ * | `error`  | `code`, `message`, | falló después de empezar el stream; el siguiente mensaje sigue en  |
+ * |          | `conversationId`   | esa conversación                                                   |
  *
  * Lo que falla antes de empezar (validación, conversación ajena, sin clave de IA, conversación
- * ocupada o en espera de una decisión) es un error JSON normal (ApiError).
+ * ocupada) es un error JSON normal (ApiError).
  */
 class ChatController extends Controller
 {
@@ -102,12 +103,17 @@ class ChatController extends Controller
         try {
             // El id va primero: con él se puede detener una conversación que recién empieza.
             self::event('start', ['conversationId' => $conversation->id]);
+            $hasText = false;
             foreach ($answer as [$name, $data]) {
+                $hasText = $hasText || $name === 'delta';
                 self::event($name, $data);
             }
             $result = $answer->getReturn();
             foreach ($result->pendingApprovals as $approval) {
                 if ($approval['planId'] !== null) {
+                    // El plan entero también va en texto: se ve aunque el frontend no tenga tarjetas de plan.
+                    self::event('delta', ['text' => ($hasText ? "\n\n" : '').$approval['texto']]);
+                    $hasText = true;
                     self::event('plan', ['id' => $approval['planId']]);
                 }
             }
@@ -119,7 +125,8 @@ class ChatController extends Controller
             if (! $exception instanceof AgentTurnFailed && ! $exception instanceof TurnStopped && ! $exception instanceof AgentLimitReached) {
                 report($exception);
             }
-            self::event('error', ApiError::describe($exception)['error']);
+            // Con la conversación, reintentar el mensaje sigue en ella y no abre otra.
+            self::event('error', [...ApiError::describe($exception)['error'], 'conversationId' => $conversation->id]);
         }
     }
 

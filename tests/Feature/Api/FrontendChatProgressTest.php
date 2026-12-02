@@ -94,7 +94,7 @@ class FrontendChatProgressTest extends TestCase
 
         $events = self::events($this->chat('Hola', $conversation->id));
 
-        $this->assertSame(['error', ['code' => 'REPLY_STOPPED', 'message' => 'Respuesta detenida.']], end($events));
+        $this->assertSame(['error', ['code' => 'REPLY_STOPPED', 'message' => 'Respuesta detenida.', 'conversationId' => Conversation::query()->latest('updated_at')->value('id')]], end($events));
         $this->assertSame(1, $calls);
         $this->fakeModel(new AssistantMessage('Sigo aquí'));
         $this->assertSame('Sigo aquí', self::text(self::events($this->chat('¿Sigues?', $conversation->id)), 'delta'));
