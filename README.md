@@ -127,7 +127,7 @@ Errores más comunes: empresa desconocida o sin header, 404 `TENANT_NOT_FOUND`; 
 `NO_AI_CREDENTIALS`; conversación ocupada, 409 `CONVERSATION_BUSY`; plan ya decidido, 409
 `PLAN_NOT_PENDING`.
 
-Un plan propuesto se ve escrito en el chat, además del evento `plan`. Mientras espera, otro mensaje no
+Un plan propuesto se anuncia en el chat, además del evento `plan`. Mientras espera, otro mensaje no
 bloquea la conversación: descarta ese plan y el agente recibe el mensaje para replantearlo. Un mensaje
 nunca aprueba; solo `POST /api/plans/{id}/approve`.
 
