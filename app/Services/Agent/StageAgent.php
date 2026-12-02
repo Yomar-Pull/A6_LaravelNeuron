@@ -9,6 +9,7 @@ use App\Models\ExecutionStage;
 use App\Services\Agent\Tools\StageCommandTool;
 use App\Services\Agent\Tools\StageNotCompletedTool;
 use App\Services\Agent\Tools\StageTool;
+use App\Services\Plans\PlanInterruptions;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\Nodes\ChatNode;
 use NeuronAI\Chat\History\EloquentMessageStore;
@@ -45,7 +46,7 @@ final readonly class StageAgent
         $agent = Agent::make()
             ->setThreadId($stage->getKey())
             // Si interrumpen el plan, la llamada al modelo se corta y no se prueba otra clave.
-            ->setAiProvider($this->providers->for($userId, $stage->interrupted(...)))
+            ->setAiProvider($this->providers->for($userId, fn (): bool => PlanInterruptions::announced($stage->plan_id)))
             ->setInstructions($this->instructionsFor($stage, $commands->menu()))
             ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
             ->setPersistence(new EloquentPersistence(AgentRun::class))

@@ -63,6 +63,8 @@ final class PlanExecution
                 ->whereIn('estado', [StageStatus::Pending, StageStatus::Queued, StageStatus::Running, StageStatus::Retrying])
                 ->update(['estado' => StageStatus::Cancelled, 'terminada_en' => now(), 'proximo_reintento_en' => null]);
         });
+        // Después de guardarlo: una etapa que ve el aviso tiene que encontrarse ya cancelada en la base.
+        PlanInterruptions::announce($plan->id);
     }
     /** Empieza un intento de la etapa; false si se canceló antes de empezar. */
     public function begin(ExecutionStage $stage): bool

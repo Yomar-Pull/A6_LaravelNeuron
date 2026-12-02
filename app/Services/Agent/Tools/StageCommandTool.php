@@ -5,6 +5,7 @@ namespace App\Services\Agent\Tools;
 use App\Services\Agent\StageInterrupted;
 use App\Services\Agent\StagePermissionRevoked;
 use App\Services\Plans\PlanCatalog;
+use App\Services\Plans\PlanInterruptions;
 use App\Services\Plans\ProtectedFiles;
 use App\Services\Plans\RepositoryPaths;
 use FilesystemIterator;
@@ -202,7 +203,7 @@ final class StageCommandTool extends StageTool
             $process->ensureNotTimedOut();
             if (microtime(true) - $checked >= 0.5) {
                 $checked = microtime(true);
-                if ($this->stage->interrupted()) {
+                if (PlanInterruptions::announced($this->stage->plan_id)) {
                     $process->stop(2);
                     $this->log($name, 'INTERRUMPIDO');
 

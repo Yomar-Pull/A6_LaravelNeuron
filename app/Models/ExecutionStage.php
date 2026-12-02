@@ -25,14 +25,6 @@ class ExecutionStage extends Model
             'terminada_en' => 'datetime',
         ];
     }
-    /**
-     * Si interrumpieron su plan. Se pregunta a la base: quien ejecuta la etapa tiene una copia leída
-     * antes, y lo consulta cada medio segundo mientras espera al modelo o a un comando.
-     */
-    public function interrupted(): bool
-    {
-        return self::query()->whereKey($this->getKey())->where('estado', StageStatus::Cancelled)->exists();
-    }
     /** @return BelongsTo<ExecutionPlan, $this> */
     public function plan(): BelongsTo
     {

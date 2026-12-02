@@ -42,15 +42,20 @@ class ParallelWorkersTest extends TestCase
         $prefix = 'a6-prueba-'.Str::lower(Str::random(8)).':';
         config([
             'queue.default' => 'redis',
+            'cache.default' => 'redis',
             'database.redis.default.database' => 9,
+            'database.redis.cache.database' => 9,
             'database.redis.options.prefix' => $prefix,
         ]);
         app('redis')->purge('default');
+        app('redis')->purge('cache');
         $this->env = [
             'QUEUE_CONNECTION' => 'redis',
             'REDIS_DB' => '9',
             'REDIS_PREFIX' => $prefix,
-            'CACHE_STORE' => 'array',
+            // El aviso de interrupción llega a los workers por el caché: el mismo Redis de prueba.
+            'CACHE_STORE' => 'redis',
+            'REDIS_CACHE_DB' => '9',
         ];
         $this->seedAndEnterYomar();
     }

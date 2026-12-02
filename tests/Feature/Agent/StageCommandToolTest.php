@@ -20,11 +20,11 @@ use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanValidator;
 use Closure;
-use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Cache\Events\CacheMissed;
 use Illuminate\Process\FakeProcessDescription;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use LogicException;
@@ -377,8 +377,8 @@ class StageCommandToolTest extends TestCase
         ]]]);
         // El plan se interrumpe con el comando ya corriendo: la primera vez que la herramienta pregunta por él.
         $interrupted = false;
-        DB::listen(function (QueryExecuted $query) use (&$interrupted) {
-            if (! $interrupted && str_starts_with($query->sql, 'select exists') && in_array(StageStatus::Cancelled->value, $query->bindings, true)) {
+        Event::listen(function (CacheMissed $missed) use (&$interrupted) {
+            if (! $interrupted && str_starts_with($missed->key, 'plan.interrumpido.')) {
                 $interrupted = true;
                 app(PlanExecution::class)->cancel(ExecutionPlan::query()->sole());
             }

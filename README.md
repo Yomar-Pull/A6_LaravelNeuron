@@ -202,6 +202,8 @@ códigos de rechazo y huella). Cambia la herramienta:
   Si el dueño interrumpe el plan, lo terminado se conserva, no empieza nada más y la llamada al
   modelo o el comando de las etapas que estaban corriendo se corta en menos de un segundo, sin
   reintentos.
+  Las etapas se enteran por un aviso en el caché (Redis, `PlanInterruptions`) que miran dos veces
+  por segundo, sin consultar la base.
 - **Agente de la etapa** (`StageAgent`): hilo propio con el id de la etapa, instrucciones de
   `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Sus
   herramientas son las de lectura y `ejecutar_comando`.
