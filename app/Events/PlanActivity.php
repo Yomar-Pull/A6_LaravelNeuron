@@ -54,10 +54,10 @@ final class PlanActivity implements ShouldBroadcastNow, ShouldRescue
     {
         $plan = $this->event->stage->plan;
 
-        return PlanProposal::query()
+        return once(fn () => PlanProposal::query()
             ->where('conversacion_id', $plan->conversacion_id)
             ->where('pipeline_id', $plan->pipeline_id)
             ->latest('id')
-            ->value('id');
+            ->value('id'));
     }
 }
