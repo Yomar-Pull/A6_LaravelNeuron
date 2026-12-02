@@ -2,8 +2,6 @@
 
 namespace App\Services\Agent\Tools;
 
-use App\Enums\TenantStatus;
-use App\Enums\UserStatus;
 use App\Models\User;
 use App\Services\Agent\RunContext;
 use App\Services\Plans\Catalog;
@@ -83,7 +81,7 @@ final class ExecutionPlanTool extends Tool
     public function __invoke(): ToolOutput|string
     {
         if (! $this->userIsActive()) {
-            return self::failure('USUARIO_INACTIVO', 'El usuario ya no está activo en este tenant.');
+            return self::failure('USUARIO_INACTIVO', 'El usuario ya no está activo en esta empresa.');
         }
         $plan = $this->getInputs();
         try {
@@ -108,16 +106,11 @@ final class ExecutionPlanTool extends Tool
     }
     private function currentCatalog(): Catalog
     {
-        return $this->catalog->for($this->context->tenantId, $this->context->userId);
+        return $this->catalog->for($this->context->userId);
     }
     private function userIsActive(): bool
     {
-        return User::query()
-            ->whereKey($this->context->userId)
-            ->where('tenant_id', $this->context->tenantId)
-            ->where('estado', UserStatus::Active)
-            ->whereHas('tenant', fn ($tenant) => $tenant->where('estado', TenantStatus::Active))
-            ->exists();
+        return User::query()->find($this->context->userId)?->isActive() ?? false;
     }
     /** @param  array<string, mixed>|null  $details */
     private static function failure(string $code, string $message, ?array $details = null): ToolOutput

@@ -2,6 +2,7 @@
 
 namespace App\Http;
 
+use App\Exceptions\TenantNotFound;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
@@ -9,7 +10,6 @@ use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\NoPendingApproval;
 use App\Services\Plans\PlanNotApprovable;
 use App\Services\Plans\PlanNotPending;
-use App\Tenancy\TenantNotFound;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;

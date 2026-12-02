@@ -8,7 +8,7 @@ use Illuminate\Auth\Access\Response;
 
 /**
  * Una memoria es solo de su usuario. A cualquier otro se le responde 404, como si no existiera (igual
- * que ConversationPolicy y PlanProposalPolicy). El tenant ya lo filtran la ruta y el modelo.
+ * que ConversationPolicy y PlanProposalPolicy). La empresa ya la separa su base de datos.
  */
 final class MemoryPolicy
 {

@@ -8,55 +8,56 @@ use App\Models\Repository;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
-use Laravel\Passport\ClientRepository;
 
+/**
+ * Dos empresas de prueba (contraseña de todos: `password`): demo y luis en "yomar", otro en
+ * "otro-tenant". Crear la empresa crea su base; lo que va dentro de `run()` se guarda en ella.
+ */
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Dos tenants para probar el aislamiento (contraseña de todos: `password`): demo y luis en
-     * "yomar", otro en "otro-tenant". Cada cuenta es de un solo tenant.
-     */
     public function run(): void
     {
-        $yomar = Tenant::factory()->create(['slug' => 'yomar', 'nombre' => 'Yomar']);
-        $otro = Tenant::factory()->create(['slug' => 'otro-tenant', 'nombre' => 'Otro tenant']);
+        if (Tenant::query()->whereKey('yomar')->doesntExist()) {
+            $this->createTenant('yomar', 'Yomar')->run($this->seedYomar(...));
+        }
+        if (Tenant::query()->whereKey('otro-tenant')->doesntExist()) {
+            $this->createTenant('otro-tenant', 'Otro tenant')
+                ->run(fn () => User::factory()->create(['name' => 'Otro Usuario', 'email' => 'otro@example.com']));
+        }
+    }
 
-        $demo = User::factory()->for($yomar)->create(['name' => 'Demo User', 'email' => 'demo@example.com']);
-        $luis = User::factory()->for($yomar)->create(['name' => 'Luis', 'email' => 'luis@example.com']);
-        User::factory()->for($otro)->create(['name' => 'Otro Usuario', 'email' => 'otro@example.com']);
+    /** `migrate:fresh` vacía la lista de empresas pero no borra sus bases: si quedó una, se borra antes. */
+    private function createTenant(string $id, string $name): Tenant
+    {
+        $orphan = new Tenant(['id' => $id]);
+        if ($orphan->database()->manager()->databaseExists($orphan->database()->getName())) {
+            $orphan->database()->manager()->deleteDatabase($orphan);
+        }
 
-        $this->seedPermissions($yomar, $demo, $luis);
-
-        // Cliente de los tokens personales que emite POST /api/v1/auth/login.
-        app(ClientRepository::class)->createPersonalAccessGrantClient('api');
+        return Tenant::create(['id' => $id, 'nombre' => $name]);
     }
 
     /**
-     * T04 en "yomar": el rol dev da el agente coder y el repo api; demo solo tiene el rol; luis tiene el
-     * rol y además el repo web directo (puede coder→api y coder→web). El agente revisor no lo tiene nadie.
+     * El rol dev da el agente coder y el repo api; demo solo tiene el rol; luis tiene el rol y además el
+     * repo web directo (puede coder→api y coder→web). El agente revisor no lo tiene nadie.
      */
-    private function seedPermissions(Tenant $tenant, User $demo, User $luis): void
+    private function seedYomar(): void
     {
-        $dev = Role::factory()->for($tenant)->create(['slug' => 'dev', 'nombre' => 'Desarrollo']);
-        $coder = Agent::factory()->for($tenant)->create(['slug' => 'coder', 'descripcion' => 'Implementa cambios de código y sus pruebas.']);
-        Agent::factory()->for($tenant)->create(['slug' => 'revisor', 'descripcion' => 'Revisa cambios sin modificarlos.']);
-        $api = Repository::factory()->for($tenant)->create(['slug' => 'api', 'github' => 'yomar/api', 'ruta_raiz' => '/repos/yomar/api']);
-        $web = Repository::factory()->for($tenant)->create(['slug' => 'web', 'github' => 'yomar/web', 'ruta_raiz' => '/repos/yomar/web']);
+        $demo = User::factory()->create(['name' => 'Demo User', 'email' => 'demo@example.com']);
+        $luis = User::factory()->create(['name' => 'Luis', 'email' => 'luis@example.com']);
+
+        $dev = Role::factory()->create(['slug' => 'dev', 'nombre' => 'Desarrollo']);
+        $coder = Agent::factory()->create(['slug' => 'coder', 'descripcion' => 'Implementa cambios de código y sus pruebas.']);
+        Agent::factory()->create(['slug' => 'revisor', 'descripcion' => 'Revisa cambios sin modificarlos.']);
+        $api = Repository::factory()->create(['slug' => 'api', 'github' => 'yomar/api', 'ruta_raiz' => '/repos/yomar/api']);
+        $web = Repository::factory()->create(['slug' => 'web', 'github' => 'yomar/web', 'ruta_raiz' => '/repos/yomar/web']);
 
         $demo->roles()->attach($dev);
         $luis->roles()->attach($dev);
 
-        // Sin eventos de modelo (WithoutModelEvents) el tenant no se toma del contexto: va explícito.
-        foreach ([
-            ['rol_id' => $dev->id, 'agente_id' => $coder->id],
-            ['rol_id' => $dev->id, 'repositorio_id' => $api->id],
-            ['user_id' => $luis->id, 'repositorio_id' => $web->id],
-        ] as $grant) {
-            Permission::forceCreate(['tenant_id' => $tenant->id, ...$grant]);
-        }
+        Permission::create(['rol_id' => $dev->id, 'agente_id' => $coder->id]);
+        Permission::create(['rol_id' => $dev->id, 'repositorio_id' => $api->id]);
+        Permission::create(['user_id' => $luis->id, 'repositorio_id' => $web->id]);
     }
 }

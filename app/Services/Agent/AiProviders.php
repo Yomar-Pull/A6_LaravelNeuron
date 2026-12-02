@@ -9,7 +9,6 @@ use NeuronAI\Providers\AIProviderInterface;
 /**
  * El proveedor de IA de un usuario, con SU clave. Se crea uno nuevo por agente: un mismo worker corre
  * una tras otra etapas de usuarios distintos, y ninguna reusa el proveedor ni la clave de la anterior.
- * La clave se busca en el tenant del contexto.
  */
 final readonly class AiProviders
 {

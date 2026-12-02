@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Frontend;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Frontend\UserResource;
 use App\Models\User;
-use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -18,8 +17,8 @@ use Illuminate\Validation\ValidationException;
  */
 class AuthController extends Controller
 {
-    /** Un usuario de otro tenant recibe el mismo error que una contraseña incorrecta. */
-    public function login(Request $request, TenantContext $context): JsonResponse
+    /** Busca al usuario en la base de la empresa: uno de otra empresa no existe aquí. */
+    public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'email' => ['required', 'string', 'email'],
@@ -31,7 +30,7 @@ class AuthController extends Controller
         $valid = $guard->validate(['email' => $validated['email'], 'password' => $validated['password']]);
         /** @var User|null $user */
         $user = $guard->getLastAttempted();
-        if (! $valid || $user?->tenant_id !== $context->id()) {
+        if (! $valid) {
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
 

@@ -8,7 +8,7 @@ use Illuminate\Auth\Access\Response;
 
 /**
  * Un plan es de quien es dueño de su conversación. A cualquier otro se le responde 404, como si no
- * existiera (igual que ConversationPolicy). El tenant ya lo filtran la ruta y el modelo.
+ * existiera (igual que ConversationPolicy). La empresa ya la separa su base de datos.
  */
 final class PlanProposalPolicy
 {

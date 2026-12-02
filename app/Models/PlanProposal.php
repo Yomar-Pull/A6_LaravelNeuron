@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\PlanProposalStatus;
-use App\Models\Concerns\BelongsToTenant;
 use Database\Factories\PlanProposalFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class PlanProposal extends Model
 {
     /** @use HasFactory<PlanProposalFactory> */
-    use BelongsToTenant, HasFactory;
+    use HasFactory;
 
     protected $table = 'planes_propuestos';
 

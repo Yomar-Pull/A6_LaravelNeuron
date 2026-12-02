@@ -14,17 +14,18 @@ use App\Http\Controllers\Frontend\MemoryController as FrontendMemoryController;
 use App\Http\Controllers\Frontend\PlanController as FrontendPlanController;
 use App\Http\Controllers\Frontend\StatusController as FrontendStatusController;
 use Illuminate\Support\Facades\Route;
+use Stancl\Tenancy\Middleware\InitializeTenancyByRequestData;
 
 /*
  * Contrato del frontend compartido con A5 (docs/api.md de ese repo): el mismo frontend habla con las
  * dos alternativas. El tenant viaja en el header `X-Tenant` y los errores tienen el formato
  * `{"error": {"code", "message"}}` (FrontendError). Usa los mismos servicios que /api/v1.
  */
-Route::middleware('tenant.header')->name('frontend.')->group(function () {
+Route::middleware(InitializeTenancyByRequestData::class)->name('frontend.')->group(function () {
     Route::get('/status', FrontendStatusController::class)->name('status');
     Route::post('/auth/login', [FrontendAuthController::class, 'login'])->middleware('throttle:login')->name('auth.login');
 
-    Route::middleware('auth:api')->group(function () {
+    Route::middleware(['auth:api', 'account.active'])->group(function () {
         Route::post('/auth/logout', [FrontendAuthController::class, 'logout'])->name('auth.logout');
         Route::get('/me', [FrontendAuthController::class, 'me'])->name('me');
         Route::get('/me/memories', [FrontendMemoryController::class, 'index'])->name('memories.index');

@@ -2,8 +2,8 @@
 
 namespace App\Providers;
 
+use App\Exceptions\TenantNotFound;
 use App\Jobs\CreatePassportClient;
-use App\Tenancy\TenantNotFound;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;

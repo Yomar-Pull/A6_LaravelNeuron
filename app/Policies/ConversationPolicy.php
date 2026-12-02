@@ -7,7 +7,7 @@ use App\Models\User;
 use Illuminate\Auth\Access\Response;
 
 /**
- * El tenant ya lo filtran la ruta y el modelo (BelongsToTenant); aquí se decide la propiedad: dentro
+ * La empresa ya la separa su base de datos; aquí se decide la propiedad: dentro
  * del tenant, una conversación solo existe para su dueño. A otro miembro se le responde 404 como si no
  * existiera, para no revelar qué identificadores son válidos.
  */

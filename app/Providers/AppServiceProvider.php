@@ -2,7 +2,6 @@
 
 namespace App\Providers;
 
-use App\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -16,9 +15,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // Un tenant por petición (o por trabajo en cola), nunca compartido entre ellas.
-        $this->app->scoped(TenantContext::class);
-
         // Sin OAuth por ahora: ni /oauth/* ni páginas; Passport solo emite y valida los tokens de la API.
         Passport::ignoreRoutes();
     }

@@ -1,14 +1,14 @@
 <?php
 
+use App\Exceptions\TenantNotFound;
 use App\Http\FrontendError;
-use App\Http\Middleware\EnsureTenantFromHeader;
+use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureTenantMember;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
 use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\NoPendingApproval;
-use App\Tenancy\TenantNotFound;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -27,10 +27,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Laravel no tiene página de login: a un invitado se le responde 401, no se le redirige.
         $middleware->redirectGuestsTo(fn () => null);
-        $middleware->alias(['tenant.member' => EnsureTenantMember::class, 'tenant.header' => EnsureTenantFromHeader::class]);
+        $middleware->alias(['tenant.member' => EnsureTenantMember::class, 'account.active' => EnsureActiveAccount::class]);
         // El tenant se fija antes de resolver {conversation} y demás modelos de la ruta.
         $middleware->prependToPriorityList(SubstituteBindings::class, EnsureTenantMember::class);
-        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureTenantFromHeader::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureActiveAccount::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // La API responde siempre JSON (errores de validación, 401, 404…), aunque el cliente no envíe
