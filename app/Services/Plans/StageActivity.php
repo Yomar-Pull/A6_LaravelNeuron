@@ -3,12 +3,8 @@
 namespace App\Services\Plans;
 
 use App\Events\PlanActivity;
-use App\Http\Resources\PlanEventResource;
-use App\Models\Conversation;
 use App\Models\ExecutionStage;
-use App\Models\PlanProposal;
 use App\Models\StageEvent;
-use App\Models\User;
 use App\Services\Agent\KeySwitchChunk;
 use App\Services\Agent\ThinkingTags;
 use Generator;
@@ -126,20 +122,6 @@ final class StageActivity
         ]);
         $event->save();
         $event->setRelation('stage', $stage);
-        $this->notify($stage, $event);
-    }
-
-    private function notify(ExecutionStage $stage, StageEvent $event): void
-    {
-        $plan = $stage->plan;
-        $planId = PlanProposal::query()
-            ->where('conversacion_id', $plan->conversacion_id)
-            ->where('pipeline_id', $plan->pipeline_id)
-            ->latest('id')
-            ->value('id');
-        $owner = User::query()->find(Conversation::query()->whereKey($plan->conversacion_id)->value('user_id'));
-        if ($planId !== null && $owner !== null) {
-            PlanActivity::dispatch($owner, $planId, (new PlanEventResource($event))->resolve());
-        }
+        PlanActivity::dispatch($event);
     }
 }

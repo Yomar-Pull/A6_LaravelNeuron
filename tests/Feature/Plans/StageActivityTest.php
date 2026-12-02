@@ -88,8 +88,22 @@ class StageActivityTest extends TestCase
         $this->startPlan();
 
         Event::assertDispatchedTimes(PlanActivity::class, StageEvent::query()->count());
-        Event::assertDispatched(PlanActivity::class, fn (PlanActivity $event) => $event->planId === $this->proposal->id
+        Event::assertDispatched(PlanActivity::class, fn (PlanActivity $event) => $event->broadcastWith()['planId'] === $this->proposal->id
             && $event->broadcastOn()[0]->name === "private-tenant.{$this->tenant->id}.user.{$this->luis->id}");
+    }
+
+    public function test_without_a_websocket_server_the_activity_is_not_broadcast(): void
+    {
+        Event::fake([PlanActivity::class]);
+        $this->fakeModel(new AssistantMessage('Listo.'));
+        $this->startPlan();
+        $event = new PlanActivity(StageEvent::query()->firstOrFail());
+
+        config(['broadcasting.default' => 'reverb']);
+        $this->assertTrue($event->broadcastWhen());
+
+        config(['broadcasting.default' => 'log']);
+        $this->assertFalse($event->broadcastWhen());
     }
 
     public function test_a_failed_attempt_is_retried_counted_and_then_completes(): void
