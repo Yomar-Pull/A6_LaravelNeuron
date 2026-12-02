@@ -116,6 +116,7 @@ el header `X-Tenant` y los errores son `{"error": {"code", "message", "details?"
 |---|---|
 | `GET /api/status`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me` | Estado, sesión (`{email, password, deviceName}` → `{token, tokenType, expiresAt, user}`) y usuario |
 | `POST /api/chat` | `{message, conversationId?}` → server-sent events: `delta` (trozos de la respuesta), `plan` (id del plan propuesto), `done` (`conversationId`) o `error` (`code`, `message`, `conversationId`) |
+| `POST /api/conversations/{id}/resume` | Continúa la respuesta que cortó un error, desde su último paso guardado: no repite el mensaje ni las herramientas que ya corrieron. Los mismos eventos que el chat; el texto cortado llega otra vez, entero. `409`: `NOTHING_TO_RESUME`, `AWAITING_APPROVAL` o `CONVERSATION_BUSY` (si el proceso murió, hasta que vence el lock) |
 | `GET /api/conversations`, `GET …/{id}/messages`, `DELETE …/{id}` | Historial del usuario (paginado), sus mensajes visibles y el borrado |
 | `GET …/conversations/{id}/plans`, `GET /api/plans/{id}`, `POST /api/plans/{id}/approve\|reject\|cancel` | Planes: verlos, decidirlos e interrumpir uno que está corriendo |
 | `GET/PUT/DELETE /api/me/ai-key` | Clave de IA del usuario: `{key}` al guardar; la respuesta solo dice `{provider, configured, updatedAt}` |

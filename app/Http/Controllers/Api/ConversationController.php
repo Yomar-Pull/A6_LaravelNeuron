@@ -7,6 +7,7 @@ use App\Http\Resources\ConversationResource;
 use App\Models\AgentMessage;
 use App\Models\Conversation;
 use App\Models\PlanProposal;
+use App\Services\Agent\UnfinishedTurn;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -37,7 +38,8 @@ class ConversationController extends Controller
 
     /**
      * Lo que se ve en el chat: los mensajes del usuario y el texto del agente, en orden. De las
-     * herramientas solo se ven los planes propuestos y lo que el usuario respondió al descartarlos.
+     * herramientas solo se ven los planes propuestos y lo que el usuario respondió al descartarlos. Una
+     * respuesta que quedó a medias va al final como `FAILED`: se continúa con `resume`.
      */
     public function messages(Conversation $conversation): JsonResponse
     {
@@ -60,7 +62,27 @@ class ConversationController extends Controller
             ];
         }
 
-        return response()->json(['data' => $visible]);
+        return response()->json(['data' => [...$visible, ...self::unfinished($conversation, array_column($visible, 'id'))]]);
+    }
+
+    /**
+     * @param  list<string>  $shown  los mensajes que ya se ven
+     * @return list<array{id: string, role: string, content: ?string, status: string, createdAt: null}>
+     */
+    private static function unfinished(Conversation $conversation, array $shown): array
+    {
+        $run = UnfinishedTurn::of($conversation);
+        if ($run === null) {
+            return [];
+        }
+        $messages = [];
+        foreach (UnfinishedTurn::question($run) as $question) {
+            if (! in_array($question->getId(), $shown, true)) {
+                $messages[] = ['id' => $question->getId(), 'role' => 'user', 'content' => $question->getContent(), 'status' => 'COMPLETED', 'createdAt' => null];
+            }
+        }
+
+        return [...$messages, ['id' => $run->runId, 'role' => 'assistant', 'content' => '', 'status' => 'FAILED', 'createdAt' => null]];
     }
 
     /** @param  Collection<string, PlanProposal>  $plans  por id de la llamada */

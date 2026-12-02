@@ -11,6 +11,7 @@ use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanRegistry;
 use App\Services\Plans\PlanRejected;
 use App\Services\Plans\PlanValidator;
+use Illuminate\Support\Facades\DB;
 use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolOutput;
 use stdClass;
@@ -89,10 +90,14 @@ final class ExecutionPlanTool extends Tool
         try {
             // El catálogo se vuelve a leer: un permiso quitado mientras se esperaba la aprobación ya no cuenta.
             $validation = $this->validator->validate($plan, $this->currentCatalog(), approving: true);
-            // Idempotente: si el proceso muere después de registrar, al retomar devuelve el mismo registro.
-            $record = $this->registry->register($plan, $validation, $this->context);
-            // También repetible: si el proceso murió después de registrar, no duplica ni reencola etapas.
-            $this->execution->start($record);
+            // Todo o nada: si el proceso muere a mitad, NeuronAI no repite la herramienta, y un plan
+            // registrado sin etapas no correría nunca.
+            $record = DB::transaction(function () use ($plan, $validation) {
+                $record = $this->registry->register($plan, $validation, $this->context);
+                $this->execution->start($record);
+
+                return $record;
+            });
         } catch (PlanRejected $rejection) {
             return self::failure($rejection->errorCode, $rejection->getMessage(), $rejection->details);
         }

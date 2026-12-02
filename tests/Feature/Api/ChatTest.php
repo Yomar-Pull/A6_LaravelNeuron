@@ -5,15 +5,18 @@ namespace Tests\Feature\Api;
 use App\Models\AgentMessage;
 use App\Models\AiKey;
 use App\Models\Conversation;
+use App\Models\Memory;
 use App\Models\PlanProposal;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Agent\ConversationAgent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\Usage;
+use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
 use Tests\Concerns\InteractsWithTenants;
@@ -120,6 +123,106 @@ class ChatTest extends TestCase
         // El mensaje que falló no quedó guardado: reintentarlo no lo duplica.
         $this->assertSame(['Hola', 'Ahora sí'], array_column($this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'), 'content'));
     }
+    public function test_a_cut_answer_continues_without_repeating_the_message_nor_its_actions(): void
+    {
+        $model = $this->fakeModel(new ToolCallMessage(null, [new ToolCall('guardar_memoria', 'call-1', ['contenido' => 'Le gusta el café'])]));
+        self::events($this->send('Recuerda que me gusta el café'));
+        $conversation = Conversation::query()->sole();
+        // Si la herramienta corriera otra vez, la memoria volvería a existir.
+        Memory::query()->sole()->delete();
+        $model->addResponses(new AssistantMessage('Anotado.'));
+
+        $events = self::events($this->resume($conversation)->assertOk());
+
+        $this->assertSame('Anotado.', self::answer($events));
+        $this->assertSame(['done', ['conversationId' => $conversation->id, 'model' => 'fake', 'fallback' => false]], end($events));
+        $this->assertSame(0, Memory::query()->count());
+        $this->assertSame(['Recuerda que me gusta el café', 'Anotado.'], array_column($this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'), 'content'));
+        $this->resume($conversation)->assertConflict()->assertJsonPath('error.code', 'NOTHING_TO_RESUME');
+    }
+
+    public function test_an_answer_whose_process_died_continues_when_its_lease_expires(): void
+    {
+        $model = $this->fakeModel();
+        $model->addResponses(new AssistantMessage('Hola'));
+        $conversation = Conversation::factory()->for($this->luis)->create();
+        // Como un proceso que muere a mitad: la ejecución queda tomada y nadie la cierra.
+        $agent = app(ConversationAgent::class)->for($conversation);
+        $dead = $agent->stream(new UserMessage('Hola'));
+        $dead->current();
+
+        $this->resume($conversation)->assertConflict()->assertJsonPath('error.code', 'CONVERSATION_BUSY');
+
+        config(['agent.lease_seconds' => 1]);
+        $expired = Conversation::factory()->for($this->luis)->create();
+        $model->addResponses(new AssistantMessage('Hola'), new AssistantMessage('De vuelta'));
+        $died = app(ConversationAgent::class)->for($expired)->stream(new UserMessage('Hola'));
+        $died->current();
+        sleep(2);
+        $this->assertSame('De vuelta', self::answer(self::events($this->resume($expired)->assertOk())));
+    }
+
+    public function test_a_cut_answer_is_still_shown_after_reloading_until_it_continues(): void
+    {
+        $model = $this->fakeModel();
+        self::events($this->send('Hola'));
+        $conversation = Conversation::query()->sole();
+        $shown = fn () => array_map(fn (array $message) => [$message['role'], $message['content'], $message['status']], $this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'));
+
+        // El mensaje todavía no está en el historial, pero se ve.
+        $this->assertSame([['user', 'Hola', 'COMPLETED'], ['assistant', '', 'FAILED']], $shown());
+        $model->addResponses(new AssistantMessage('Hola, Luis'));
+        self::events($this->resume($conversation));
+
+        $this->assertSame([['user', 'Hola', 'COMPLETED'], ['assistant', 'Hola, Luis', 'COMPLETED']], $shown());
+    }
+
+    public function test_a_cut_answer_does_not_show_a_saved_message_twice(): void
+    {
+        $this->fakeModel(new ToolCallMessage(null, [new ToolCall('guardar_memoria', 'call-1', ['contenido' => 'Le gusta el café'])]));
+        self::events($this->send('Recuerda que me gusta el café'));
+        $conversation = Conversation::query()->sole();
+
+        $messages = $this->getJson("/api/conversations/{$conversation->id}/messages")->json('data');
+
+        $this->assertSame(['COMPLETED', 'FAILED'], array_column($messages, 'status'));
+    }
+
+    public function test_an_answer_in_progress_is_not_shown_as_cut(): void
+    {
+        $this->fakeModel(new AssistantMessage('Hola'));
+        $conversation = Conversation::factory()->for($this->luis)->create();
+        $running = app(ConversationAgent::class)->for($conversation)->stream(new UserMessage('Hola'));
+        $running->current();
+
+        $this->assertSame([], $this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'));
+    }
+
+    public function test_a_cut_answer_of_another_member_cannot_be_continued(): void
+    {
+        $demo = User::query()->where('email', 'demo@example.com')->firstOrFail();
+        $model = $this->fakeModel(new AssistantMessage('no debería llegar'));
+
+        $this->resume(Conversation::factory()->for($demo)->create())->assertNotFound();
+
+        $model->assertNothingSent();
+    }
+
+    public function test_continuing_waits_for_the_answer_in_progress_and_frees_the_conversation(): void
+    {
+        $this->fakeModel(new AssistantMessage('Hola'));
+        $conversation = Conversation::factory()->for($this->luis)->create();
+        $lock = Cache::lock("agente.conversacion.{$conversation->id}", 60);
+        $lock->get();
+        $this->resume($conversation)->assertConflict()->assertJsonPath('error.code', 'CONVERSATION_BUSY');
+        $lock->release();
+
+        $this->resume($conversation)->assertConflict()->assertJsonPath('error.code', 'NOTHING_TO_RESUME');
+
+        $events = self::events($this->send('Hola', $conversation->id));
+        $this->assertSame('done', end($events)[0]);
+    }
+
     public function test_without_an_ai_key_the_user_is_told_before_the_stream_and_no_conversation_is_left(): void
     {
         $model = $this->fakeModel(new AssistantMessage('no debería llegar'));
@@ -194,6 +297,11 @@ class ChatTest extends TestCase
             ->assertJsonPath('data.0.content', 'Mensaje 1')
             ->assertJsonPath('data.7.content', 'Respuesta 4');
     }
+    private function resume(Conversation $conversation): TestResponse
+    {
+        return $this->postJson("/api/conversations/{$conversation->id}/resume");
+    }
+
     private function send(string $message, ?string $conversationId = null): TestResponse
     {
         return $this->postJson('/api/chat', ['message' => $message, 'conversationId' => $conversationId]);
