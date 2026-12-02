@@ -59,11 +59,16 @@ class ChatController extends Controller
             throw $exception;
         }
 
-        return response()->stream(fn () => $this->send($answer, $conversation), headers: [
-            'Content-Type' => 'text/event-stream',
-            'Cache-Control' => 'no-cache',
-            'X-Accel-Buffering' => 'no',
-        ]);
+        return $this->respond($answer, $conversation);
+    }
+
+    /**
+     * Continúa la respuesta que cortó un error, con los mismos eventos. El texto que se alcanzó a ver
+     * llega otra vez, entero: el cliente descarta el anterior.
+     */
+    public function resume(Conversation $conversation, ConversationTurn $turn): StreamedResponse
+    {
+        return $this->respond($turn->resume($conversation), $conversation);
     }
 
     /** Detiene la respuesta en curso; si no hay ninguna, no hace nada (el turno siguiente lo olvida). */
@@ -89,6 +94,16 @@ class ChatController extends Controller
         $conversation->save();
 
         return $conversation;
+    }
+
+    /** @param  Generator<int, array{string, array<string, mixed>}, mixed, TurnResult>  $answer */
+    private function respond(Generator $answer, Conversation $conversation): StreamedResponse
+    {
+        return response()->stream(fn () => $this->send($answer, $conversation), headers: [
+            'Content-Type' => 'text/event-stream',
+            'Cache-Control' => 'no-cache',
+            'X-Accel-Buffering' => 'no',
+        ]);
     }
 
     /**

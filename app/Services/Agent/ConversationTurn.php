@@ -17,11 +17,14 @@ use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\Stream\Chunks\ReasoningChunk;
 use NeuronAI\Chat\Messages\Stream\Chunks\TextChunk;
 use NeuronAI\Chat\Messages\Stream\Chunks\ToolResultChunk;
+use NeuronAI\Chat\Messages\ToolResultMessage;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\NeuronException;
 use NeuronAI\Exceptions\RunInFlightException;
 use NeuronAI\Exceptions\WorkflowRefusedException;
+use NeuronAI\Tools\ApprovalState;
 use NeuronAI\Tools\ToolOutput;
+use NeuronAI\Workflow\Executor\ExecutionRequest;
 use NeuronAI\Workflow\WorkflowStatus;
 use Throwable;
 
@@ -32,6 +35,9 @@ use Throwable;
  * Si el agente pide aprobación, el turno queda en pausa (guardado en `ejecuciones_agente`) hasta que el
  * usuario decida; decidir retoma el mismo turno. Escribir otro mensaje también decide: descarta el plan
  * y el agente recibe el mensaje como indicación para replantearlo. Un mensaje nunca aprueba.
+ *
+ * Si el modelo falla o el proceso muere a mitad del turno, resume() lo continúa desde su último paso
+ * guardado, sin repetir el mensaje ni las herramientas que ya corrieron.
  *
  * El lock de la conversación dura todo el turno. Conversaciones distintas no comparten lock, así que
  * corren a la vez.
@@ -56,7 +62,57 @@ final readonly class ConversationTurn
     {
         [$lock, $agent] = $this->acquire($conversation);
 
-        return $this->streamed($conversation, $agent, $lock, $prompt);
+        return $this->streamed($conversation, $agent, $lock, function () use ($conversation, $agent, $prompt) {
+            $pending = $agent->pendingApprovals();
+            if ($pending === []) {
+                return yield from $agent->stream(new UserMessage($prompt));
+            }
+            try {
+                return yield from $this->answered($agent, $pending, $prompt);
+            } finally {
+                // Aunque el modelo falle después, NeuronAI ya tomó la decisión: el plan no sigue pendiente.
+                $this->decided($conversation, $agent, array_map(
+                    // La columna admite 1000 caracteres; el mensaje completo queda en el historial.
+                    fn (Action $action) => ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, 990)],
+                    $pending,
+                ));
+            }
+        });
+    }
+
+    /**
+     * Continúa el turno que quedó a medias. Lo que se alcanzó a ver de la respuesta cortada no se
+     * guardó: llega otra vez, entera.
+     *
+     * @return Generator<int, array{string, array<string, mixed>}, mixed, TurnResult>
+     *
+     * @throws ConversationAwaitingApproval
+     * @throws ConversationBusyException
+     * @throws MissingAiKey
+     * @throws NothingToResume
+     */
+    public function resume(Conversation $conversation): Generator
+    {
+        [$lock, $agent] = $this->acquire($conversation);
+        try {
+            $run = $agent->inspect();
+            if ($run === null) {
+                throw new NothingToResume;
+            }
+            if ($run->status === WorkflowStatus::Suspended) {
+                throw new ConversationAwaitingApproval;
+            }
+            if (! UnfinishedTurn::canContinue($run)) {
+                throw new ConversationBusyException;
+            }
+        } catch (Throwable $exception) {
+            $lock->release();
+            throw $exception;
+        }
+
+        return $this->streamed($conversation, $agent, $lock, fn () => $agent->events(
+            ExecutionRequest::resume(expectedRunId: $run->runId, expectedExecutionAttempt: $run->executionAttempt),
+        ));
     }
     /**
      * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
@@ -66,7 +122,7 @@ final readonly class ConversationTurn
      */
     public function decide(Conversation $conversation, array $decisions): TurnResult
     {
-        $result = $this->locked($conversation, function (Agent $agent) use ($decisions) {
+        return $this->locked($conversation, function (Agent $agent) use ($conversation, $decisions) {
             $pending = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
             if ($pending === []) {
                 throw new NoPendingApproval;
@@ -85,11 +141,13 @@ final readonly class ConversationTurn
                 };
             }
 
-            return $agent->submitApprovalDecisions($payload)->run();
+            try {
+                return $agent->submitApprovalDecisions($payload)->run();
+            } finally {
+                // Aunque el modelo falle después, la decisión ya se tomó: el plan aprobado puede estar corriendo.
+                $this->decided($conversation, $agent, $decisions);
+            }
         });
-        $this->proposals->decided($conversation, $decisions);
-
-        return $result;
     }
     /** @param  Closure(Agent): AgentState  $step */
     private function locked(Conversation $conversation, Closure $step): TurnResult
@@ -107,40 +165,34 @@ final readonly class ConversationTurn
             $lock->release();
         }
     }
-    /** @return Generator<int, array{string, array<string, mixed>}, mixed, TurnResult> */
-    private function streamed(Conversation $conversation, Agent $agent, Lock $lock, string $prompt): Generator
+    /**
+     * @param  Closure(): Generator<int, object, mixed, AgentState>  $start
+     * @return Generator<int, array{string, array<string, mixed>}, mixed, TurnResult>
+     */
+    private function streamed(Conversation $conversation, Agent $agent, Lock $lock, Closure $start): Generator
     {
         try {
             try {
-                $pending = $agent->pendingApprovals();
-                $discarded = array_map(fn (Action $action) => $action->id, $pending);
-                $events = $pending === []
-                    ? $agent->stream(new UserMessage($prompt))
-                    : $this->answered($agent, $pending, $prompt);
+                $events = $start();
                 $tags = new ThinkingTags;
-                try {
-                    foreach ($events as $event) {
-                        if ($event instanceof TextChunk) {
-                            foreach ($tags->feed($event->content) as [$kind, $text]) {
-                                yield [$kind, ['text' => $text]];
-                            }
-                        } elseif ($event instanceof ReasoningChunk) {
-                            yield ['thinking', ['text' => $event->content]];
-                        } elseif ($event instanceof KeySwitchChunk) {
-                            yield ['step', ['type' => 'key_switch']];
-                        } elseif ($event instanceof ToolResultChunk && $event->tool->getName() === 'registrar_plan' && ! in_array($event->tool->getCallId(), $discarded, true)) {
-                            // El plan que descartó el usuario no es un paso fallido del agente.
-                            $result = $event->tool->getResult();
-                            $failed = $result instanceof ToolOutput && $result->isError();
-                            yield ['step', [
-                                'type' => $failed ? 'plan_rejected' : 'tool_done',
-                                'reason' => $failed ? (json_decode((string) $result, true)['error']['message'] ?? null) : null,
-                            ]];
+                foreach ($events as $event) {
+                    if ($event instanceof TextChunk) {
+                        foreach ($tags->feed($event->content) as [$kind, $text]) {
+                            yield [$kind, ['text' => $text]];
                         }
+                    } elseif ($event instanceof ReasoningChunk) {
+                        yield ['thinking', ['text' => $event->content]];
+                    } elseif ($event instanceof KeySwitchChunk) {
+                        yield ['step', ['type' => 'key_switch']];
+                    } elseif ($event instanceof ToolResultChunk && $event->tool->getName() === 'registrar_plan' && $event->tool->getApprovalState() !== ApprovalState::Rejected) {
+                        // El plan que descartó el usuario no es un paso fallido del agente.
+                        $result = $event->tool->getResult();
+                        $failed = $result instanceof ToolOutput && $result->isError();
+                        yield ['step', [
+                            'type' => $failed ? 'plan_rejected' : 'tool_done',
+                            'reason' => $failed ? (json_decode((string) $result, true)['error']['message'] ?? null) : null,
+                        ]];
                     }
-                } finally {
-                    // Aunque el modelo falle después, NeuronAI ya tomó la decisión: el plan no sigue pendiente.
-                    $this->discard($conversation, $agent, $pending, $prompt);
                 }
                 foreach ($tags->flush() as [$kind, $text]) {
                     yield [$kind, ['text' => $text]];
@@ -170,25 +222,38 @@ final readonly class ConversationTurn
         return $agent->submitApprovalDecisions($decisions)->events();
     }
     /**
-     * Marca como rechazados los planes que el mensaje descartó, salvo los que aún esperan decisión.
+     * Anota lo que el usuario decidió, salvo lo que aún espera decisión.
      *
-     * @param  list<Action>  $discarded
+     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
      */
-    private function discard(Conversation $conversation, Agent $agent, array $discarded, string $prompt): void
+    private function decided(Conversation $conversation, Agent $agent, array $decisions): void
     {
-        if ($discarded === []) {
-            return;
-        }
         $waiting = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
+        $this->proposals->decided($conversation, array_values(array_filter(
+            $decisions,
+            fn (array $decision) => ! in_array($decision['id'], $waiting, true),
+        )));
+    }
+
+    /** Las decisiones que el historial ya tiene: si el proceso murió antes de anotarlas, se anotan ahora. */
+    private function decidedInHistory(Conversation $conversation, Agent $agent): void
+    {
         $decisions = [];
-        foreach ($discarded as $action) {
-            if (! in_array($action->id, $waiting, true)) {
-                // La columna admite 1000 caracteres; el mensaje completo queda en el historial.
-                $decisions[] = ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, 990)];
+        foreach ($agent->getChatHistory()->getMessages() as $message) {
+            foreach ($message instanceof ToolResultMessage ? $message->getToolCalls() : [] as $call) {
+                $state = $call->getApprovalState();
+                if ($call->getName() === PlanProposals::TOOL && in_array($state, [ApprovalState::Approved, ApprovalState::Rejected], true)) {
+                    $decisions[] = [
+                        'id' => (string) $call->getCallId(),
+                        'decision' => $state === ApprovalState::Approved ? 'aprobar' : 'rechazar',
+                        'motivo' => $call->getRejectReason() === null ? null : Str::limit($call->getRejectReason(), 990),
+                    ];
+                }
             }
         }
-        $this->proposals->decided($conversation, $decisions);
+        $this->decided($conversation, $agent, $decisions);
     }
+
     /**
      * Toma la conversación y arma su agente. Si el agente no se puede armar (falta la clave de IA), la
      * conversación se libera antes de propagar el error.
@@ -239,6 +304,7 @@ final readonly class ConversationTurn
         $conversation->touch();
         $pending = $state->isInterrupted() ? $agent->pendingApprovals() : [];
         $plans = $this->proposals->record($conversation, $pending);
+        $this->decidedInHistory($conversation, $agent);
 
         return new TurnResult(
             answer: (string) $state->getMessage()?->getContent(),

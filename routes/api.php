@@ -49,6 +49,8 @@ Route::middleware(InitializeTenancyByRequestData::class)->name('api.')->group(fu
         Route::post('/chat', ChatController::class)->middleware('throttle:chat')->name('chat');
         Route::post('/conversations/{conversation}/stop', [ChatController::class, 'stop'])
             ->can('view', 'conversation')->name('conversations.stop');
+        Route::post('/conversations/{conversation}/resume', [ChatController::class, 'resume'])
+            ->middleware('throttle:chat')->can('sendMessage', 'conversation')->name('conversations.resume');
         Route::get('/conversations', [ConversationController::class, 'index'])->name('conversations.index');
         Route::get('/conversations/{conversation}/messages', [ConversationController::class, 'messages'])
             ->can('view', 'conversation')

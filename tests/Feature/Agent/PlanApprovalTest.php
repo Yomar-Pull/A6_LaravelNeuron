@@ -223,6 +223,61 @@ class PlanApprovalTest extends TestCase
         $this->assertSame('Ahora sí.', self::answer($this->chat($this->conversation, 'Sigue')));
     }
 
+    public function test_a_model_failure_after_approving_keeps_the_decision_and_the_answer_continues(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel($this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+
+        $this->approve()->assertStatus(502);
+
+        $this->assertSame(PlanProposalStatus::Approved, PlanProposal::query()->sole()->estado);
+        $this->assertSame(PlanStatus::Running, ExecutionPlan::query()->sole()->estado);
+        $model->addResponses(new AssistantMessage('El plan empezó.'));
+        $events = self::events($this->postJson("/api/conversations/{$this->conversation->id}/resume")->assertOk());
+
+        $this->assertSame('El plan empezó.', self::answer($events));
+        $this->assertSame(1, ExecutionPlan::query()->count());
+        Queue::assertPushed(RunStageJob::class, 1);
+    }
+
+    public function test_a_decision_the_process_did_not_write_down_is_recovered(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel($this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+        $this->approve()->assertStatus(502);
+        // El proceso murió antes de anotar la decisión.
+        PlanProposal::query()->update(['estado' => PlanProposalStatus::Pending, 'decidido_en' => null]);
+        $model->addResponses(new AssistantMessage('El plan empezó.'));
+
+        self::events($this->postJson("/api/conversations/{$this->conversation->id}/resume")->assertOk());
+
+        $this->assertSame(PlanProposalStatus::Approved, PlanProposal::query()->sole()->estado);
+    }
+
+    public function test_a_plan_whose_stages_cannot_be_created_is_not_registered(): void
+    {
+        Exceptions::fake();
+        $this->fakeModel($this->proposes($this->plan()), new AssistantMessage('No pude.'));
+        $this->chat($this->conversation, 'Actualiza la web');
+        DB::statement('drop table etapas_ejecucion cascade');
+
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
+
+        $this->assertSame(0, ExecutionPlan::query()->count());
+    }
+
+    public function test_a_waiting_plan_is_not_resumed(): void
+    {
+        $this->fakeModel($this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+
+        $this->postJson("/api/conversations/{$this->conversation->id}/resume")->assertConflict()->assertJsonPath('error.code', 'AWAITING_APPROVAL');
+
+        $this->assertSame(PlanProposalStatus::Pending, PlanProposal::query()->sole()->estado);
+    }
+
     public function test_a_decision_without_anything_pending_is_rejected(): void
     {
         $this->fakeModel(new AssistantMessage('Hola'));
