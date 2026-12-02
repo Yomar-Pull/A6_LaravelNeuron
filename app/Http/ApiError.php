@@ -11,6 +11,7 @@ use App\Services\Agent\NoPendingApproval;
 use App\Services\Agent\TurnStopped;
 use App\Services\Plans\PlanNotApprovable;
 use App\Services\Plans\PlanNotPending;
+use App\Services\Plans\PlanNotRunning;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -55,6 +56,7 @@ final class ApiError
             $exception instanceof TurnStopped => [409, 'REPLY_STOPPED', $exception->getMessage()],
             $exception instanceof AgentTurnFailed => [502, 'AI_PROVIDER_ERROR', $exception->getMessage()],
             $exception instanceof PlanNotPending => [409, 'PLAN_NOT_PENDING', $exception->getMessage()],
+            $exception instanceof PlanNotRunning => [409, 'PLAN_NOT_RUNNING', $exception->getMessage()],
             $exception instanceof PlanNotApprovable => [403, 'PLAN_NOT_APPROVABLE', $exception->getMessage()],
             $exception instanceof HttpExceptionInterface => self::http($exception),
             default => [500, 'SERVER_ERROR', config('app.debug') ? $exception->getMessage() : 'Error interno del servidor.'],

@@ -7,6 +7,7 @@ use App\Models\Permission;
 use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\User;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -158,6 +159,34 @@ class PlanTest extends TestCase
             ->assertOk()
             ->assertExactJson(['data' => []]);
     }
+    public function test_the_owner_cancels_a_running_plan_and_repeating_it_changes_nothing(): void
+    {
+        Queue::fake();
+        $this->fakeModel($this->proposes(), new AssistantMessage('En marcha.'));
+        $id = $this->propose();
+        $this->approve($id)->assertOk();
+
+        foreach (range(1, 2) as $time) {
+            $this->postJson("/api/plans/{$id}/cancel")
+                ->assertOk()
+                ->assertJsonPath('data.status', 'cancelled')
+                ->assertJsonPath('data.tasks.0.status', 'cancelled');
+        }
+
+        $this->assertNotNull($this->getJson("/api/plans/{$id}")->json('data.finishedAt'));
+    }
+    public function test_cancelling_a_plan_that_is_not_running_returns_409(): void
+    {
+        $this->fakeModel($this->proposes(), new AssistantMessage('Formulario actualizado.'), new AssistantMessage('Listo.'));
+        $id = $this->propose();
+
+        $this->postJson("/api/plans/{$id}/cancel")->assertConflict()->assertJsonPath('error.code', 'PLAN_NOT_RUNNING');
+        $this->getJson("/api/plans/{$id}")->assertJsonPath('data.status', 'pending_approval');
+        $this->approve($id)->assertOk();
+
+        $this->postJson("/api/plans/{$id}/cancel")->assertConflict()->assertJsonPath('error.code', 'PLAN_NOT_RUNNING');
+        $this->getJson("/api/plans/{$id}")->assertJsonPath('data.status', 'completed');
+    }
     public function test_the_plan_of_another_member_does_not_exist(): void
     {
         $this->fakeModel($this->proposes());
@@ -167,6 +196,7 @@ class PlanTest extends TestCase
         $this->getJson("/api/plans/{$id}")->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND');
         $this->getJson("/api/plans/{$id}/events")->assertNotFound();
         $this->approve($id)->assertNotFound();
+        $this->postJson("/api/plans/{$id}/cancel")->assertNotFound();
         $this->assertSame('pendiente', PlanProposal::query()->sole()->estado->value);
     }
     /** Pide un cambio por el chat y devuelve el id del evento `plan`. */

@@ -62,7 +62,10 @@ class RunStageJob implements ShouldQueue
 
             return;
         }
-        $execution->begin($stage);
+        // Pudo cancelarse desde que se leyó: no se llama al modelo.
+        if (! $execution->begin($stage)) {
+            return;
+        }
         try {
             // En streaming: lo que el agente piensa, escribe y ejecuta queda guardado mientras ocurre.
             $start = new AgentStartEvent([new UserMessage($stage->prompt)]);

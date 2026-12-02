@@ -117,7 +117,7 @@ el header `X-Tenant` y los errores son `{"error": {"code", "message", "details?"
 | `GET /api/status`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me` | Estado, sesión (`{email, password, deviceName}` → `{token, tokenType, expiresAt, user}`) y usuario |
 | `POST /api/chat` | `{message, conversationId?}` → server-sent events: `delta` (trozos de la respuesta), `plan` (id del plan propuesto), `done` (`conversationId`) o `error` (`code`, `message`, `conversationId`) |
 | `GET /api/conversations`, `GET …/{id}/messages`, `DELETE …/{id}` | Historial del usuario (paginado), sus mensajes visibles y el borrado |
-| `GET …/conversations/{id}/plans`, `GET /api/plans/{id}`, `POST /api/plans/{id}/approve\|reject` | Planes propuestos: verlos y decidirlos |
+| `GET …/conversations/{id}/plans`, `GET /api/plans/{id}`, `POST /api/plans/{id}/approve\|reject\|cancel` | Planes: verlos, decidirlos e interrumpir uno que está corriendo |
 | `GET/PUT/DELETE /api/me/ai-key` | Clave de IA del usuario: `{key}` al guardar; la respuesta solo dice `{provider, configured, updatedAt}` |
 | `GET /api/me/catalog` | Lo que el usuario puede delegar ahora: `{data: {agents, repositories}}` |
 | `POST /api/broadcasting/auth` | Autoriza el canal privado del usuario |

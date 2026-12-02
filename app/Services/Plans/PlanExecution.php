@@ -41,16 +41,41 @@ final class PlanExecution
             $this->enqueueReady($plan);
         });
     }
-    /** Empieza un intento de la etapa. */
-    public function begin(ExecutionStage $stage): void
+    /**
+     * Interrumpe el plan: las etapas que no terminaron quedan canceladas y las terminadas no cambian.
+     * Repetirlo no hace nada. Una etapa que un worker termina después ya no cambia su estado.
+     *
+     * @throws PlanNotRunning si ya terminó o todavía no empieza
+     */
+    public function cancel(ExecutionPlan $plan): void
+    {
+        DB::transaction(function () use ($plan) {
+            // Bloquea el plan, como complete() y fail(): no se cruza con una etapa que termina a la vez.
+            $cancelled = ExecutionPlan::query()->whereKey($plan->id)->where('estado', PlanStatus::Running)
+                ->update(['estado' => PlanStatus::Cancelled]);
+            if ($cancelled === 0) {
+                if ($plan->refresh()->estado === PlanStatus::Cancelled) {
+                    return;
+                }
+                throw new PlanNotRunning;
+            }
+            $plan->stages()
+                ->whereIn('estado', [StageStatus::Pending, StageStatus::Queued, StageStatus::Running, StageStatus::Retrying])
+                ->update(['estado' => StageStatus::Cancelled, 'terminada_en' => now(), 'proximo_reintento_en' => null]);
+        });
+    }
+    /** Empieza un intento de la etapa; false si se canceló antes de empezar. */
+    public function begin(ExecutionStage $stage): bool
     {
         $started = ExecutionStage::query()->whereKey($stage->id)->whereIn('estado', [StageStatus::Queued, StageStatus::Retrying])
             ->update(['estado' => StageStatus::Running, 'proximo_reintento_en' => null, 'iniciada_en' => $stage->iniciada_en ?? now()]);
-        ExecutionStage::query()->whereKey($stage->id)->increment('intentos');
+        $counted = ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Running)->increment('intentos');
         $stage->refresh();
         if ($started === 1) {
             $this->activity->record($stage, 'phase', ['phase' => 'working']);
         }
+
+        return $counted === 1;
     }
     /** Otro worker ya tenía la etapa: este intento no llegó a empezar. */
     public function undoAttempt(ExecutionStage $stage): void
@@ -60,8 +85,11 @@ final class PlanExecution
     /** El intento falló y la cola lo repetirá en `$seconds` segundos. */
     public function retrying(ExecutionStage $stage, int $seconds, int $maxAttempts): void
     {
-        ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Running)
+        $retrying = ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Running)
             ->update(['estado' => StageStatus::Retrying, 'proximo_reintento_en' => now()->addSeconds($seconds)]);
+        if ($retrying === 0) {
+            return;
+        }
         $this->activity->record($stage, 'retry', ['next' => $stage->intentos + 1, 'of' => $maxAttempts, 'seconds' => $seconds]);
     }
     public function complete(ExecutionStage $stage, string $answer): void
@@ -88,7 +116,8 @@ final class PlanExecution
             $failed = ExecutionStage::query()->whereKey($stage->id)->whereIn('estado', [StageStatus::Queued, StageStatus::Running, StageStatus::Retrying])
                 ->update(['estado' => StageStatus::Failed, 'terminada_en' => now(), 'proximo_reintento_en' => null, 'error' => $reason]);
             $stage->plan->stages()->where('estado', StageStatus::Pending)->update(['estado' => StageStatus::Cancelled]);
-            ExecutionPlan::query()->whereKey($stage->plan_id)->update(['estado' => PlanStatus::Failed]);
+            // Un plan interrumpido sigue cancelado aunque una de sus etapas falle después.
+            ExecutionPlan::query()->whereKey($stage->plan_id)->whereNot('estado', PlanStatus::Cancelled)->update(['estado' => PlanStatus::Failed]);
         });
         if ($failed === 1) {
             $this->activity->record($stage->refresh(), 'error', ['message' => $reason]);

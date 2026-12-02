@@ -11,15 +11,17 @@ use App\Models\PlanProposal;
 use App\Models\StageEvent;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\NoPendingApproval;
+use App\Services\Plans\PlanExecution;
 use App\Services\Plans\PlanNotApprovable;
 use App\Services\Plans\PlanNotPending;
+use App\Services\Plans\PlanNotRunning;
 use App\Services\Plans\PlanProposals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Los planes del contrato del frontend: verlos, aprobarlos y rechazarlos. Solo los del dueño de la
+ * Los planes del contrato del frontend: verlos, aprobarlos, rechazarlos e interrumpirlos. Solo los del dueño de la
  * conversación (PlanProposalPolicy responde 404 a cualquier otro).
  *
  * Decidir retoma el turno en pausa de NeuronAI: al aprobar, el plan
@@ -79,6 +81,18 @@ class PlanController extends Controller
         self::decide($turn, $plan, ['id' => $plan->accion_id, 'decision' => 'rechazar', 'motivo' => $validated['reason'] ?? null]);
 
         return new PlanResource($plan->refresh());
+    }
+
+    /**
+     * Interrumpe un plan que está corriendo. Repetirlo responde lo mismo.
+     *
+     * @throws PlanNotRunning si no está corriendo
+     */
+    public function cancel(PlanProposal $plan, PlanExecution $execution): PlanResource
+    {
+        $execution->cancel($plan->execution() ?? throw new PlanNotRunning);
+
+        return new PlanResource($plan);
     }
 
     private static function ensurePending(PlanProposal $plan): void

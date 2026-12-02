@@ -64,5 +64,6 @@ Route::middleware(InitializeTenancyByRequestData::class)->name('api.')->group(fu
         Route::get('/plans/{plan}/events', [PlanController::class, 'events'])->whereNumber('plan')->can('view', 'plan')->name('plans.events');
         Route::post('/plans/{plan}/approve', [PlanController::class, 'approve'])->whereNumber('plan')->can('view', 'plan')->name('plans.approve');
         Route::post('/plans/{plan}/reject', [PlanController::class, 'reject'])->whereNumber('plan')->can('view', 'plan')->name('plans.reject');
+        Route::post('/plans/{plan}/cancel', [PlanController::class, 'cancel'])->whereNumber('plan')->can('view', 'plan')->name('plans.cancel');
     });
 });

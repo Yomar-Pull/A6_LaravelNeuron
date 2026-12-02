@@ -19,7 +19,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  *
  * Diferencias con A5, que el contrato permite (solo se agregan campos o valores):
  * - Las tareas de A6 no tienen `area`, rama ni pull request: van en null.
- * - Cada tarea agrega `paths` (las rutas permitidas) y el estado `cancelled` (otra etapa falló).
+ * - Cada tarea agrega `paths` (las rutas permitidas) y el estado `cancelled` (otra etapa falló o se interrumpió el plan).
+ * - Un plan interrumpido tiene el estado `cancelled`.
  *
  * @mixin PlanProposal
  */
@@ -59,12 +60,13 @@ class PlanResource extends JsonResource
                 PlanStatus::Registered => 'approved',
                 PlanStatus::Running => 'running',
                 PlanStatus::Completed => 'completed',
+                PlanStatus::Cancelled => 'cancelled',
             },
         };
     }
     private function finishedAt(?ExecutionPlan $execution): ?string
     {
-        if (! in_array($execution?->estado, [PlanStatus::Completed, PlanStatus::Failed], true)) {
+        if (! in_array($execution?->estado, [PlanStatus::Completed, PlanStatus::Failed, PlanStatus::Cancelled], true)) {
             return null;
         }
 

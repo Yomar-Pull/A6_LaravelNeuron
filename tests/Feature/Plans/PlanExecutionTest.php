@@ -11,6 +11,7 @@ use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
+use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Agent\RunContext;
@@ -228,6 +229,74 @@ class PlanExecutionTest extends TestCase
 
         $model->assertCallCount(1);
         $this->assertSame('API lista', $this->stage('api')->respuesta);
+    }
+    public function test_a_cancelled_plan_keeps_what_finished_and_starts_nothing_else(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('API lista'));
+        $plan = $this->startPlan();
+        $this->runStage('api');
+
+        app(PlanExecution::class)->cancel($plan);
+        $this->runStage('web');
+
+        $this->assertSame(PlanStatus::Cancelled, $plan->fresh()->estado);
+        $this->assertSame(
+            ['api' => StageStatus::Completed, 'integrar' => StageStatus::Cancelled, 'web' => StageStatus::Cancelled],
+            ExecutionStage::query()->orderBy('etapa_id')->pluck('estado', 'etapa_id')->all(),
+        );
+        $this->assertSame(['api', 'web'], $this->queuedStages());
+        $model->assertCallCount(1);
+    }
+    public function test_a_stage_cancelled_just_before_it_begins_does_not_count_an_attempt(): void
+    {
+        Queue::fake();
+        $plan = $this->startPlan();
+        $readBefore = $this->stage('api');
+        app(PlanExecution::class)->cancel($plan);
+
+        $began = app(PlanExecution::class)->begin($readBefore);
+
+        $this->assertFalse($began);
+        $this->assertSame([StageStatus::Cancelled, 0], [$this->stage('api')->estado, $this->stage('api')->intentos]);
+    }
+    /** @return array<string, array{string}> */
+    public static function lateResults(): array
+    {
+        return ['completes' => ['complete'], 'fails' => ['fail'], 'retries' => ['retrying']];
+    }
+    #[DataProvider('lateResults')]
+    public function test_a_late_result_does_not_change_a_cancelled_plan(string $result): void
+    {
+        Queue::fake();
+        $plan = $this->startPlan();
+        $execution = app(PlanExecution::class);
+        $execution->begin($this->stage('api'));
+        $execution->cancel($plan);
+        $events = StageEvent::query()->count();
+
+        match ($result) {
+            'complete' => $execution->complete($this->stage('api'), 'Tarde'),
+            'fail' => $execution->fail($this->stage('api'), 'Tarde'),
+            'retrying' => $execution->retrying($this->stage('api'), 10, 3),
+        };
+
+        $this->assertSame([PlanStatus::Cancelled, StageStatus::Cancelled], [$plan->fresh()->estado, $this->stage('api')->estado]);
+        $this->assertSame([null, null], [$this->stage('api')->respuesta, $this->stage('api')->error]);
+        $this->assertSame($events, StageEvent::query()->count());
+        $this->assertSame(['api', 'web'], $this->queuedStages());
+    }
+    public function test_cancelling_a_plan_does_not_touch_another_one(): void
+    {
+        Queue::fake();
+        $cancelled = $this->startPlan();
+        $this->conversation = Conversation::factory()->for($this->conversation->user)->create();
+        $other = $this->startPlan();
+
+        app(PlanExecution::class)->cancel($cancelled);
+
+        $this->assertSame(PlanStatus::Running, $other->fresh()->estado);
+        $this->assertSame([StageStatus::Queued, StageStatus::Pending, StageStatus::Queued], $other->stages()->orderBy('etapa_id')->pluck('estado')->all());
     }
     public function test_stages_and_their_history_stay_in_the_tenant_and_go_with_the_conversation(): void
     {

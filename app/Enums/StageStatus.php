@@ -5,7 +5,7 @@ namespace App\Enums;
 /**
  * pendiente → encolada → en_curso → completada | fallida. Si falla y le quedan intentos, pasa a
  * `reintentando` y vuelve a en_curso. Una etapa pendiente se cancela si otra del
- * plan falla. Pasar a `encolada` es atómico: así cada etapa se encola una sola vez.
+ * plan falla; si el dueño interrumpe el plan, se cancelan todas las que no terminaron. Pasar a `encolada` es atómico: así cada etapa se encola una sola vez.
  */
 enum StageStatus: string
 {
