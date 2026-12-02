@@ -7,6 +7,10 @@
  *
  * FAKE_ANTHROPIC_LOG anota el primer mensaje de cada llamada; FAKE_ANTHROPIC_KEY_LOG, ese mensaje y
  * la clave (`x-api-key`) con la que llegó. Una clave que empieza con "caida-" recibe un 503.
+ *
+ * Si la petición pide `stream`, responde `Hecho: <mensaje>` como el streaming de Anthropic. Con
+ * FAKE_ANTHROPIC_WORDS va palabra por palabra, una cada FAKE_ANTHROPIC_DELAY segundos; sin ella, entera
+ * después de FAKE_ANTHROPIC_DELAY, como cuando no pide stream (las etapas).
  */
 
 $request = json_decode((string) file_get_contents('php://input'), true) ?? [];
@@ -30,23 +34,29 @@ if ($log = getenv('FAKE_ANTHROPIC_LOG')) {
     file_put_contents($log, $text."\n", FILE_APPEND | LOCK_EX);
 }
 
-sleep((int) (getenv('FAKE_ANTHROPIC_DELAY') ?: 3));
-
 if ($request['stream'] ?? false) {
     header('Content-Type: text/event-stream');
-    foreach ([
-        ['type' => 'message_start', 'message' => ['id' => 'msg_'.bin2hex(random_bytes(8)), 'type' => 'message', 'role' => 'assistant', 'model' => 'fake', 'content' => [], 'usage' => ['input_tokens' => 1, 'output_tokens' => 0]]],
-        ['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'text', 'text' => '']],
-        ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'text_delta', 'text' => "Hecho: {$text}"]],
-        ['type' => 'content_block_stop', 'index' => 0],
-        ['type' => 'message_delta', 'delta' => ['stop_reason' => 'end_turn'], 'usage' => ['output_tokens' => 1]],
-        ['type' => 'message_stop'],
-    ] as $event) {
-        echo "event: {$event['type']}\ndata: ".json_encode($event)."\n\n";
+    while (ob_get_level() > 0) {
+        ob_end_flush();
     }
+    $send = function (string $type, array $data): void {
+        echo "event: {$type}\ndata: ".json_encode(['type' => $type, ...$data])."\n\n";
+        flush();
+    };
+    $send('message_start', ['message' => ['id' => 'msg_'.bin2hex(random_bytes(8)), 'usage' => ['input_tokens' => 1, 'output_tokens' => 0]]]);
+    $send('content_block_start', ['index' => 0, 'content_block' => ['type' => 'text', 'text' => '']]);
+    foreach (getenv('FAKE_ANTHROPIC_WORDS') ? explode(' ', "Hecho: {$text}") : ["Hecho: {$text}"] as $i => $word) {
+        sleep((int) (getenv('FAKE_ANTHROPIC_DELAY') ?: 1));
+        $send('content_block_delta', ['index' => 0, 'delta' => ['type' => 'text_delta', 'text' => ($i > 0 ? ' ' : '').$word]]);
+    }
+    $send('content_block_stop', ['index' => 0]);
+    $send('message_delta', ['delta' => ['stop_reason' => 'end_turn'], 'usage' => ['output_tokens' => 1]]);
+    $send('message_stop', []);
 
     return;
 }
+
+sleep((int) (getenv('FAKE_ANTHROPIC_DELAY') ?: 3));
 
 header('Content-Type: application/json');
 echo json_encode([

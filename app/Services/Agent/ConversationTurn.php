@@ -134,7 +134,7 @@ final readonly class ConversationTurn
                         yield ['thinking', ['text' => $event->content]];
                     } elseif ($event instanceof KeySwitchChunk) {
                         yield ['step', ['type' => 'key_switch']];
-                    } elseif ($event instanceof ToolResultChunk) {
+                    } elseif ($event instanceof ToolResultChunk && $event->tool->getName() === 'registrar_plan') {
                         $result = $event->tool->getResult();
                         $failed = $result instanceof ToolOutput && $result->isError();
                         yield ['step', [

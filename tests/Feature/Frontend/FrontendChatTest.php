@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Frontend;
 
+use App\Models\AgentMessage;
 use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\PlanProposal;
@@ -13,6 +14,7 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
+use NeuronAI\Chat\Messages\Usage;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
 use Tests\TestCase;
@@ -126,6 +128,41 @@ class FrontendChatTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonPath('error.code', 'VALIDATION_ERROR')
             ->assertJsonPath('error.details.message.0', 'The message field is required.');
+    }
+    /**
+     * La memoria por chat de NeuronAI: cuando la conversación pasa la ventana de contexto, el modelo deja
+     * de recibir lo más viejo, que queda archivado (no borrado). El frontend sigue mostrando todo.
+     */
+    public function test_a_long_conversation_stays_visible_while_the_model_only_gets_its_recent_part(): void
+    {
+        config(['agent.model.context_window' => 1000]);
+        // El uso de tokens que reporta el modelo en cada respuesta: la tercera pasa la ventana.
+        $model = $this->fakeModel(
+            (new AssistantMessage('Respuesta 1'))->setUsage(new Usage(300, 20)),
+            (new AssistantMessage('Respuesta 2'))->setUsage(new Usage(700, 20)),
+            (new AssistantMessage('Respuesta 3'))->setUsage(new Usage(1200, 20)),
+            (new AssistantMessage('Respuesta 4'))->setUsage(new Usage(400, 20)),
+        );
+
+        $first = self::events($this->chat('Mensaje 1'));
+        $id = end($first)[1]['conversationId'];
+        foreach (['Mensaje 2', 'Mensaje 3', 'Mensaje 4'] as $message) {
+            $this->assertSame('done', last(self::events($this->chat($message, $id)))[0]);
+        }
+
+        // Lo más viejo quedó archivado en mensajes_agente, sin borrarse.
+        $this->assertSame(8, AgentMessage::withoutTenantScope()->where('thread_id', $id)->count());
+        $this->assertGreaterThan(0, AgentMessage::withoutTenantScope()->where('thread_id', $id)->whereNotNull('archived_at')->count());
+        // El modelo ya no recibe el comienzo de la conversación.
+        $lastRequest = last($model->getRecorded())->messages;
+        $this->assertNotSame('Mensaje 1', $lastRequest[0]->getContent());
+        $this->assertLessThan(7, count($lastRequest));
+        // El frontend muestra la conversación completa, en orden.
+        $this->getJson("/api/conversations/{$id}/messages", ['X-Tenant' => 'yomar'])
+            ->assertOk()
+            ->assertJsonCount(8, 'data')
+            ->assertJsonPath('data.0.content', 'Mensaje 1')
+            ->assertJsonPath('data.7.content', 'Respuesta 4');
     }
     private function chat(string $message, ?string $conversationId = null): TestResponse
     {

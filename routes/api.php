@@ -37,10 +37,12 @@ Route::middleware('tenant.header')->name('frontend.')->group(function () {
             ->whereNumber('apiKey')->can('manage', 'apiKey')->name('me.api-keys.update');
         Route::delete('/me/api-keys/{apiKey}', [FrontendApiKeyController::class, 'destroy'])
             ->whereNumber('apiKey')->can('manage', 'apiKey')->name('me.api-keys.destroy');
-        // Memoria y GitHub: A6 no los tiene todavía; responden lo que hay (ver sus controladores).
-        Route::get('/me/memories', [FrontendMemoryController::class, 'index'])->name('me.memories.index');
+        Route::get('/me/memories', [FrontendMemoryController::class, 'index'])->name('memories.index');
         Route::delete('/me/memories/{memory}', [FrontendMemoryController::class, 'destroy'])
-            ->whereNumber('memory')->name('me.memories.destroy');
+            ->whereNumber('memory')
+            ->can('delete', 'memory')
+            ->name('memories.destroy');
+        // GitHub: A6 no lo tiene; responde lo que hay (ver su controlador).
         Route::get('/me/github', [FrontendGithubController::class, 'show'])->name('me.github.show');
         Route::post('/me/github/connect', [FrontendGithubController::class, 'connect'])->name('me.github.connect');
         Route::delete('/me/github', [FrontendGithubController::class, 'destroy'])->name('me.github.destroy');

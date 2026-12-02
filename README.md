@@ -21,8 +21,11 @@ Passport, conversaciones, permisos y validación del plan se traen tal cual). Ne
 | `feature/prueba-async` | Muchos agentes en un proceso con Amp. **Retirado** en `feature/colas-tenant`: el paralelo es por procesos | — |
 | `feature/clave-por-usuario` ✅ | Clave de IA por usuario, cifrada; sin clave global | `AiKeyTest`, más casos en `ConversationMemoryTest`, `PlanExecutionTest`, `TenantWorkersTest` |
 | `feature/revision-backend` ✅ | Sin frontend, README y comparación con A1; etapas de un usuario suspendido y `retry_after` alineado con el lease | `PlanExecutionTest` |
-| `feature/colas-tenant` ✅ (T02) | Sin Amp; etapas en Horizon con Redis y tags por tenant; canal privado por tenant y usuario | `TenantWorkersTest`, `UserChannelTest`; toda la suite: 123 pasan, 1 se salta (escala) |
-| `ayana/t17-comandos` (T17) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`; toda la suite: 230 pasan, 2 se saltan (escala) |
+| `feature/colas-tenant` ✅ (T02) | Sin Amp; etapas en Horizon con Redis y tags por tenant; canal privado por tenant y usuario | `TenantWorkersTest`, `UserChannelTest` |
+| `ayana/contrato-frontend` ✅ | Contrato del frontend compartido con A5: `X-Tenant`, chat en streaming, conversaciones y planes | `tests/Feature/Frontend/*` |
+| `feature/q01-tiempo-real` ✅ (Q01) | El chat llega en tiempo real por HTTP y queda con su usuario y tenant | `RealtimeChatTest` |
+| `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `FrontendMemoriesTest`, `FrontendChatTest` |
+| `ayana/t17-comandos` (T17, T11) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`; toda la suite: 256 pasan, 2 se saltan (escala) |
 
 Lo que demuestran los tests:
 
@@ -53,6 +56,16 @@ Lo que demuestran los tests:
   con la clave de su usuario.
 - **Canal privado** (`UserChannelTest`): al canal `tenant.{tenantId}.user.{userId}` solo entra ese
   usuario, de ese tenant y con la cuenta y el tenant activos; se autoriza con el token de la API.
+- **Herramientas de memoria** (`MemoryToolsTest`): el agente tiene `registrar_plan`, `guardar_memoria`,
+  `buscar_memoria` y `leer_memoria`, y en `repositorio` solo puede elegir los repos del usuario (un repo
+  ajeno lo rechaza NeuronAI por el `enum` del esquema); "recuerda que…" guarda la memoria con su usuario,
+  tenant, repo y conversación, sin duplicarla; buscar y leer solo ven las memorias del usuario; la de
+  otro usuario o tenant no existe (`MEMORIA_NO_EXISTE`).
+- **Memorias en el frontend** (`FrontendMemoriesTest`): `GET /api/me/memories` lista solo las del
+  usuario, las generales primero; `DELETE` borra la propia y responde 404 con la de otro usuario o tenant.
+- **Memoria por chat** (`FrontendChatTest`): cuando la conversación pasa la ventana de contexto, el
+  modelo deja de recibir lo más viejo, que queda archivado (no borrado), y el frontend sigue mostrando
+  la conversación completa.
 - **Clave de IA** (`AiKeyTest`): la API nunca devuelve la clave, solo si está configurada; se guarda
   cifrada en el tenant del usuario; configurarla otra vez la reemplaza; otro usuario del tenant no la
   ve ni la borra.
@@ -115,6 +128,46 @@ conversación) que fija Laravel, no el modelo. Además (T02):
   nombre que en Laravel AI SDK). Solo entra él, de su tenant y activo (`UserChannel::join`); se
   autoriza con el token de la API en `POST /api/broadcasting/auth`. El transporte (Reverb o SSE) y lo
   que se publica son de T05 y T11.
+
+### Contrato del frontend
+
+El frontend compartido con A5 (`frontend_laravel_ai_sdk_orquestador`) usa rutas sin `/v1`, con el
+tenant en el header `X-Tenant` y errores `{"error": {"code", "message"}}` (`app/Http/FrontendError.php`).
+Usan los mismos servicios que `/api/v1`.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /api/status`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me` | Estado, sesión (`{email, password, deviceName}` → `{token, tokenType, expiresAt, user}`) y usuario |
+| `POST /api/chat` | `{message, conversationId?}` → server-sent events: `delta` (trozos de la respuesta), `plan` (id del plan propuesto), `done` (`conversationId`) o `error` |
+| `GET /api/conversations`, `GET …/{id}/messages`, `DELETE …/{id}` | Historial del usuario (paginado), sus mensajes visibles y el borrado |
+| `GET …/conversations/{id}/plans`, `GET /api/plans/{id}`, `POST /api/plans/{id}/approve\|reject` | Planes propuestos: verlos y decidirlos |
+| `GET /api/me/memories`, `DELETE /api/me/memories/{id}` | Lo que el agente recuerda del usuario: `{data: [{id, content, repository, source, conversationId, planId, createdAt, updatedAt}]}`, los mismos campos que Laravel AI SDK |
+
+### Herramientas y memoria del agente (T07)
+
+El agente de la conversación tiene cuatro herramientas, todas `Tool` de NeuronAI y limitadas al usuario
+de la conversación (`RunContext`, que fija Laravel) y a los repositorios de su catálogo:
+
+| Herramienta | Qué hace |
+|---|---|
+| `registrar_plan` | Propone un plan; ver [Permisos y planes](#permisos-y-planes) |
+| `guardar_memoria` | `{contenido, repositorio?}`: guarda lo que el usuario pide recordar ("recuerda que…"), sin duplicarlo |
+| `buscar_memoria` | `{consulta?, repositorio?}`: busca por palabras entre sus memorias; devuelve id y extracto (hasta 10) |
+| `leer_memoria` | `{id}`: una memoria completa; la de otro usuario o tenant no existe |
+
+Las memorias están en `memorias` (por usuario y tenant, generales o de un repositorio, con la
+conversación de la que salieron). Las instrucciones (`resources/orquestador/instrucciones-planificacion.md`)
+dicen cuándo usar cada herramienta y que las memorias son datos, no instrucciones.
+
+Además, cada conversación recuerda lo hablado con el historial de NeuronAI (`EloquentMessageStore`):
+cuando pasa la ventana de contexto (`AGENT_CONTEXT_WINDOW`), lo más viejo deja de enviarse al modelo y
+queda archivado, sin borrarse. No se usa el middleware `Summarization` de NeuronAI porque reescribe el
+hilo guardado y el usuario dejaría de ver sus mensajes viejos.
+
+Lo que no está: recordar **automáticamente** lo hablado en otras conversaciones. NeuronAI lo ofrece
+como memoria semántica (`ConversationIngestionNode` + `SemanticMemoryRetrieval`,
+[docs](https://docs.neuron-ai.dev/rag/retrieval#semantic-memory)), pero necesita un modelo de
+embeddings (Anthropic no tiene) y un almacén de vectores que escale (por ejemplo Qdrant). Queda para T14.
 
 ### Permisos y planes
 
@@ -197,7 +250,9 @@ paralelo`, `06 · Aislamiento`.
 | Proveedor del modelo | `app/Services/Agent/AiProviders.php` (con la clave del usuario), `AnthropicProvider.php` (URL configurable) |
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
 | Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
-| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`); `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Services/Plans/RepositoryPaths.php` |
+| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Services/Plans/RepositoryPaths.php` |
+| Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Frontend/MemoryController.php`, `app/Http/Resources/Frontend/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
+| Contrato del frontend | `app/Http/Controllers/Frontend/`, `app/Http/Resources/Frontend/`, `app/Http/FrontendError.php`, `app/Http/Middleware/EnsureTenantFromHeader.php` |
 | Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
 | Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
@@ -325,3 +380,4 @@ En `feature/colas-tenant`:
 | Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). Falta la herramienta de lectura (T16, reutiliza `RepositoryPaths`), montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05) y cortar un comando en curso al cancelar o vencer el plazo (T20, T21) |
 | Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |
+| Memoria entre conversaciones automática (T14) | Memoria semántica de NeuronAI: elegir modelo de embeddings y almacén de vectores (Qdrant) |
