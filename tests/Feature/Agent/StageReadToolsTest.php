@@ -185,11 +185,15 @@ class StageReadToolsTest extends TestCase
         $this->assertSame(['message' => 'src/app.php', 'ok' => true], StageEvent::query()->where('tipo', 'tool')->sole()->detalle);
     }
 
-    public function test_without_the_repository_folder_nothing_is_read(): void
+    public function test_without_the_repository_folder_the_stage_fails_without_reading(): void
     {
         Repository::query()->where('slug', 'api')->update(['ruta_raiz' => "{$this->base}/no-existe"]);
 
-        $this->assertSame('REPOSITORIO_NO_DISPONIBLE', $this->answer(['leer_archivo', ['ruta' => 'src/app.php']])['error']['code']);
+        $model = $this->runStage([['leer_archivo', ['ruta' => 'src/app.php']]]);
+
+        $stage = ExecutionStage::query()->sole();
+        $this->assertSame([StageStatus::Failed, 'No se pudo hacer: la carpeta del repositorio no está en este servidor.'], [$stage->estado, $stage->error]);
+        $model->assertCallCount(1);
     }
 
     /** @param  array{string, array<string, mixed>}  $call  @return array<string, mixed> */

@@ -10,6 +10,7 @@ use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\User;
 use App\Services\Agent\Tools\StageCommandTool;
+use App\Services\Agent\Tools\StageNotCompletedTool;
 use App\Services\Agent\Tools\StageTool;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\Nodes\ChatNode;
@@ -59,17 +60,18 @@ final readonly class StageAgent
             ->toolErrorHandler(self::toolFailure(...));
 
         $agent->addTool(array_map(fn (StageTool $tool) => $tool->for($stage, $userId), $this->readTools));
+        $agent->addTool(new StageNotCompletedTool);
 
         // Un agente sin comandos no recibe esa herramienta: no tendría ningún valor válido que pedir.
         return $commands->menu() === [] ? $agent : $agent->addTool($commands);
     }
     /**
      * Una herramienta que falla no aborta la etapa: el error vuelve al modelo como resultado de la
-     * llamada. Un permiso perdido sí la detiene (RunStageJob la falla sin reintentos).
+     * llamada. Un permiso perdido o una tarea que no se pudo hacer sí la detienen (RunStageJob la falla sin reintentos).
      */
     private static function toolFailure(Throwable $exception, ToolCall $call): ?ToolOutput
     {
-        if ($exception instanceof StagePermissionRevoked) {
+        if ($exception instanceof StagePermissionRevoked || $exception instanceof StageNotCompleted) {
             return null;
         }
         if ($exception instanceof ToolException) {

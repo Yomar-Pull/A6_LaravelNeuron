@@ -8,6 +8,7 @@ use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionStage;
 use App\Models\PlanProposal;
+use App\Models\Repository;
 use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
@@ -52,6 +53,8 @@ class StageActivityTest extends TestCase
 
     public function test_the_owner_sees_what_the_stage_thought_did_and_answered_in_order(): void
     {
+        // Una carpeta que existe pero no tiene `src`: el comando se rechaza y la etapa sigue.
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => base_path('docker')]);
         $this->fakeModel(
             new ToolCallMessage(null, [new ToolCall('ejecutar_comando', 'c1', ['comando' => 'git_diff', 'argumentos' => ['src']])]),
             new AssistantMessage([new ReasoningContent('Reviso el cambio.'), new TextContent('Listo.')]),
@@ -61,7 +64,7 @@ class StageActivityTest extends TestCase
 
         $events = $this->events()->json('data');
         $this->assertSame(
-            [['phase', ['phase' => 'working']], ['tool', ['message' => 'git_diff src', 'ok' => false, 'error' => 'REPOSITORIO_NO_DISPONIBLE: La carpeta del repositorio no está en este servidor; no se puede ejecutar ningún comando.']], ['thinking', ['text' => 'Reviso el cambio.']], ['message', ['text' => 'Listo.']]],
+            [['phase', ['phase' => 'working']], ['tool', ['message' => 'git_diff src', 'ok' => false, 'error' => 'RUTA_NO_AUTORIZADA: La ruta tiene que existir y estar dentro de las rutas de la etapa.']], ['thinking', ['text' => 'Reviso el cambio.']], ['message', ['text' => 'Listo.']]],
             array_map(fn (array $event) => [$event['type'], $event['detail']], $events),
         );
         $this->assertSame(['api', 1, 'ejecutar_comando'], [$events[1]['task'], $events[1]['attempt'], $events[1]['tool']]);

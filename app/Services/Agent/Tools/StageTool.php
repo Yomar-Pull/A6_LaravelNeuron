@@ -5,6 +5,7 @@ namespace App\Services\Agent\Tools;
 use App\Models\ExecutionStage;
 use App\Models\Repository;
 use App\Models\User;
+use App\Services\Agent\StageNotCompleted;
 use App\Services\Agent\StagePermissionRevoked;
 use App\Services\Plans\PlanCatalog;
 use App\Services\Plans\ProtectedFiles;
@@ -54,10 +55,21 @@ abstract class StageTool extends Tool
         }
     }
 
-    /** La carpeta real del repositorio de la etapa, o null si no está en este servidor. */
-    protected function root(): ?string
+    /**
+     * La carpeta real del repositorio de la etapa.
+     *
+     * @throws StageNotCompleted si no está en este servidor: el modelo no lo puede resolver
+     */
+    protected function root(): string
     {
-        return RepositoryPaths::root((string) Repository::query()->where('slug', $this->stage->repositorio)->value('ruta_raiz'));
+        $root = RepositoryPaths::root((string) Repository::query()->where('slug', $this->stage->repositorio)->value('ruta_raiz'));
+        if ($root === null) {
+            $this->log($this->name, 'REPOSITORIO_NO_DISPONIBLE');
+
+            throw StageNotCompleted::repositoryMissing();
+        }
+
+        return $root;
     }
 
     /** @param  array<string, mixed>|null  $details */

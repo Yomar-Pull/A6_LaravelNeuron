@@ -206,6 +206,9 @@ códigos de rechazo y huella). Cambia la herramienta:
   (`app/Services/Plans/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
   frontend pide cada 1,5 s. También se publica en su canal privado (`PlanActivity`), que empieza a
   entregar al instalar un servidor de WebSockets (Reverb).
+- **Etapa no completada** (`StageNotCompletedTool`): el agente llama a `no_completada` con el motivo si no pudo
+  hacer la tarea. La etapa queda fallida, sin reintentos, y las que dependen de ella se cancelan. Lo mismo si la
+  carpeta del repositorio no está, sin depender del modelo.
 - **Límites del agente** (T08, `app/Services/Agent/AgentLimits.php`, `config/agent.php`): un rechazo vuelve
   al modelo para que corrija, pero se corta a los 3 por mensaje (4 por etapa), a los 2 si pide algo no
   permitido, o a los 10 pasos (20 por etapa). Se cuenta en el historial, así un reintento no lo reinicia;
@@ -225,7 +228,7 @@ códigos de rechazo y huella). Cambia la herramienta:
   (`RepositoryPaths`), existe y queda dentro de las rutas de la etapa. El comando corre sin shell, en la
   raíz real del repositorio, con límite de tiempo (menor que el lease) y de salida, y sin las variables
   del worker (ni `APP_KEY` ni la base). Lo rechazado vuelve al modelo con un código
-  (`ARGUMENTO_NO_AUTORIZADO`, `RUTA_NO_AUTORIZADA`, `REPOSITORIO_NO_DISPONIBLE`, `TIEMPO_AGOTADO`) y cada
+  (`ARGUMENTO_NO_AUTORIZADO`, `RUTA_NO_AUTORIZADA`, `TIEMPO_AGOTADO`) y cada
   intento queda en el log. Hoy solo hay `git status/diff/log`, limitados a las rutas de la etapa; un
   repositorio sin su propio `.git` o con filtros se rechaza (`REPOSITORIO_NO_SEGURO`). No hay pruebas ni
   Pint: corren código del repositorio y necesitan un entorno aislado.

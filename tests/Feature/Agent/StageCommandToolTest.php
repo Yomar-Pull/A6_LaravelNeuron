@@ -183,9 +183,9 @@ class StageCommandToolTest extends TestCase
         Process::fake();
         Repository::query()->where('slug', 'api')->update(['ruta_raiz' => "{$this->base}/no-existe"]);
 
-        $model = $this->runStage([['comando' => 'git_status']]);
+        $this->runStage([['comando' => 'git_status']]);
 
-        $this->assertSame('REPOSITORIO_NO_DISPONIBLE', self::results($model)[0]['error']['code']);
+        $this->assertSame(StageStatus::Failed, ExecutionStage::query()->sole()->estado);
         Process::assertNothingRan();
     }
     public function test_git_without_paths_shows_only_the_paths_of_the_stage(): void
