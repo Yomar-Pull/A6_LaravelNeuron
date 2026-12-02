@@ -6,15 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\ConversationResource;
 use App\Models\AgentMessage;
 use App\Models\Conversation;
+use App\Models\PlanProposal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
 use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Message;
+use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\ToolResultMessage;
 use NeuronAI\Chat\Messages\UserMessage;
+use NeuronAI\Tools\ToolCall;
 
 /**
  * El historial del frontend: las conversaciones del usuario en el tenant de `X-Tenant`. Las de otro
@@ -32,26 +36,54 @@ class ConversationController extends Controller
     }
 
     /**
-     * Lo que se ve en el chat: los mensajes del usuario y el texto del agente, en orden. Se omiten las
-     * llamadas a herramientas y sus resultados, que el frontend no muestra.
+     * Lo que se ve en el chat: los mensajes del usuario y el texto del agente, en orden. De las
+     * herramientas solo se ven los planes propuestos y lo que el usuario respondió al descartarlos.
      */
     public function messages(Conversation $conversation): JsonResponse
     {
         $createdAt = AgentMessage::query()->where('thread_id', $conversation->id)->pluck('created_at', 'message_id');
-        $visible = array_filter(
-            (new EloquentMessageStore(AgentMessage::class))->loadAll($conversation->id),
-            fn (Message $message) => ! $message instanceof ToolResultMessage
-                && ($message instanceof UserMessage || $message instanceof AssistantMessage)
-                && $message->getContent() !== null,
-        );
+        $plans = PlanProposal::query()->where('conversacion_id', $conversation->id)->get()->keyBy('accion_id');
+        $visible = [];
+        foreach ((new EloquentMessageStore(AgentMessage::class))->loadAll($conversation->id) as $message) {
+            $content = self::content($message, $plans);
+            if ($content === null) {
+                continue;
+            }
+            // Un plan se fecha con su propuesta: así el frontend pone su tarjeta en este mensaje.
+            $plan = $message instanceof ToolCallMessage ? self::plans($message, $plans)->first() : null;
+            $visible[] = [
+                'id' => $message->getId(),
+                'role' => $message instanceof UserMessage ? 'user' : 'assistant',
+                'content' => $content,
+                'status' => 'COMPLETED',
+                'createdAt' => ($plan->created_at ?? $createdAt->get($message->getId()))?->toIso8601String(),
+            ];
+        }
 
-        return response()->json(['data' => array_values(array_map(fn (Message $message) => [
-            'id' => $message->getId(),
-            'role' => $message instanceof UserMessage ? 'user' : 'assistant',
-            'content' => $message->getContent(),
-            'status' => 'COMPLETED',
-            'createdAt' => $createdAt->get($message->getId())?->toIso8601String(),
-        ], $visible))]);
+        return response()->json(['data' => $visible]);
+    }
+
+    /** @param  Collection<string, PlanProposal>  $plans  por id de la llamada */
+    private static function content(Message $message, Collection $plans): ?string
+    {
+        return match (true) {
+            $message instanceof ToolResultMessage => self::text(collect($message->getToolCalls())->map->getRejectReason()->unique()),
+            $message instanceof ToolCallMessage => self::text(self::plans($message, $plans)->map->summary()->prepend($message->getContent())),
+            $message instanceof UserMessage, $message instanceof AssistantMessage => $message->getContent(),
+            default => null,
+        };
+    }
+
+    /** @return Collection<int, PlanProposal> los planes propuestos en ese mensaje */
+    private static function plans(ToolCallMessage $message, Collection $plans): Collection
+    {
+        return collect($message->getToolCalls())->map(fn (ToolCall $call) => $plans->get($call->getCallId()))->filter()->values();
+    }
+
+    /** @param  Collection<int, ?string>  $parts */
+    private static function text(Collection $parts): ?string
+    {
+        return $parts->filter()->implode("\n\n") ?: null;
     }
 
     /** Borra la conversación y su historial (ConversationObserver). */

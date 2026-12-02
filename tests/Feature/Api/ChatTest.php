@@ -8,7 +8,6 @@ use App\Models\Conversation;
 use App\Models\PlanProposal;
 use App\Models\Tenant;
 use App\Models\User;
-use Tests\Concerns\InteractsWithTenants;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -17,6 +16,7 @@ use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Chat\Messages\Usage;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
+use Tests\Concerns\InteractsWithTenants;
 use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
 
@@ -99,9 +99,9 @@ class ChatTest extends TestCase
         $proposal = PlanProposal::query()->sole();
         $this->assertSame(['call-1', $plan], [$proposal->accion_id, $proposal->plan]);
         $this->assertSame([['plan', ['id' => $proposal->id]], ['done', ['conversationId' => $proposal->conversacion_id]]], array_slice($events, -2));
-
-        // Mientras espera la decisión, un mensaje nuevo se rechaza antes de empezar el stream.
-        $this->send('Otra cosa', end($events)[1]['conversationId'])->assertConflict()->assertJsonPath('error.code', 'AWAITING_APPROVAL');
+        $this->assertStringContainsString('Actualiza el formulario', self::answer($events));
+        // Al recargar, el plan sigue a la vista.
+        $this->assertSame(self::answer($events), $this->getJson("/api/conversations/{$proposal->conversacion_id}/messages")->json('data.1.content'));
     }
     public function test_a_model_failure_after_the_stream_started_arrives_as_an_error_event_and_frees_the_conversation(): void
     {

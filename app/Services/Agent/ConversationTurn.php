@@ -8,6 +8,7 @@ use Closure;
 use Generator;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\AgentState;
@@ -25,8 +26,9 @@ use Throwable;
  * Un mensaje del usuario dentro de una conversación, o su decisión sobre un plan pendiente. NeuronAI
  * guarda cada paso del turno en nuestras tablas mientras ocurre, y el turno siguiente continúa el hilo.
  *
- * Si el agente pide aprobación, el turno queda en pausa (guardado en `ejecuciones_agente`) y la
- * conversación no acepta mensajes nuevos hasta que el usuario decida; decidir retoma el mismo turno.
+ * Si el agente pide aprobación, el turno queda en pausa (guardado en `ejecuciones_agente`) hasta que el
+ * usuario decida; decidir retoma el mismo turno. Escribir otro mensaje también decide: descarta el plan
+ * y el agente recibe el mensaje como indicación para replantearlo. Un mensaje nunca aprueba.
  *
  * El lock de la conversación dura todo el turno. Conversaciones distintas no comparten lock, así que
  * corren a la vez.
@@ -35,30 +37,21 @@ final readonly class ConversationTurn
 {
     public function __construct(private ConversationAgent $agents, private PlanProposals $proposals, private int $lockSeconds) {}
     /**
-     * El mismo turno que send(), pero la respuesta llega por partes mientras el modelo la escribe; el
-     * generador devuelve el TurnResult al terminar.
+     * La respuesta llega por partes mientras el modelo la escribe; el generador devuelve el TurnResult
+     * al terminar.
      *
-     * El lock y el agente se toman al llamar, no al recorrer el generador: una conversación ocupada, en
-     * espera de una decisión o sin clave de IA falla antes de que el cliente reciba nada. Recorrerlo
-     * hasta el final libera la conversación; si nadie lo recorre, el lock vence solo.
+     * El lock y el agente se toman al llamar, no al recorrer el generador: una conversación ocupada o sin
+     * clave de IA falla antes de que el cliente reciba nada. Recorrerlo hasta el final libera la
+     * conversación; si nadie lo recorre, el lock vence solo.
      *
      * @return Generator<int, string, mixed, TurnResult>
      *
      * @throws ConversationBusyException
-     * @throws ConversationAwaitingApproval
      * @throws MissingAiKey
      */
     public function stream(Conversation $conversation, string $prompt): Generator
     {
         [$lock, $agent] = $this->acquire($conversation);
-        try {
-            if ($agent->pendingApprovals() !== []) {
-                throw new ConversationAwaitingApproval;
-            }
-        } catch (Throwable $exception) {
-            $lock->release();
-            throw $exception;
-        }
 
         return $this->streamed($conversation, $agent, $lock, $prompt);
     }
@@ -116,11 +109,19 @@ final readonly class ConversationTurn
     {
         try {
             try {
-                $events = $agent->stream(new UserMessage($prompt));
-                foreach ($events as $event) {
-                    if ($event instanceof TextChunk && $event->content !== '') {
-                        yield $event->content;
+                $pending = $agent->pendingApprovals();
+                $events = $pending === []
+                    ? $agent->stream(new UserMessage($prompt))
+                    : $this->answered($agent, $pending, $prompt);
+                try {
+                    foreach ($events as $event) {
+                        if ($event instanceof TextChunk && $event->content !== '') {
+                            yield $event->content;
+                        }
                     }
+                } finally {
+                    // Aunque el modelo falle después, NeuronAI ya tomó la decisión: el plan no sigue pendiente.
+                    $this->discard($conversation, $agent, $pending, $prompt);
                 }
                 $state = $events->getReturn();
             } catch (Throwable $exception) {
@@ -131,6 +132,40 @@ final readonly class ConversationTurn
         } finally {
             $lock->release();
         }
+    }
+    /**
+     * Retoma el turno en pausa: el mensaje llega al modelo como el motivo del rechazo.
+     *
+     * @param  list<Action>  $pending
+     */
+    private function answered(Agent $agent, array $pending, string $prompt): Generator
+    {
+        $decisions = [];
+        foreach ($pending as $action) {
+            $decisions[$action->id] = ['reject', $prompt];
+        }
+
+        return $agent->submitApprovalDecisions($decisions)->events();
+    }
+    /**
+     * Marca como rechazados los planes que el mensaje descartó, salvo los que aún esperan decisión.
+     *
+     * @param  list<Action>  $discarded
+     */
+    private function discard(Conversation $conversation, Agent $agent, array $discarded, string $prompt): void
+    {
+        if ($discarded === []) {
+            return;
+        }
+        $waiting = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
+        $decisions = [];
+        foreach ($discarded as $action) {
+            if (! in_array($action->id, $waiting, true)) {
+                // La columna admite 1000 caracteres; el mensaje completo queda en el historial.
+                $decisions[] = ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, 990)];
+            }
+        }
+        $this->proposals->decided($conversation, $decisions);
     }
     /**
      * Toma la conversación y arma su agente. Si el agente no se puede armar (falta la clave de IA), la
@@ -152,8 +187,8 @@ final readonly class ConversationTurn
         }
     }
     /**
-     * Los errores de NeuronAI que el cliente entiende: el hilo lo ocupa un turno en pausa (espera una
-     * decisión) u otro proceso; cualquier otro fallo del agente se reporta y llega sin detalles.
+     * Los errores de NeuronAI que el cliente entiende: otro proceso ocupa el hilo (o lo dejó en
+     * pausa esperando una decisión); cualquier otro fallo del agente se reporta y llega sin detalles.
      */
     private static function translated(Throwable $exception): Throwable
     {
@@ -190,6 +225,7 @@ final readonly class ConversationTurn
                 'motivo' => $action->reason,
                 'argumentos' => $action->inputs,
                 'planId' => ($plans[$action->id] ?? null)?->id,
+                'resumen' => ($plans[$action->id] ?? null)?->summary(),
             ], $pending),
         );
     }

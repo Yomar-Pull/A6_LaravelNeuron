@@ -21,14 +21,14 @@ use Throwable;
  *
  * | Evento     | Datos              |                                                              |
  * |------------|--------------------|--------------------------------------------------------------|
- * | `delta`  | `text`             | un trozo de la respuesta, en orden                                  |
+ * | `delta`  | `text`             | un trozo de la respuesta, en orden; un plan propuesto va resumido  |
  * | `plan`   | `id`               | el agente propuso un plan: se pide con GET /api/plans/{id} y se    |
- * |          |                    | aprueba o rechaza; hasta entonces la conversación espera           |
+ * |          |                    | aprueba o rechaza; otro mensaje lo descarta y pide replantearlo    |
  * | `done`   | `conversationId`   | terminó y quedó guardada; se envía ese id en el siguiente mensaje  |
  * | `error`  | `code`, `message`  | falló después de empezar el stream                                 |
  *
  * Lo que falla antes de empezar (validación, conversación ajena, sin clave de IA, conversación
- * ocupada o en espera de una decisión) es un error JSON normal (ApiError).
+ * ocupada) es un error JSON normal (ApiError).
  */
 class ChatController extends Controller
 {
@@ -84,11 +84,16 @@ class ChatController extends Controller
     {
         ignore_user_abort(true);
         try {
+            $hasText = false;
             foreach ($answer as $text) {
+                $hasText = true;
                 self::event('delta', ['text' => $text]);
             }
             foreach ($answer->getReturn()->pendingApprovals as $approval) {
                 if ($approval['planId'] !== null) {
+                    // El plan también va en texto: se ve aunque el frontend no tenga tarjetas de plan.
+                    self::event('delta', ['text' => ($hasText ? "\n\n" : '').$approval['resumen']]);
+                    $hasText = true;
                     self::event('plan', ['id' => $approval['planId']]);
                 }
             }

@@ -653,60 +653,6 @@
           ]
         },
         {
-          "name": "Un mensaje mientras el plan espera",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/chat",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "chat"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"message\": \"¿Y ahora?\",\n  \"conversationId\": \"{{conversationId}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('409', () => pm.response.to.have.status(409));",
-                  "pm.test('código AWAITING_APPROVAL', () => pm.expect(pm.response.json().error.code).to.eql('AWAITING_APPROVAL'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Ver el plan propuesto",
           "request": {
             "method": "GET",

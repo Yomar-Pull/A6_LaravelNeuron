@@ -38,6 +38,20 @@ class PlanProposal extends Model
         return $this->belongsTo(Conversation::class, 'conversacion_id');
     }
 
+    /** El plan en texto, como se ve en el chat. */
+    public function summary(): string
+    {
+        $stages = array_map(function (array $stage): string {
+            $after = $stage['dependsOn'] ?? [];
+
+            return "- **{$stage['id']}** ({$stage['agent']} en {$stage['repository']}): {$stage['prompt']}"
+                .($after === [] ? '' : ' Empieza después de: '.implode(', ', $after).'.');
+        }, $this->plan['stages'] ?? []);
+
+        return "Propongo el plan **{$this->pipeline_id}**:\n\n".implode("\n", $stages)
+            ."\n\nPara ejecutarlo, apruébalo. Para cambiarlo, escribe qué quieres distinto.";
+    }
+
     /** El plan registrado al aprobarlo, con sus etapas; null mientras no se aprobó. */
     public function execution(): ?ExecutionPlan
     {

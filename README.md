@@ -124,8 +124,12 @@ el header `X-Tenant` y los errores son `{"error": {"code", "message", "details?"
 
 Errores más comunes: empresa desconocida o sin header, 404 `TENANT_NOT_FOUND`; sin sesión, 401
 `UNAUTHENTICATED`; cuenta o empresa suspendida, 403 `FORBIDDEN`; sin clave de IA, 422
-`NO_AI_CREDENTIALS`; conversación ocupada, 409 `CONVERSATION_BUSY`; plan en espera, 409
-`AWAITING_APPROVAL`; plan ya decidido, 409 `PLAN_NOT_PENDING`.
+`NO_AI_CREDENTIALS`; conversación ocupada, 409 `CONVERSATION_BUSY`; plan ya decidido, 409
+`PLAN_NOT_PENDING`.
+
+Un plan propuesto se ve escrito en el chat, además del evento `plan`. Mientras espera, otro mensaje no
+bloquea la conversación: descarta ese plan y el agente recibe el mensaje para replantearlo. Un mensaje
+nunca aprueba; solo `POST /api/plans/{id}/approve`.
 
 ### Tenancy (stancl/tenancy)
 
