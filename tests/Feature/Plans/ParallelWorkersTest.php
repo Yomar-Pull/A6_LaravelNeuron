@@ -15,6 +15,7 @@ use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
@@ -38,6 +39,7 @@ class ParallelWorkersTest extends TestCase
     /** @var array<string, string> */
     private array $env;
     private string $log;
+    private ?string $folder = null;
     /** @var list<Process> */
     private array $processes = [];
     protected function setUp(): void
@@ -71,6 +73,9 @@ class ParallelWorkersTest extends TestCase
         }
         Redis::connection()->flushdb();
         unlink($this->log);
+        if ($this->folder !== null) {
+            File::deleteDirectory($this->folder);
+        }
         parent::tearDown();
     }
     public function test_a_second_plan_runs_while_the_first_one_is_still_running(): void
@@ -160,6 +165,41 @@ class ParallelWorkersTest extends TestCase
         $this->assertStringNotContainsString('FAIL', $this->workersOutput());
     }
     /**
+     * Dos planes ejecutan un comando a la vez, cada uno en su worker. Al interrumpir uno, su comando muere y el
+     * del otro llega hasta el final. `git` es un programa lento: los comandos de verdad terminan al instante.
+     */
+    public function test_interrupting_a_plan_kills_its_command_and_not_the_one_of_another_plan(): void
+    {
+        $folder = $this->slowGitAndItsRepositories();
+        $this->startWorkers(2, modelSeconds: 1, toolSteps: 1, env: [
+            'PATH' => "{$folder}/bin:".getenv('PATH'),
+            'FAKE_ANTHROPIC_TOOL' => 'ejecutar_comando',
+            'FAKE_ANTHROPIC_TOOL_INPUT' => '{"comando":"git_status"}',
+        ]);
+        $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->giveAiKey($luis);
+        $interrupted = $this->startPlan(Conversation::factory()->for($luis)->create(), 'plan-a', ['a1' => 'api']);
+        $other = $this->startPlan(Conversation::factory()->for($luis)->create(), 'plan-b', ['b1' => 'web']);
+        $this->waitUntil(fn () => file_exists("{$folder}/api.pid") && file_exists("{$folder}/web.pid"));
+        $pid = fn (string $repository): int => (int) file_get_contents("{$folder}/{$repository}.pid");
+
+        app(PlanExecution::class)->cancel($interrupted);
+
+        $this->waitUntil(fn () => ! posix_kill($pid('api'), 0), 4);
+        $this->assertTrue(posix_kill($pid('web'), 0), 'El comando del otro plan tenía que seguir corriendo.');
+        $this->waitUntil(fn () => $other->stages()->sole()->estado->isFinished());
+        $stage = $interrupted->stages()->sole();
+        $this->assertSame([StageStatus::Cancelled, 1, null, null], [$stage->estado, $stage->intentos, $stage->respuesta, $stage->error]);
+        $stage = $other->stages()->sole();
+        $this->assertSame([StageStatus::Completed, 1, 'Hecho: Trabajo de b1'], [$stage->estado, $stage->intentos, $stage->respuesta]);
+        $this->assertSame([false, true], [file_exists("{$folder}/api.fin"), file_exists("{$folder}/web.fin")]);
+        // El modelo del plan interrumpido no recibió el resultado de su comando.
+        $calls = $this->modelCalls();
+        sort($calls);
+        $this->assertSame(['paso 1', 'paso 1', 'paso 2'], $calls);
+        $this->assertStringNotContainsString('FAIL', $this->workersOutput());
+    }
+    /**
      * 12 personas, cada una con un plan de 4 tareas independientes: 48 etapas a la vez, en 48 workers.
      * Pesada (96 procesos unos segundos), así que solo corre con PRUEBA_ESCALA=1.
      */
@@ -194,8 +234,10 @@ class ParallelWorkersTest extends TestCase
     /**
      * Cada worker con su propio servidor falso: `php -S` atiende una petición a la vez, y con
      * PHP_CLI_SERVER_WORKERS sus hijos quedan huérfanos al detenerlo.
+     *
+     * @param  array<string, string>  $env  más variables para el worker y su servidor
      */
-    private function startWorkers(int $count, int $modelSeconds = self::MODEL_SECONDS, bool $wordByWord = false, int $toolSteps = 0, bool $shortLease = false): void
+    private function startWorkers(int $count, int $modelSeconds = self::MODEL_SECONDS, bool $wordByWord = false, int $toolSteps = 0, bool $shortLease = false, array $env = []): void
     {
         foreach (range(1, $count) as $worker) {
             $port = self::freePort();
@@ -204,12 +246,14 @@ class ParallelWorkersTest extends TestCase
                 'FAKE_ANTHROPIC_LOG' => $this->log,
                 ...($wordByWord ? ['FAKE_ANTHROPIC_WORDS' => '1'] : []),
                 ...($toolSteps > 0 ? ['FAKE_ANTHROPIC_TOOL_STEPS' => (string) $toolSteps] : []),
+                ...$env,
             ]);
             $this->start(['php', 'artisan', 'queue:work', 'redis', '--sleep=1', '--max-time=120', "--name=prueba-{$worker}"], [
                 ...$this->env,
                 'AGENT_BASE_URL' => "http://127.0.0.1:{$port}/v1",
                 // Un comando no puede durar tanto como la reserva.
                 ...($shortLease ? ['AGENT_LEASE_SECONDS' => '4', 'REDIS_QUEUE_RETRY_AFTER' => '2', 'AGENT_COMMAND_TIMEOUT' => '1'] : []),
+                ...$env,
             ]);
         }
     }
@@ -221,6 +265,32 @@ class ParallelWorkersTest extends TestCase
         $this->giveAiKey($luis);
 
         return $this->startPlan(Conversation::factory()->for($luis)->create(), 'plan-a', ['a1' => 'api'])->stages()->sole();
+    }
+    /** Un `git` que tarda 6 s y deja su pid y una marca al terminar, y los repositorios donde corre. */
+    private function slowGitAndItsRepositories(): string
+    {
+        $this->folder = sys_get_temp_dir().'/a6-git-'.Str::lower(Str::random(8));
+        File::makeDirectory("{$this->folder}/bin", recursive: true);
+        foreach (['api', 'web'] as $repository) {
+            File::makeDirectory("{$this->folder}/{$repository}/.git", recursive: true);
+            File::makeDirectory("{$this->folder}/{$repository}/src");
+            Repository::query()->where('slug', $repository)->update(['ruta_raiz' => "{$this->folder}/{$repository}"]);
+        }
+        // Las dos primeras son las preguntas de StageCommandTool antes de correr: es un repositorio y no tiene filtros.
+        File::put("{$this->folder}/bin/git", <<<PHP
+            #!/usr/bin/env php
+            <?php
+            if (in_array(\$argv[1], ['rev-parse', 'config'], true)) {
+                exit(\$argv[1] === 'config' ? 1 : 0);
+            }
+            \$file = '{$this->folder}/'.basename(getcwd());
+            file_put_contents("\$file.pid", getmypid());
+            sleep(6);
+            touch("\$file.fin");
+            PHP);
+        File::chmod("{$this->folder}/bin/git", 0755);
+
+        return $this->folder;
     }
     /** @return list<string> */
     private function modelCalls(): array
