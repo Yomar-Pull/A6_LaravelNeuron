@@ -2,6 +2,7 @@
 
 namespace App\Neuron\Tools;
 
+use App\Models\ExecutionStage;
 use App\Plans\PlanCatalog;
 use NeuronAI\Tools\PropertyType;
 use NeuronAI\Tools\ToolOutput;
@@ -12,11 +13,19 @@ use NeuronAI\Tools\ToolProperty;
  */
 final class ReadFileTool extends StageTool
 {
-    public function __construct(PlanCatalog $catalog, private readonly int $fileBytes, private readonly int $outputBytes, private readonly int $lines)
-    {
-        parent::__construct($catalog);
-        $this->name = 'leer_archivo';
-        $this->description = 'Lee un archivo de texto del repositorio de la etapa. Si es largo, pide el resto con `desde`.';
+    protected string $name = 'leer_archivo';
+
+    protected ?string $description = 'Lee un archivo de texto del repositorio de la etapa. Si es largo, pide el resto con `desde`.';
+
+    public function __construct(
+        ExecutionStage $stage,
+        int $userId,
+        PlanCatalog $catalog,
+        private readonly int $fileBytes,
+        private readonly int $outputBytes,
+        private readonly int $lines,
+    ) {
+        parent::__construct($stage, $userId, $catalog);
     }
 
     protected function properties(): array

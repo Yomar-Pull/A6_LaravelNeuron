@@ -2,6 +2,7 @@
 
 namespace App\Neuron\Tools;
 
+use App\Models\ExecutionStage;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use App\Plans\PlanCatalog;
@@ -21,11 +22,20 @@ use SplFileInfo;
  */
 final class SearchFilesTool extends StageTool
 {
-    public function __construct(PlanCatalog $catalog, private readonly int $fileBytes, private readonly int $matches, private readonly int $files, private readonly int $seconds)
-    {
-        parent::__construct($catalog);
-        $this->name = 'buscar_texto';
-        $this->description = 'Busca un texto literal, sin distinguir mayúsculas, en los archivos de la etapa.';
+    protected string $name = 'buscar_texto';
+
+    protected ?string $description = 'Busca un texto literal, sin distinguir mayúsculas, en los archivos de la etapa.';
+
+    public function __construct(
+        ExecutionStage $stage,
+        int $userId,
+        PlanCatalog $catalog,
+        private readonly int $fileBytes,
+        private readonly int $matches,
+        private readonly int $files,
+        private readonly int $seconds,
+    ) {
+        parent::__construct($stage, $userId, $catalog);
     }
 
     protected function properties(): array

@@ -3,8 +3,8 @@
 namespace App\Neuron\Tools;
 
 use App\Models\Memory;
-use App\Plans\PlanCatalog;
 use App\Neuron\RunContext;
+use App\Plans\PlanCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use NeuronAI\Tools\PropertyType;
 use NeuronAI\Tools\Tool;
@@ -13,26 +13,17 @@ use NeuronAI\Tools\ToolProperty;
 
 /**
  * Lo común de las herramientas de memoria (guardar_memoria, buscar_memoria, leer_memoria): trabajan
- * siempre sobre las memorias del usuario de la conversación, que fija PHP con `for()` y nunca el
- * modelo, y solo admiten repositorios de su catálogo vigente.
+ * siempre sobre las memorias del usuario de la conversación, que fija PHP al crearlas y nunca
+ * el modelo, y solo admiten repositorios de su catálogo vigente.
  */
 abstract class MemoryTool extends Tool
 {
     protected const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
-    protected RunContext $context;
-
-    public function __construct(private readonly PlanCatalog $catalog) {}
-
-    /** La herramienta de una conversación concreta: sus propiedades se arman con el catálogo de ese usuario. */
-    public function for(RunContext $context): static
-    {
-        $tool = clone $this;
-        $tool->context = $context;
-        $tool->properties = [];
-
-        return $tool;
-    }
+    public function __construct(
+        protected readonly RunContext $context,
+        private readonly PlanCatalog $catalog,
+    ) {}
 
     /** Las memorias del usuario de la conversación. @return Builder<Memory> */
     protected function memories(): Builder

@@ -11,6 +11,10 @@ use App\Neuron\Tools\ReadMemoryTool;
 use App\Neuron\Tools\SaveMemoryTool;
 use App\Neuron\Tools\SearchMemoryTool;
 use App\Neuron\TurnStops;
+use App\Plans\PlanCatalog;
+use App\Plans\PlanExecution;
+use App\Plans\PlanRegistry;
+use App\Plans\PlanValidator;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
@@ -23,10 +27,10 @@ final class ConversationAgent extends BaseAgent
 
     public function __construct(
         AiProviders $aiProviders,
-        private readonly ExecutionPlanTool $planTool,
-        private readonly SaveMemoryTool $saveMemory,
-        private readonly SearchMemoryTool $searchMemory,
-        private readonly ReadMemoryTool $readMemory,
+        private readonly PlanCatalog $catalog,
+        private readonly PlanValidator $validator,
+        private readonly PlanRegistry $registry,
+        private readonly PlanExecution $execution,
     ) {
         parent::__construct($aiProviders);
     }
@@ -61,10 +65,10 @@ final class ConversationAgent extends BaseAgent
         $context = RunContext::for($this->conversation);
 
         return [
-            $this->planTool->for($context),
-            $this->saveMemory->for($context),
-            $this->searchMemory->for($context),
-            $this->readMemory->for($context),
+            ExecutionPlanTool::make($context, $this->catalog, $this->validator, $this->registry, $this->execution),
+            SaveMemoryTool::make($context, $this->catalog),
+            SearchMemoryTool::make($context, $this->catalog),
+            ReadMemoryTool::make($context, $this->catalog),
         ];
     }
 

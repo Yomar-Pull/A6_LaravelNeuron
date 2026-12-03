@@ -2,6 +2,7 @@
 
 namespace App\Neuron\Tools;
 
+use App\Models\ExecutionStage;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use App\Plans\PlanCatalog;
@@ -15,11 +16,17 @@ use NeuronAI\Tools\ToolProperty;
  */
 final class ListFilesTool extends StageTool
 {
-    public function __construct(PlanCatalog $catalog, private readonly int $limit)
-    {
-        parent::__construct($catalog);
-        $this->name = 'listar_archivos';
-        $this->description = 'Lista los archivos y carpetas de una carpeta del repositorio de la etapa. Las carpetas terminan en /.';
+    protected string $name = 'listar_archivos';
+
+    protected ?string $description = 'Lista los archivos y carpetas de una carpeta del repositorio de la etapa. Las carpetas terminan en /.';
+
+    public function __construct(
+        ExecutionStage $stage,
+        int $userId,
+        PlanCatalog $catalog,
+        private readonly int $limit,
+    ) {
+        parent::__construct($stage, $userId, $catalog);
     }
 
     protected function properties(): array

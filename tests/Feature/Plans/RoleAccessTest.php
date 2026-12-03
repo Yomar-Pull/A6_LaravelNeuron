@@ -116,7 +116,7 @@ class RoleAccessTest extends TestCase
     public function test_the_model_is_told_the_agents_and_level_of_each_repository(): void
     {
         $conversation = Conversation::factory()->for($this->user)->create();
-        $schema = app(ExecutionPlanTool::class)->for(RunContext::for($conversation))->getInputSchema();
+        $schema = app()->make(ExecutionPlanTool::class, ['context' => RunContext::for($conversation)])->getInputSchema();
 
         $this->assertStringContainsString("- api: leer y escribir; agentes: coder\n- docs: solo leer; agentes: revisor", json_decode(json_encode($schema), true)['properties']['stages']['items']['properties']['repository']['description']);
     }

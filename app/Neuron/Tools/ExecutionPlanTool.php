@@ -4,13 +4,13 @@ namespace App\Neuron\Tools;
 
 use App\Enums\PlanStatus;
 use App\Models\User;
+use App\Neuron\RunContext;
 use App\Plans\Catalog;
 use App\Plans\Exceptions\PlanRejected;
 use App\Plans\PlanCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
-use App\Neuron\RunContext;
 use Illuminate\Support\Facades\DB;
 use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolOutput;
@@ -33,26 +33,18 @@ final class ExecutionPlanTool extends Tool
 {
     private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
     private readonly stdClass $definition;
-    private RunContext $context;
+    /** El usuario lo fija PHP al crear la herramienta, nunca el modelo. */
     public function __construct(
-        string $definitionPath,
+        private readonly RunContext $context,
         private readonly PlanCatalog $catalog,
         private readonly PlanValidator $validator,
         private readonly PlanRegistry $registry,
         private readonly PlanExecution $execution,
     ) {
         // Sin `assoc`: los objetos del esquema siguen siendo objetos, así un `{}` no se envía como `[]`.
-        $this->definition = json_decode((string) file_get_contents($definitionPath), false, 512, JSON_THROW_ON_ERROR);
+        $this->definition = json_decode((string) file_get_contents(config('agent.plan_tool')), false, 512, JSON_THROW_ON_ERROR);
         $this->name = $this->definition->name;
         $this->description = $this->definition->description;
-    }
-    /** La herramienta de una ejecución concreta: el usuario lo fija PHP, nunca el modelo. */
-    public function for(RunContext $context): self
-    {
-        $tool = clone $this;
-        $tool->context = $context;
-
-        return $tool;
     }
     /** @return array<string, mixed> el esquema con los agentes y repositorios del usuario como únicas opciones */
     public function getInputSchema(): array

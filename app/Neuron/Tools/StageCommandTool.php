@@ -2,6 +2,7 @@
 
 namespace App\Neuron\Tools;
 
+use App\Models\ExecutionStage;
 use App\Neuron\Exceptions\StageError;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
@@ -42,21 +43,28 @@ use UnexpectedValueException;
  */
 final class StageCommandTool extends StageTool
 {
-    /**
-     * @param  array<string, array{description: string, program: string, arguments: list<string>, options?: list<string>, paths?: bool, separator?: string, names?: list<string>, agents: list<string>, timeout?: int}>  $commands
-     * @param  int  $timeout  los segundos que puede durar un comando que no fija los suyos
-     * @param  int  $outputLimit  los bytes de salida que recibe el modelo; el resto se descarta
-     */
-    public function __construct(
-        PlanCatalog $catalog,
-        private readonly array $commands,
-        private readonly int $timeout,
-        private readonly int $outputLimit,
-    ) {
-        parent::__construct($catalog);
-        $this->name = 'ejecutar_comando';
-        $this->description = 'Ejecuta en la raíz del repositorio de la etapa uno de los comandos permitidos para tu agente. Los comandos solo miran el código.';
+    protected string $name = 'ejecutar_comando';
+
+    protected ?string $description = 'Ejecuta en la raíz del repositorio de la etapa uno de los comandos permitidos para tu agente. Los comandos solo miran el código.';
+
+    /** @var array<string, array{description: string, program: string, arguments: list<string>, options?: list<string>, paths?: bool, separator?: string, names?: list<string>, agents: list<string>, timeout?: int}> */
+    private readonly array $commands;
+
+    /** Los segundos que puede durar un comando que no fija los suyos. */
+    private readonly int $timeout;
+
+    /** Los bytes de salida que recibe el modelo; el resto se descarta. */
+    private readonly int $outputLimit;
+
+    public function __construct(ExecutionStage $stage, int $userId, PlanCatalog $catalog)
+    {
+        parent::__construct($stage, $userId, $catalog);
+        ['allowed' => $this->commands, 'timeout' => $this->timeout, 'output_limit' => $this->outputLimit] = config('agent.commands');
+        if (max([$this->timeout, ...array_column($this->commands, 'timeout')]) >= config('agent.lease_seconds')) {
+            throw new LogicException('Un comando de etapa no puede durar tanto como la reserva de su etapa: baja agent.commands.timeout o sube agent.lease_seconds.');
+        }
     }
+
     /** @return array<string, string> nombre => descripción de los comandos que tiene el agente de la etapa */
     public function menu(): array
     {

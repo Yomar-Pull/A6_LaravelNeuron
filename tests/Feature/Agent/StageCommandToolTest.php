@@ -413,7 +413,7 @@ class StageCommandToolTest extends TestCase
 
         $this->expectException(LogicException::class);
 
-        app(StageCommandTool::class);
+        app()->make(StageCommandTool::class, ['stage' => new ExecutionStage, 'userId' => $this->conversation->user_id]);
     }
     /**
      * Guarda los archivos en git y después cambia cada uno.

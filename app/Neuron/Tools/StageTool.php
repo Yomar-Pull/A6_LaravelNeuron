@@ -23,21 +23,12 @@ abstract class StageTool extends Tool
 
     protected const PROTECTED = 'Ese archivo puede tener contraseñas o claves, o es un enlace duro a otro archivo: no se lee.';
 
-    protected ExecutionStage $stage;
-
-    protected int $userId;
-
-    public function __construct(private readonly PlanCatalog $catalog) {}
-
-    /** La herramienta de una etapa: la etapa y quien pidió el plan los fija PHP, nunca el modelo. */
-    public function for(ExecutionStage $stage, int $userId): static
-    {
-        $tool = clone $this;
-        $tool->stage = $stage;
-        $tool->userId = $userId;
-
-        return $tool;
-    }
+    /** La etapa y quien pidió el plan los fija PHP al crear la herramienta, nunca el modelo. */
+    public function __construct(
+        protected readonly ExecutionStage $stage,
+        protected readonly int $userId,
+        private readonly PlanCatalog $catalog,
+    ) {}
 
     /**
      * Se lee en cada llamada, sin caché: un permiso quitado a mitad de la etapa ya cuenta en la siguiente.

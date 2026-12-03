@@ -12,6 +12,7 @@ use App\Neuron\Tools\ReadFileTool;
 use App\Neuron\Tools\SearchFilesTool;
 use App\Neuron\Tools\StageCommandTool;
 use App\Neuron\Tools\StageNotCompletedTool;
+use App\Plans\PlanCatalog;
 use App\Plans\PlanInterruptions;
 use NeuronAI\Providers\AIProviderInterface;
 
@@ -35,10 +36,7 @@ final class StageAgent extends BaseAgent
 
     public function __construct(
         AiProviders $aiProviders,
-        private readonly StageCommandTool $commandTool,
-        private readonly ReadFileTool $readFile,
-        private readonly ListFilesTool $listFiles,
-        private readonly SearchFilesTool $searchFiles,
+        private readonly PlanCatalog $catalog,
     ) {
         parent::__construct($aiProviders);
         // El resultado se conserva hasta que RunStageJob confirma que lo guardó.
@@ -57,7 +55,7 @@ final class StageAgent extends BaseAgent
         $agent = $this->for($stage->getKey());
         $agent->stage = $stage;
         $agent->userId = self::userOf($stage);
-        $agent->commands = $this->commandTool->for($stage, $agent->userId);
+        $agent->commands = StageCommandTool::make($stage, $agent->userId, $this->catalog);
         $agent->stageInstructions = self::instructionsFor($stage, $agent->commands->menu());
 
         return $agent->setAiProvider($agent->provider());
@@ -79,10 +77,10 @@ final class StageAgent extends BaseAgent
     protected function tools(): array
     {
         $tools = [
-            $this->readFile->for($this->stage, $this->userId),
-            $this->listFiles->for($this->stage, $this->userId),
-            $this->searchFiles->for($this->stage, $this->userId),
-            new StageNotCompletedTool,
+            ReadFileTool::make($this->stage, $this->userId, $this->catalog, ...config('agent.read.file')),
+            ListFilesTool::make($this->stage, $this->userId, $this->catalog, ...config('agent.read.list')),
+            SearchFilesTool::make($this->stage, $this->userId, $this->catalog, ...config('agent.read.search')),
+            StageNotCompletedTool::make(),
         ];
 
         // Un agente sin comandos no recibe esa herramienta: no tendría ningún valor válido que pedir.
