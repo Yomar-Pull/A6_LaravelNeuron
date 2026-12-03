@@ -6,11 +6,11 @@ use App\Models\Conversation;
 use App\Neuron\Exceptions\MissingAiKey;
 use App\Neuron\Providers\AiProviders;
 use App\Neuron\RunContext;
+use App\Neuron\StopSignal;
 use App\Neuron\Tools\ExecutionPlanTool;
 use App\Neuron\Tools\ReadMemoryTool;
 use App\Neuron\Tools\SaveMemoryTool;
 use App\Neuron\Tools\SearchMemoryTool;
-use App\Neuron\TurnStops;
 use App\Plans\PlanCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
@@ -52,7 +52,7 @@ final class ConversationAgent extends BaseAgent
     {
         $conversationId = $this->conversation->getKey();
 
-        return $this->aiProviders->for($this->conversation->user_id, fn (): bool => TurnStops::requested($conversationId));
+        return $this->aiProviders->for($this->conversation->user_id, fn (): bool => StopSignal::requested($conversationId));
     }
 
     protected function instructions(): string

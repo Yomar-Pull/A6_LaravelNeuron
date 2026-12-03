@@ -7,6 +7,8 @@ use App\Enums\StageStatus;
 use App\Jobs\RunStageJob;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
+use App\Neuron\StageActivity;
+use App\Neuron\StopSignal;
 use App\Plans\Exceptions\PlanError;
 use Illuminate\Support\Facades\DB;
 
@@ -65,7 +67,7 @@ final class PlanExecution
                 ->update(['estado' => StageStatus::Cancelled, 'terminada_en' => now(), 'proximo_reintento_en' => null]);
         });
         // Después de guardarlo: una etapa que ve el aviso tiene que encontrarse ya cancelada en la base.
-        PlanInterruptions::announce($plan->id);
+        StopSignal::request($plan->id);
     }
     /** Empieza un intento de la etapa; false si se canceló antes de empezar. */
     public function begin(ExecutionStage $stage): bool

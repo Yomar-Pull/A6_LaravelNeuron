@@ -202,13 +202,13 @@ códigos de rechazo y huella). Cambia la herramienta:
   Si el dueño interrumpe el plan, lo terminado se conserva, no empieza nada más y las etapas que
   estaban corriendo se cortan sin reintentos: un comando, en menos de un segundo; la llamada al modelo,
   cuando llega su siguiente evento (`StoppableHttpClient` de NeuronAI no corta mientras el modelo calla).
-  Las etapas se enteran por un aviso en el caché (Redis, `PlanInterruptions`), sin consultar la base.
+  Las etapas se enteran por un aviso en el caché (Redis, `StopSignal`), sin consultar la base.
 - **Agente de la etapa** (`StageAgent`): hilo propio con el id de la etapa, instrucciones de
   `resources/orquestador/instrucciones-etapa.md` y la clave de quien pidió el plan. Sus
   herramientas son las de lectura y `ejecutar_comando`.
 - **Estado, reintentos y avance** (T11): `etapas_ejecucion` guarda el estado (`reintentando` incluido),
   los intentos, el próximo reintento y el motivo del fallo; `eventos_etapa` guarda lo que pasó en orden
-  (`app/Plans/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
+  (`app/Neuron/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
   frontend pide cada 1,5 s. También se publica en su canal privado (`PlanActivity`), que empieza a
   entregar al instalar un servidor de WebSockets (Reverb).
 - **Etapa no completada** (`StageNotCompletedTool`): el agente llama a `no_completada` con el motivo si no pudo

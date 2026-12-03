@@ -6,8 +6,8 @@ use App\Http\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Neuron\ConversationTurn;
+use App\Neuron\StopSignal;
 use App\Neuron\TurnResult;
-use App\Neuron\TurnStops;
 use Generator;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -71,7 +71,7 @@ class ChatController extends Controller
     /** Detiene la respuesta en curso; si no hay ninguna, no hace nada (el turno siguiente lo olvida). */
     public function stop(Conversation $conversation): Response
     {
-        TurnStops::request($conversation->id);
+        StopSignal::request($conversation->id);
 
         return response()->noContent();
     }

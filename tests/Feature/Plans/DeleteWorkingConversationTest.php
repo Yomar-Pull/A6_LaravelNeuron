@@ -13,7 +13,7 @@ use App\Models\User;
 use App\Neuron\Agents\StageAgent;
 use App\Neuron\ConversationTurn;
 use App\Neuron\RunContext;
-use App\Neuron\TurnStops;
+use App\Neuron\StopSignal;
 use App\Plans\PlanCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
@@ -57,14 +57,14 @@ class DeleteWorkingConversationTest extends TestCase
         $reply->get();
         // La respuesta termina cuando ve el pedido de detenerse.
         Sleep::whenFakingSleep(function () use ($reply) {
-            if (TurnStops::requested($this->conversation->id)) {
+            if (StopSignal::requested($this->conversation->id)) {
                 $reply->release();
             }
         });
 
         $this->deleteConversation()->assertNoContent();
 
-        $this->assertTrue(TurnStops::requested($this->conversation->id));
+        $this->assertTrue(StopSignal::requested($this->conversation->id));
         $this->assertModelMissing($this->conversation);
     }
 

@@ -378,7 +378,7 @@ class StageCommandToolTest extends TestCase
         // El plan se interrumpe con el comando ya corriendo: la primera vez que la herramienta pregunta por él.
         $interrupted = false;
         Event::listen(function (CacheMissed $missed) use (&$interrupted) {
-            if (! $interrupted && str_starts_with($missed->key, 'plan.interrumpido.')) {
+            if (! $interrupted && str_starts_with($missed->key, 'agente.detener.')) {
                 $interrupted = true;
                 app(PlanExecution::class)->cancel(ExecutionPlan::query()->sole());
             }

@@ -4,10 +4,10 @@ namespace App\Neuron\Tools;
 
 use App\Models\ExecutionStage;
 use App\Neuron\Exceptions\StageError;
+use App\Neuron\StopSignal;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use App\Plans\PlanCatalog;
-use App\Plans\PlanInterruptions;
 use FilesystemIterator;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -210,7 +210,7 @@ final class StageCommandTool extends StageTool
             $process->ensureNotTimedOut();
             if (microtime(true) - $checked >= 0.5) {
                 $checked = microtime(true);
-                if (PlanInterruptions::announced($this->stage->plan_id)) {
+                if (StopSignal::requested($this->stage->plan_id)) {
                     $process->stop(2);
                     $this->log($name, 'INTERRUMPIDO');
 

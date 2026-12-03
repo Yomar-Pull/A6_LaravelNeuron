@@ -7,8 +7,8 @@ use App\Models\AiProvider;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Neuron\ConversationTurn;
+use App\Neuron\StopSignal;
 use App\Neuron\TurnResult;
-use App\Neuron\TurnStops;
 use Laravel\Passport\Passport;
 use Symfony\Component\Process\Process;
 use Tests\Concerns\InteractsWithTenants;
@@ -111,7 +111,7 @@ class ProviderSwitchTest extends TestCase
         foreach ($events as [$name, $data]) {
             $seen .= $name === 'delta' ? $data['text'] : '';
             // El usuario pulsa detener apenas ve la primera palabra.
-            TurnStops::request($this->conversation->id);
+            StopSignal::request($this->conversation->id);
         }
 
         $this->assertSame(['Uno ', 'Uno '], [$seen, $events->getReturn()->answer]);

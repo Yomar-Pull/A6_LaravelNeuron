@@ -29,7 +29,7 @@ final readonly class ConversationRemoval
     /** @throws ConversationError si algo no se detuvo a tiempo: no se borra nada, pero lo detenido queda detenido */
     public function remove(Conversation $conversation): void
     {
-        TurnStops::request($conversation->getKey());
+        StopSignal::request($conversation->getKey());
         try {
             // Con el lock no empieza otro turno ni se aprueba otro plan mientras se borra.
             ConversationTurn::lock($conversation, 60)->block(self::WAIT_SECONDS, function () use ($conversation): void {

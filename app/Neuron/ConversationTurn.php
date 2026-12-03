@@ -207,7 +207,7 @@ final readonly class ConversationTurn
                 }
                 $state = $events->getReturn();
             } catch (Throwable $exception) {
-                throw TurnStops::requested($conversation->getKey()) ? ConversationError::stopped() : self::translated($exception);
+                throw StopSignal::requested($conversation->getKey()) ? ConversationError::stopped() : self::translated($exception);
             }
 
             return $this->result($conversation, $agent, $state);
@@ -282,7 +282,7 @@ final readonly class ConversationTurn
             throw ConversationError::busy();
         }
         set_time_limit($this->lockSeconds);
-        TurnStops::clear($conversation->getKey());
+        StopSignal::clear($conversation->getKey());
         try {
             return [$lock, $this->agents->forConversation($conversation)];
         } catch (Throwable $exception) {

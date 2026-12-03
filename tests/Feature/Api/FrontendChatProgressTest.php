@@ -7,7 +7,7 @@ use App\Models\Conversation;
 use App\Models\User;
 use App\Neuron\Providers\AiProviders;
 use App\Neuron\Providers\ThinkingTags;
-use App\Neuron\TurnStops;
+use App\Neuron\StopSignal;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -83,7 +83,7 @@ class FrontendChatProgressTest extends TestCase
                 public function stream(Message ...$messages): \Generator
                 {
                     $this->calls++;
-                    TurnStops::request($this->id);
+                    StopSignal::request($this->id);
                     throw HttpException::networkError(HttpRequest::post('http://modelo'), 'cortado');
                     yield;
                 }
@@ -108,7 +108,7 @@ class FrontendChatProgressTest extends TestCase
         $this->postJson("/api/conversations/{$mine->id}/stop")->assertNoContent();
         $this->postJson("/api/conversations/{$other->id}/stop")->assertNotFound();
 
-        $this->assertSame([true, false], [TurnStops::requested($mine->id), TurnStops::requested($other->id)]);
+        $this->assertSame([true, false], [StopSignal::requested($mine->id), StopSignal::requested($other->id)]);
     }
 
     /** Un servidor que acepta la conexión y nunca responde, como el Gemini que se quedó colgado. */

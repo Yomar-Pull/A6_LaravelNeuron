@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Plans;
+namespace App\Neuron;
 
 use App\Events\PlanActivity;
 use App\Models\ExecutionStage;

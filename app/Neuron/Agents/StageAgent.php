@@ -7,13 +7,13 @@ use App\Models\ExecutionStage;
 use App\Neuron\Exceptions\MissingAiKey;
 use App\Neuron\Exceptions\StageError;
 use App\Neuron\Providers\AiProviders;
+use App\Neuron\StopSignal;
 use App\Neuron\Tools\ListFilesTool;
 use App\Neuron\Tools\ReadFileTool;
 use App\Neuron\Tools\SearchFilesTool;
 use App\Neuron\Tools\StageCommandTool;
 use App\Neuron\Tools\StageNotCompletedTool;
 use App\Plans\PlanCatalog;
-use App\Plans\PlanInterruptions;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
@@ -66,7 +66,7 @@ final class StageAgent extends BaseAgent
         $planId = $this->stage->plan_id;
 
         // Si interrumpen el plan, la llamada al modelo se corta y no se prueba otra clave.
-        return $this->aiProviders->for($this->userId, fn (): bool => PlanInterruptions::announced($planId));
+        return $this->aiProviders->for($this->userId, fn (): bool => StopSignal::requested($planId));
     }
 
     protected function instructions(): string
