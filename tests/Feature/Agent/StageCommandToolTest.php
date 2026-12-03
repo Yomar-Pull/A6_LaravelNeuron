@@ -369,10 +369,11 @@ class StageCommandToolTest extends TestCase
     }
     public function test_interrupting_the_plan_stops_the_command_that_was_running(): void
     {
+        $pidFile = tempnam(sys_get_temp_dir(), 'a6-comando-');
         config(['agent.commands.allowed' => ['lento' => [
             'description' => 'Tarda varios segundos.',
             'program' => 'php',
-            'arguments' => ['-r', 'sleep(8);'],
+            'arguments' => ['-r', 'file_put_contents($argv[1], getmypid()); sleep(8);', $pidFile],
             'agents' => ['coder'],
         ]]]);
         // El plan se interrumpe con el comando ya corriendo: la primera vez que la herramienta pregunta por él.
@@ -388,6 +389,11 @@ class StageCommandToolTest extends TestCase
         $model = $this->runStage([['comando' => 'lento']]);
 
         $this->assertLessThan(5, microtime(true) - $started);
+        // El proceso del comando murió de verdad: no sigue trabajando por su cuenta.
+        $pid = (int) file_get_contents($pidFile);
+        unlink($pidFile);
+        $this->assertGreaterThan(0, $pid);
+        $this->assertFalse(posix_kill($pid, 0));
         // El modelo no vuelve a ser llamado, y la etapa no queda fallida ni con algo guardado para retomarla.
         $model->assertCallCount(1);
         $stage = ExecutionStage::query()->sole();

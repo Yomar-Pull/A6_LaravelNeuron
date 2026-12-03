@@ -375,6 +375,50 @@ class PlanExecutionTest extends TestCase
         // No queda nada guardado para retomarla.
         $this->assertSame(0, AgentRun::query()->count());
     }
+    /** El modelo alcanza a responder entero justo cuando interrumpen: la etapa no se completa ni empieza otra. */
+    public function test_an_answer_that_arrives_after_the_interruption_is_discarded(): void
+    {
+        Queue::fake();
+        $plan = $this->startPlan();
+        $this->fakeProviders(fn () => new class($plan) extends FakeAIProvider
+        {
+            public function __construct(private ExecutionPlan $plan)
+            {
+                parent::__construct(new AssistantMessage('Respuesta tardía'));
+            }
+
+            public function stream(Message ...$messages): \Generator
+            {
+                $answer = yield from parent::stream(...$messages);
+                app(PlanExecution::class)->cancel($this->plan);
+
+                return $answer;
+            }
+        });
+
+        $this->runStage('api');
+
+        $this->assertSame([PlanStatus::Cancelled, StageStatus::Cancelled], [$plan->fresh()->estado, $this->stage('api')->estado]);
+        $this->assertSame([null, null], [$this->stage('api')->respuesta, $this->stage('api')->error]);
+        $this->assertSame(['api', 'web'], $this->queuedStages());
+        $this->assertSame(0, AgentRun::query()->count());
+    }
+    public function test_a_stage_waiting_for_its_retry_does_nothing_after_the_interruption(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('no debería llegar'));
+        $plan = $this->startPlan();
+        $execution = app(PlanExecution::class);
+        $execution->begin($this->stage('api'));
+        $execution->retrying($this->stage('api'), 10, 3);
+
+        $execution->cancel($plan);
+        // La cola entrega el reintento que ya estaba programado.
+        $this->runStage('api');
+
+        $model->assertNothingSent();
+        $this->assertSame([StageStatus::Cancelled, 1, null], [$this->stage('api')->estado, $this->stage('api')->intentos, $this->stage('api')->proximo_reintento_en]);
+    }
     public function test_cancelling_a_plan_does_not_touch_another_one(): void
     {
         Queue::fake();
