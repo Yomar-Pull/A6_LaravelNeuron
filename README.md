@@ -275,9 +275,7 @@ puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, 
 `claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
 paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 · Memoria del usuario`.
-
-La carpeta `13 · Q09 · Interrumpir un plan` usa un modelo falso (`postman/modelo-falso.php`): no gasta
-dinero. Su descripción dice cómo arrancarlo.
+La carpeta `13 · Q09 · Interrumpir un plan` usa la misma clave.
 
 ## Componentes del diagrama → archivos
 

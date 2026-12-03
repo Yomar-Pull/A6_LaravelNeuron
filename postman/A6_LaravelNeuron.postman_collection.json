@@ -172,8 +172,8 @@
       "value": "[]"
     },
     {
-      "key": "urlModeloFalso",
-      "value": "http://modelo-falso-a6:8090/v1"
+      "key": "claveQ09Id",
+      "value": ""
     }
   ],
   "item": [
@@ -5097,7 +5097,7 @@
     },
     {
       "name": "13 · Q09 · Interrumpir un plan",
-      "description": "Q09: al interrumpir un plan se descarta la respuesta que llega tarde (caso 1) y no corre el reintento que esperaba (caso 2). Usa a demo y un modelo falso: no gasta dinero. Corre la carpeta entera o un paso a la vez, en orden.\n\nAntes, una sola vez, en la carpeta de A6:\n\n1. `docker compose run -d --rm --no-deps --name modelo-falso-a6 -e PHP_CLI_SERVER_WORKERS=4 app php -S 0.0.0.0:8090 postman/modelo-falso.php`\n2. `docker compose exec app php artisan ia:proveedores openai_compatible --modelo=modelo-falso --habilitar`\n\nAl terminar: `docker rm -f modelo-falso-a6`.\n\nEl caso 3 (el comando cortado muere de verdad) no se puede ver aquí: los comandos de una etapa son de git y terminan al instante. Se prueba con `docker compose run --rm app php artisan test --filter=stops_the_command_that_was_running`.",
+      "description": "Q09: al interrumpir un plan se descarta la respuesta que llega tarde (caso 1) y no corre el reintento que esperaba (caso 2). Usa a demo con tu clave de Claude y gasta unos pocos tokens.\n\nAntes: pon tu clave en la variable `claveIa` de la colección, solo en el valor local (Current value). No la guardes en el archivo de la colección, que está en git. Corre la carpeta entera o un paso a la vez, en orden, y termina siempre con \"Restaurar\".\n\nEl caso 3 (el comando cortado muere de verdad) no se puede ver aquí: los comandos de una etapa son de git y terminan al instante. Se prueba con `docker compose run --rm app php artisan test --filter=stops_the_command_that_was_running`.",
       "item": [
         {
           "name": "Login demo",
@@ -5151,7 +5151,7 @@
           ]
         },
         {
-          "name": "Preparar: clave del modelo falso",
+          "name": "Preparar: mi clave de Claude",
           "request": {
             "method": "POST",
             "header": [
@@ -5184,7 +5184,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"provider\": \"openai_compatible\",\n  \"label\": \"Q09 modelo falso\",\n  \"key\": \"clave-falsa-q09\",\n  \"url\": \"{{urlModeloFalso}}\",\n  \"model\": \"modelo-falso\"\n}",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"Q09\",\n  \"key\": \"{{claveIa}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5204,7 +5204,7 @@
                   "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
                   "}, (error, response) => error ? reject(error) : resolve(response)));",
                   "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
-                  "// Apaga las otras claves de demo, para que solo responda el modelo falso. El último paso las enciende.",
+                  "// Apaga las otras claves de demo, para que solo se use la de esta prueba. El último paso las enciende.",
                   "(async () => {",
                   "  const off = [];",
                   "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
@@ -5221,7 +5221,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('201: si da 422, falta habilitar openai_compatible (ver la descripción de la carpeta)', () => pm.response.to.have.status(201));"
+                  "pm.test('201: si da 422, falta tu clave en la variable claveIa', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('claveQ09Id', pm.response.json().data.id);"
                 ]
               }
             }
@@ -5260,7 +5261,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"message\": \"Propón este plan: {\\\"pipelineId\\\": \\\"q09-tardia\\\", \\\"stages\\\": [{\\\"id\\\": \\\"primera\\\", \\\"prompt\\\": \\\"Respuesta tardía\\\", \\\"agent\\\": \\\"coder\\\", \\\"repository\\\": \\\"api\\\", \\\"access\\\": \\\"leer\\\", \\\"dependsOn\\\": [], \\\"paths\\\": [\\\"src/\\\"]}, {\\\"id\\\": \\\"despues\\\", \\\"prompt\\\": \\\"Sigue a la primera\\\", \\\"agent\\\": \\\"coder\\\", \\\"repository\\\": \\\"api\\\", \\\"access\\\": \\\"leer\\\", \\\"dependsOn\\\": [\\\"primera\\\"], \\\"paths\\\": [\\\"src/\\\"]}]}\",\n  \"conversationId\": null\n}",
+              "raw": "{\n  \"message\": \"Registra ya un plan «q09-interrumpir», sin pedirme aclaraciones, con exactamente estas etapas del agente coder en el repositorio api, rutas src/ y acceso leer. Etapa «primera», sin dependencias, con esta tarea exacta: «Sin usar herramientas, escribe un texto de 1200 palabras sobre cómo diseñar una API». Etapa «segunda», depende de «primera», con esta tarea exacta: «Sin usar herramientas, responde solo: listo».\",\n  \"conversationId\": null\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5275,7 +5276,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const match = pm.response.text().match(/event: plan\\ndata: (\\{.*\\})/);",
-                  "pm.test('200 y propone el plan', () => {",
+                  "pm.test('200 y propone el plan: si el modelo pidió una aclaración, repite este paso', () => {",
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(match, pm.response.text()).to.not.eql(null);",
                   "});",
@@ -5371,7 +5372,7 @@
                 "{{planQ09}}"
               ]
             },
-            "description": "El modelo falso ya escribió toda la respuesta, pero tarda 20 s en avisar que terminó. Interrumpe antes de que pasen."
+            "description": "Claude está escribiendo un texto largo. Interrumpe antes de que termine."
           },
           "event": [
             {
@@ -5385,11 +5386,11 @@
                   "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
                   "}, (error, response) => error ? reject(error) : resolve(response)));",
                   "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
-                  "// Mira el plan cada segundo hasta que la etapa esté en «running» (máximo 25 s).",
+                  "// Mira el plan cada segundo hasta que la etapa «primera» esté en «running» (máximo 25 s).",
                   "(async () => {",
                   "  for (let i = 0; i < 25; i++) {",
                   "    const tasks = (await call('GET', '/plans/' + pm.collectionVariables.get('planQ09'))).json().data.tasks;",
-                  "    if (tasks[0].status === 'running') return;",
+                  "    if (tasks.find(t => t.key === 'primera')?.status === 'running') return;",
                   "    await wait(1);",
                   "  }",
                   "})();"
@@ -5462,14 +5463,14 @@
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(pm.response.json().data.status).to.eql('cancelled');",
                   "});",
-                  "pm.collectionVariables.set('intentosQ09', pm.response.json().data.tasks[0].attempts);"
+                  "pm.collectionVariables.set('intentosQ09', pm.response.json().data.tasks.find(t => t.key === 'segunda').attempts);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Caso 1 · La respuesta tardía se descartó",
+          "name": "Caso 1 · No se guardó nada de lo que venía",
           "request": {
             "method": "GET",
             "header": [
@@ -5496,7 +5497,7 @@
                 "{{planQ09}}"
               ]
             },
-            "description": "Espera 25 s solo: más de lo que tardaba el modelo en terminar."
+            "description": "Espera 25 s solo, para dar tiempo a que llegue lo que venía en camino. El momento exacto en que Claude termina justo al interrumpir lo prueba el test an_answer_that_arrives_after_the_interruption_is_discarded."
           },
           "event": [
             {
@@ -5563,7 +5564,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"message\": \"Propón este plan: {\\\"pipelineId\\\": \\\"q09-falla\\\", \\\"stages\\\": [{\\\"id\\\": \\\"primera\\\", \\\"prompt\\\": \\\"La etapa falla\\\", \\\"agent\\\": \\\"coder\\\", \\\"repository\\\": \\\"api\\\", \\\"access\\\": \\\"leer\\\", \\\"dependsOn\\\": [], \\\"paths\\\": [\\\"src/\\\"]}]}\",\n  \"conversationId\": null\n}",
+              "raw": "{\n  \"message\": \"Registra ya un plan «q09-reintento», sin pedirme aclaraciones, con exactamente estas etapas del agente coder en el repositorio api, rutas src/ y acceso leer. Etapa «primera», sin dependencias, con esta tarea exacta: «Sin usar herramientas, escribe un texto de 1200 palabras sobre cómo diseñar una API». Etapa «segunda», depende de «primera», con esta tarea exacta: «Sin usar herramientas, responde solo: listo».\",\n  \"conversationId\": null\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5578,7 +5579,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const match = pm.response.text().match(/event: plan\\ndata: (\\{.*\\})/);",
-                  "pm.test('200 y propone el plan', () => {",
+                  "pm.test('200 y propone el plan: si el modelo pidió una aclaración, repite este paso', () => {",
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(match, pm.response.text()).to.not.eql(null);",
                   "});",
@@ -5647,6 +5648,62 @@
           ]
         },
         {
+          "name": "Caso 2 · Romper el modelo de la clave",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenQ09}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-keys/{{claveQ09Id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys",
+                "{{claveQ09Id}}"
+              ]
+            },
+            "description": "La primera etapa ya está usando la clave buena y termina bien. La segunda empieza después, pide un modelo que no existe, y falla sin gastar.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"modelo-que-no-existe\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Caso 2 · Falló y espera su reintento",
           "request": {
             "method": "GET",
@@ -5674,7 +5731,7 @@
                 "{{planQ09}}"
               ]
             },
-            "description": "El primer reintento llega a los 10 s y el segundo a los 60 s. Interrumpe antes."
+            "description": "Espera solo hasta que la segunda falle (máximo 90 s). Su reintento llega a los 10 s y el siguiente a los 60 s: interrumpe antes."
           },
           "event": [
             {
@@ -5688,11 +5745,11 @@
                   "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
                   "}, (error, response) => error ? reject(error) : resolve(response)));",
                   "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
-                  "// Mira el plan cada segundo hasta que la etapa esté en «retrying» (máximo 25 s).",
+                  "// Mira el plan cada segundo hasta que la etapa «segunda» esté en «retrying» (máximo 90 s).",
                   "(async () => {",
-                  "  for (let i = 0; i < 25; i++) {",
+                  "  for (let i = 0; i < 90; i++) {",
                   "    const tasks = (await call('GET', '/plans/' + pm.collectionVariables.get('planQ09'))).json().data.tasks;",
-                  "    if (tasks[0].status === 'retrying') return;",
+                  "    if (tasks.find(t => t.key === 'segunda')?.status === 'retrying') return;",
                   "    await wait(1);",
                   "  }",
                   "})();"
@@ -5706,9 +5763,10 @@
                 "exec": [
                   "const plan = pm.response.json().data;",
                   "console.table(plan.tasks.map(t => ({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
-                  "pm.test('espera su reintento', () => {",
-                  "  pm.expect(plan.tasks[0].status).to.eql('retrying');",
-                  "  pm.expect(plan.tasks[0].nextRetryAt).to.be.a('string');",
+                  "const stage = plan.tasks.find(t => t.key === 'segunda');",
+                  "pm.test('la segunda espera su reintento', () => {",
+                  "  pm.expect(stage.status).to.eql('retrying');",
+                  "  pm.expect(stage.nextRetryAt).to.be.a('string');",
                   "});"
                 ]
               }
@@ -5768,7 +5826,7 @@
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(pm.response.json().data.status).to.eql('cancelled');",
                   "});",
-                  "pm.collectionVariables.set('intentosQ09', pm.response.json().data.tasks[0].attempts);"
+                  "pm.collectionVariables.set('intentosQ09', pm.response.json().data.tasks.find(t => t.key === 'segunda').attempts);"
                 ]
               }
             }
@@ -5828,9 +5886,10 @@
                 "exec": [
                   "const plan = pm.response.json().data;",
                   "console.table(plan.tasks.map(t => ({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
-                  "pm.test('sigue cancelada', () => pm.expect(plan.tasks[0].status).to.eql('cancelled'));",
-                  "pm.test('no empezó otro intento', () => pm.expect(plan.tasks[0].attempts).to.eql(Number(pm.collectionVariables.get('intentosQ09'))));",
-                  "pm.test('ya no hay reintento programado', () => pm.expect(plan.tasks[0].nextRetryAt).to.eql(null));"
+                  "const stage = plan.tasks.find(t => t.key === 'segunda');",
+                  "pm.test('la primera se conserva y la segunda sigue cancelada', () => pm.expect(plan.tasks.map(t => t.status)).to.eql(['completed', 'cancelled']));",
+                  "pm.test('no empezó otro intento', () => pm.expect(stage.attempts).to.eql(Number(pm.collectionVariables.get('intentosQ09'))));",
+                  "pm.test('ya no hay reintento programado', () => pm.expect(stage.nextRetryAt).to.eql(null));"
                 ]
               }
             }
