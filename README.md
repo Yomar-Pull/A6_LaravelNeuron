@@ -29,6 +29,7 @@ conversaciones, permisos y validación del plan). NeuronAI fijado en `4.1.29`. V
 | `feature/t07-memoria` ✅ (T07) | Herramientas `guardar_memoria`, `buscar_memoria` y `leer_memoria` junto a `registrar_plan`; memorias por usuario; el frontend las ve y las borra | `MemoryToolsTest`, `MemoryTest`, `ChatTest` |
 | `feature/tenancy-stancl` ✅ | Una base PostgreSQL por empresa con stancl/tenancy; una sola API con `X-Tenant` | `TenancyTest`, `AuthTest` |
 | `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `RoleAccessTest`, `StageReadToolsTest` (T16); toda la suite con stancl: 303 pasan, 1 se salta (escala) |
+| `feature/etapas-sin-limite-de-tiempo` ✅ (T21, Q09) | Una etapa no tiene límite de tiempo y la cola no la repite mientras corre; pruebas de interrumpir un plan | `PlanExecutionTest`, `ParallelWorkersTest`, `TenantWorkersTest`, `StageCommandToolTest` |
 
 Lo que demuestran los tests:
 
@@ -62,6 +63,13 @@ Lo que demuestran los tests:
   los de Horizon, 24 etapas de 3 usuarios en 2 tenants terminan aunque se mate un worker con
   `SIGKILL` (otro termina sin repetir lo hecho); cada etapa y su historial quedan en la base de su empresa y cada
   llamada sale con la clave de su usuario. Un job fallido se anota en la base central.
+- **Etapas largas** (T21: `PlanExecutionTest`, `ParallelWorkersTest`): una etapa que dura más que su reserva
+  termina una sola vez aunque la cola la entregue de nuevo; si su worker muere, otro sigue desde el último
+  paso guardado; si muere una y otra vez, la etapa falla; dos entregas que la cierran a la vez no chocan.
+- **Interrumpir un plan** (Q09): la respuesta que llega tarde se descarta y un reintento programado ya no
+  corre (`PlanExecutionTest`); el proceso del comando muere (`StageCommandToolTest`) y el de otro plan
+  termina (`ParallelWorkersTest`); los planes de otros usuarios y empresas que corren a la vez terminan bien
+  (`TenantWorkersTest`).
 - **Canal privado** (`UserChannelTest`): al canal `tenant.{tenantId}.user.{userId}` solo entra ese
   usuario, de ese tenant y con la cuenta y el tenant activos; se autoriza con el token de la API.
 - **Herramientas de memoria** (`MemoryToolsTest`): el agente tiene `registrar_plan`, `guardar_memoria`,
