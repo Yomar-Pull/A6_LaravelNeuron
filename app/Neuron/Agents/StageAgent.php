@@ -3,95 +3,104 @@
 namespace App\Neuron\Agents;
 
 use App\Models\Agent as CatalogAgent;
-use App\Models\AgentMessage;
-use App\Models\AgentRun;
 use App\Models\ExecutionStage;
+use App\Neuron\Exceptions\MissingAiKey;
 use App\Neuron\Exceptions\StageError;
-use App\Neuron\Exceptions\StageStopped;
-use App\Neuron\Middleware\AgentLimits;
 use App\Neuron\Providers\AiProviders;
+use App\Neuron\Tools\ListFilesTool;
+use App\Neuron\Tools\ReadFileTool;
+use App\Neuron\Tools\SearchFilesTool;
 use App\Neuron\Tools\StageCommandTool;
 use App\Neuron\Tools\StageNotCompletedTool;
-use App\Neuron\Tools\StageTool;
 use App\Plans\PlanInterruptions;
-use NeuronAI\Agent\Agent;
-use NeuronAI\Agent\Nodes\ChatNode;
-use NeuronAI\Chat\History\EloquentMessageStore;
-use NeuronAI\Exceptions\ToolException;
-use NeuronAI\Tools\ToolCall;
-use NeuronAI\Tools\ToolOutput;
-use NeuronAI\Workflow\Persistence\EloquentPersistence;
-use Throwable;
+use NeuronAI\Providers\AIProviderInterface;
 
 /**
- * Arma el agente de NeuronAI que ejecuta una etapa: un hilo propio por etapa (su id), así varias
- * etapas corren a la vez sin compartir historial. Lo que produjeron sus dependencias le llega en las
- * instrucciones. Llama al modelo con la clave de quien pidió el plan, y ejecuta los comandos que su
- * agente tiene permitidos (StageCommandTool).
+ * El agente que ejecuta una etapa: un hilo propio por etapa (su id), así varias etapas corren a la vez
+ * sin compartir historial. Lo que produjeron sus dependencias le llega en las instrucciones. Llama al
+ * modelo con la clave de quien pidió el plan, lee el repositorio de la etapa y ejecuta los comandos que
+ * su agente tiene permitidos (StageCommandTool).
  */
-final readonly class StageAgent
+final class StageAgent extends BaseAgent
 {
-    public function __construct(
-        private AiProviders $providers,
-        private string $instructions,
-        private int $contextWindow,
-        private float $historyTrimRatio,
-        private int $leaseSeconds,
-        /** @var array{steps: int, rejections: int, unauthorized: int} */
-        private array $limits,
-        private StageCommandTool $commandTool,
-        /** @var list<StageTool> leer_archivo, listar_archivos y buscar_texto */
-        private array $readTools,
-    ) {}
-    public function for(ExecutionStage $stage): Agent
-    {
-        $userId = $this->userOf($stage);
-        $commands = $this->commandTool->for($stage, $userId);
-        $agent = Agent::make()
-            ->setThreadId($stage->getKey())
-            // Si interrumpen el plan, la llamada al modelo se corta y no se prueba otra clave.
-            ->setAiProvider($this->providers->for($userId, fn (): bool => PlanInterruptions::announced($stage->plan_id)))
-            ->setInstructions($this->instructionsFor($stage, $commands->menu()))
-            ->setMessageStore(new EloquentMessageStore(AgentMessage::class))
-            ->setPersistence(new EloquentPersistence(AgentRun::class))
-            ->setContextWindow($this->contextWindow)
-            ->setHistoryTrimRatio($this->historyTrimRatio)
-            ->setLeaseTimeout($this->leaseSeconds)
-            ->retainCompletionUntilAcknowledged()
-            ->toolMaxRuns($this->limits['steps'])
-            ->addMiddleware(ChatNode::class, new AgentLimits(...$this->limits))
-            ->toolErrorHandler(self::toolFailure(...));
+    private ExecutionStage $stage;
 
-        $agent->addTool(array_map(fn (StageTool $tool) => $tool->for($stage, $userId), $this->readTools));
-        $agent->addTool(new StageNotCompletedTool);
+    private int $userId;
+
+    /** La herramienta de comandos de esta etapa, con la lista de los que su agente puede usar. */
+    private StageCommandTool $commands;
+
+    /** Se arman una vez por etapa: llevan lo que respondieron las etapas anteriores. */
+    private string $stageInstructions;
+
+    public function __construct(
+        AiProviders $aiProviders,
+        private readonly StageCommandTool $commandTool,
+        private readonly ReadFileTool $readFile,
+        private readonly ListFilesTool $listFiles,
+        private readonly SearchFilesTool $searchFiles,
+    ) {
+        parent::__construct($aiProviders);
+        // El resultado se conserva hasta que RunStageJob confirma que lo guardó.
+        $this->retainCompletionUntilAcknowledged();
+    }
+
+    /**
+     * El agente de esa etapa. Se comprueba ya quién pidió el plan y que tenga clave de IA: si no, la
+     * etapa no empieza.
+     *
+     * @throws StageError si quien pidió el plan ya no está activo
+     * @throws MissingAiKey
+     */
+    public function forStage(ExecutionStage $stage): static
+    {
+        $agent = $this->for($stage->getKey());
+        $agent->stage = $stage;
+        $agent->userId = self::userOf($stage);
+        $agent->commands = $this->commandTool->for($stage, $agent->userId);
+        $agent->stageInstructions = self::instructionsFor($stage, $agent->commands->menu());
+
+        return $agent->setAiProvider($agent->provider());
+    }
+
+    protected function provider(): AIProviderInterface
+    {
+        $planId = $this->stage->plan_id;
+
+        // Si interrumpen el plan, la llamada al modelo se corta y no se prueba otra clave.
+        return $this->aiProviders->for($this->userId, fn (): bool => PlanInterruptions::announced($planId));
+    }
+
+    protected function instructions(): string
+    {
+        return $this->stageInstructions;
+    }
+
+    protected function tools(): array
+    {
+        $tools = [
+            $this->readFile->for($this->stage, $this->userId),
+            $this->listFiles->for($this->stage, $this->userId),
+            $this->searchFiles->for($this->stage, $this->userId),
+            new StageNotCompletedTool,
+        ];
 
         // Un agente sin comandos no recibe esa herramienta: no tendría ningún valor válido que pedir.
-        return $commands->menu() === [] ? $agent : $agent->addTool($commands);
+        return $this->commands->menu() === [] ? $tools : [...$tools, $this->commands];
     }
-    /**
-     * Una herramienta que falla no aborta la etapa: el error vuelve al modelo como resultado de la
-     * llamada. Un permiso perdido o una tarea que no se pudo hacer sí la detienen (RunStageJob la falla sin reintentos).
-     */
-    private static function toolFailure(Throwable $exception, ToolCall $call): ?ToolOutput
-    {
-        if ($exception instanceof StageStopped) {
-            return null;
-        }
-        if ($exception instanceof ToolException) {
-            return ToolOutput::error($exception->getMessage());
-        }
-        // Un fallo nuestro (un bug, la base caída): el detalle queda en el log y el modelo no lo ve.
-        report($exception);
 
-        return ToolOutput::error("La herramienta {$call->getName()} falló por un error interno y no se completó.");
+    protected function limits(): array
+    {
+        return config('agent.limits.stage');
     }
+
     /**
      * Quien pidió el plan: la etapa llama al modelo con su clave. Se comprueba en cada etapa, como al
      * aprobar el plan (ExecutionPlanTool): un usuario o empresa suspendidos no sigue gastando su clave.
      *
      * @throws StageError
      */
-    private function userOf(ExecutionStage $stage): int
+    private static function userOf(ExecutionStage $stage): int
     {
         $user = $stage->plan->conversation?->user;
         if (! $user?->isActive()) {
@@ -100,8 +109,9 @@ final readonly class StageAgent
 
         return $user->id;
     }
+
     /** @param  array<string, string>  $commands  nombre => descripción */
-    private function instructionsFor(ExecutionStage $stage, array $commands): string
+    private static function instructionsFor(ExecutionStage $stage, array $commands): string
     {
         $previous = ExecutionStage::query()
             ->where('plan_id', $stage->plan_id)
@@ -111,7 +121,7 @@ final readonly class StageAgent
             ->map(fn (ExecutionStage $done) => "### {$done->etapa_id}\n\n{$done->respuesta}")
             ->implode("\n\n");
 
-        return strtr($this->instructions, [
+        return strtr((string) file_get_contents(resource_path('orquestador/instrucciones-etapa.md')), [
             '{agente}' => $stage->agente,
             '{descripcion}' => CatalogAgent::query()->where('slug', $stage->agente)->value('descripcion') ?? 'sin descripción',
             '{repositorio}' => $stage->repositorio,

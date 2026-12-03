@@ -55,7 +55,7 @@ class RunStageJob implements ShouldQueue
             return;
         }
         try {
-            $agent = $agents->for($stage);
+            $agent = $agents->forStage($stage);
         } catch (StageStopped $refused) {
             // Sin la clave de quien pidió el plan, o si ya no está activo, no se llama al modelo en su
             // nombre: falla ya, sin reintentos.

@@ -147,7 +147,7 @@ class ChatTest extends TestCase
         $model->addResponses(new AssistantMessage('Hola'));
         $conversation = Conversation::factory()->for($this->luis)->create();
         // Como un proceso que muere a mitad: la ejecución queda tomada y nadie la cierra.
-        $agent = app(ConversationAgent::class)->for($conversation);
+        $agent = app(ConversationAgent::class)->forConversation($conversation);
         $dead = $agent->stream(new UserMessage('Hola'));
         $dead->current();
 
@@ -156,7 +156,7 @@ class ChatTest extends TestCase
         config(['agent.lease_seconds' => 1]);
         $expired = Conversation::factory()->for($this->luis)->create();
         $model->addResponses(new AssistantMessage('Hola'), new AssistantMessage('De vuelta'));
-        $died = app(ConversationAgent::class)->for($expired)->stream(new UserMessage('Hola'));
+        $died = app(ConversationAgent::class)->forConversation($expired)->stream(new UserMessage('Hola'));
         $died->current();
         sleep(2);
         $this->assertSame('De vuelta', self::answer(self::events($this->resume($expired)->assertOk())));
@@ -192,7 +192,7 @@ class ChatTest extends TestCase
     {
         $this->fakeModel(new AssistantMessage('Hola'));
         $conversation = Conversation::factory()->for($this->luis)->create();
-        $running = app(ConversationAgent::class)->for($conversation)->stream(new UserMessage('Hola'));
+        $running = app(ConversationAgent::class)->forConversation($conversation)->stream(new UserMessage('Hola'));
         $running->current();
 
         $this->assertSame([], $this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'));

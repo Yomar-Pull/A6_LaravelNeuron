@@ -4,17 +4,13 @@ namespace App\Providers;
 
 use App\Models\AiKey;
 use App\Neuron\Agents\ConversationAgent;
-use App\Neuron\Agents\StageAgent;
 use App\Neuron\ConversationTurn;
 use App\Neuron\Providers\AiProviders;
 use App\Neuron\Providers\ProviderFactory;
 use App\Neuron\Tools\ExecutionPlanTool;
 use App\Neuron\Tools\ListFilesTool;
 use App\Neuron\Tools\ReadFileTool;
-use App\Neuron\Tools\ReadMemoryTool;
-use App\Neuron\Tools\SaveMemoryTool;
 use App\Neuron\Tools\SearchFilesTool;
-use App\Neuron\Tools\SearchMemoryTool;
 use App\Neuron\Tools\StageCommandTool;
 use App\Plans\PlanCatalog;
 use App\Plans\PlanExecution;
@@ -54,16 +50,6 @@ class AgentServiceProvider extends ServiceProvider
             registry: $app->make(PlanRegistry::class),
             execution: $app->make(PlanExecution::class),
         ));
-        $this->app->bind(ConversationAgent::class, fn (Application $app) => new ConversationAgent(
-            providers: $app->make(AiProviders::class),
-            instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-planificacion.md')),
-            contextWindow: config('agent.model.context_window'),
-            historyTrimRatio: config('agent.model.history_trim_ratio'),
-            leaseSeconds: config('agent.lease_seconds'),
-            limits: config('agent.limits.chat'),
-            planTool: $app->make(ExecutionPlanTool::class),
-            memoryTools: [$app->make(SaveMemoryTool::class), $app->make(SearchMemoryTool::class), $app->make(ReadMemoryTool::class)],
-        ));
         $this->app->bind(StageCommandTool::class, function (Application $app) {
             $commands = config('agent.commands');
             $longest = max($commands['timeout'], ...array_map(fn (array $command) => $command['timeout'] ?? 0, array_values($commands['allowed'])));
@@ -81,16 +67,6 @@ class AgentServiceProvider extends ServiceProvider
         $this->app->bind(ReadFileTool::class, fn (Application $app) => new ReadFileTool($app->make(PlanCatalog::class), ...config('agent.read.file')));
         $this->app->bind(ListFilesTool::class, fn (Application $app) => new ListFilesTool($app->make(PlanCatalog::class), ...config('agent.read.list')));
         $this->app->bind(SearchFilesTool::class, fn (Application $app) => new SearchFilesTool($app->make(PlanCatalog::class), ...config('agent.read.search')));
-        $this->app->bind(StageAgent::class, fn (Application $app) => new StageAgent(
-            providers: $app->make(AiProviders::class),
-            instructions: (string) file_get_contents(resource_path('orquestador/instrucciones-etapa.md')),
-            contextWindow: config('agent.model.context_window'),
-            historyTrimRatio: config('agent.model.history_trim_ratio'),
-            leaseSeconds: config('agent.lease_seconds'),
-            limits: config('agent.limits.stage'),
-            commandTool: $app->make(StageCommandTool::class),
-            readTools: [$app->make(ReadFileTool::class), $app->make(ListFilesTool::class), $app->make(SearchFilesTool::class)],
-        ));
         $this->app->bind(ConversationTurn::class, fn (Application $app) => new ConversationTurn(
             agents: $app->make(ConversationAgent::class),
             proposals: $app->make(PlanProposals::class),

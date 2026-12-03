@@ -212,7 +212,7 @@ class PlanExecutionTest extends TestCase
         $model = $this->fakeModel(new AssistantMessage('API lista'));
         $this->startPlan();
         // El agente responde, pero el worker muere antes de guardar la etapa como completada.
-        app(StageAgent::class)->for($this->stage('api'))->run(ExecutionRequest::start(
+        app(StageAgent::class)->forStage($this->stage('api'))->run(ExecutionRequest::start(
             new AgentStartEvent([new UserMessage('Expón el endpoint')]),
             runId: $this->stage('api')->id,
         ));

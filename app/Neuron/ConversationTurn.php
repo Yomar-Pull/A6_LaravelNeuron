@@ -278,7 +278,7 @@ final readonly class ConversationTurn
         set_time_limit($this->lockSeconds);
         TurnStops::clear($conversation->getKey());
         try {
-            return [$lock, $this->agents->for($conversation)];
+            return [$lock, $this->agents->forConversation($conversation)];
         } catch (Throwable $exception) {
             $lock->release();
             throw $exception;
