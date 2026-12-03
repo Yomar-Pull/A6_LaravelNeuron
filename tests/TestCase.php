@@ -5,10 +5,13 @@ namespace Tests;
 use App\Models\AiKey;
 use App\Models\AiProvider;
 use App\Models\User;
+use App\Neuron\Providers\ProviderFactory;
+use Closure;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Testing\FakeAIProvider;
+use Tests\Support\FakeProviderFactory;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -16,12 +19,21 @@ abstract class TestCase extends BaseTestCase
     protected function fakeModel(Message ...$responses): FakeAIProvider
     {
         $provider = new FakeAIProvider(...$responses);
-        // bind y no instance: el proveedor se pide con la clave del usuario, y con parámetros el
-        // contenedor ignora las instancias.
-        $this->app->bind(AIProviderInterface::class, fn () => $provider);
+        $this->fakeProviders(fn () => $provider);
 
         return $provider;
     }
+
+    /**
+     * El proveedor que responde por cada clave de IA.
+     *
+     * @param  Closure(AiKey): AIProviderInterface  $provider
+     */
+    protected function fakeProviders(Closure $provider): void
+    {
+        $this->app->instance(ProviderFactory::class, new FakeProviderFactory($provider));
+    }
+
     /** Habilita esos proveedores del catálogo, con un modelo de prueba si no tienen (la migración solo habilita anthropic). */
     protected function enableProviders(string ...$names): void
     {

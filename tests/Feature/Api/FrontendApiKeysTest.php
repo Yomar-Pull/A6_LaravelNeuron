@@ -5,10 +5,10 @@ namespace Tests\Feature\Api;
 use App\Models\AiKey;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Neuron\Providers\ProviderFactory;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
-use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Providers\Anthropic\Anthropic;
 use ReflectionProperty;
 use Tests\Concerns\InteractsWithTenants;
@@ -122,7 +122,7 @@ class FrontendApiKeysTest extends TestCase
         config(['agent.model.base_url' => 'https://proveedor.test/v1']);
         $key = $this->keyOf($this->ana, 'anthropic', 'Personal', ['url' => 'http://169.254.169.254']);
 
-        $provider = app(AIProviderInterface::class, ['aiKey' => $key]);
+        $provider = app(ProviderFactory::class)->forKey($key);
 
         $this->assertSame('https://proveedor.test/v1', (new ReflectionProperty(Anthropic::class, 'baseUri'))->getValue($provider));
     }

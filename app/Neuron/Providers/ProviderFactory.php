@@ -2,6 +2,7 @@
 
 namespace App\Neuron\Providers;
 
+use App\Models\AiKey;
 use App\Models\AiProvider;
 use LogicException;
 use NeuronAI\Providers\AIProviderInterface;
@@ -24,13 +25,22 @@ use NeuronAI\Providers\ZAI\ZAI;
  *
  * AWS Bedrock no está: no usa una clave de API sino credenciales de IAM y el SDK de AWS.
  */
-final readonly class ProviderFactory
+class ProviderFactory
 {
     /** Los conectores de NeuronAI que esta clase sabe armar. */
     public const CONNECTORS = [
         'anthropic', 'openai', 'gemini', 'mistral', 'deepseek', 'grok', 'cohere', 'huggingface', 'zai',
         'alibaba', 'azure_openai', 'ollama', 'openai_compatible',
     ];
+
+    /** El proveedor de esa clave. Se recibe el modelo y no la clave: así la clave descifrada no pasa como argumento. */
+    public function forKey(AiKey $key): AIProviderInterface
+    {
+        $provider = $key->provider ?? throw new LogicException("El proveedor {$key->proveedor} no está en el catálogo.");
+
+        // Una URL guardada antes en una clave que no la necesita no se usa.
+        return $this->make($provider, (string) $key->clave, $provider->needsKeyUrl() ? $key->url : null, $key->modelo);
+    }
 
     // La clave no aparece en las trazas de error (los argumentos se muestran como SensitiveParameterValue).
     public function make(AiProvider $provider, #[\SensitiveParameter] string $key, ?string $url = null, ?string $model = null): AIProviderInterface

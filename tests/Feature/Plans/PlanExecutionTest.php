@@ -30,7 +30,6 @@ use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\HttpException;
 use NeuronAI\Exceptions\ProviderException;
 use NeuronAI\HttpClient\HttpRequest;
-use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
@@ -297,7 +296,7 @@ class PlanExecutionTest extends TestCase
         $plan = $this->startPlan();
         // El plan se interrumpe mientras el proveedor todavía no contesta: la llamada se corta.
         $calls = 0;
-        $this->app->bind(AIProviderInterface::class, function () use ($plan, &$calls) {
+        $this->fakeProviders(function () use ($plan, &$calls) {
             return new class($plan, $calls) extends FakeAIProvider
             {
                 public function __construct(private ExecutionPlan $plan, private int &$calls)

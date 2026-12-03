@@ -156,7 +156,7 @@ class FallbackProviderTest extends TestCase
         $user = User::factory()->create();
         $this->key($user, 'gemini', 'clave-gemini-ocupado-000', ['etiqueta' => 'Ocupado', 'modelo' => 'gemini-ocupado']);
         $this->key($user, 'gemini', 'clave-gemini-libre-00000', ['etiqueta' => 'Libre', 'modelo' => 'gemini-libre']);
-        $this->app->bind(AIProviderInterface::class, fn ($app, array $parameters) => $parameters['aiKey']->modelo === 'gemini-ocupado'
+        $this->fakeProviders(fn (AiKey $key) => $key->modelo === 'gemini-ocupado'
             ? self::failing(503)
             : new class(new AssistantMessage('Respondo yo')) extends FakeAIProvider
             {
@@ -237,8 +237,8 @@ class FallbackProviderTest extends TestCase
     /** @param  array<string, AIProviderInterface>  $byKey  el proveedor que responde para cada clave */
     private function bindProviders(array $byKey): void
     {
-        $this->app->bind(AIProviderInterface::class, function ($app, array $parameters) use ($byKey) {
-            $key = (string) $parameters['aiKey']->clave;
+        $this->fakeProviders(function (AiKey $aiKey) use ($byKey) {
+            $key = (string) $aiKey->clave;
             $this->built[] = $key;
 
             return $byKey[$key] ?? $this->fail("Se armó un proveedor con una clave inesperada: {$key}");

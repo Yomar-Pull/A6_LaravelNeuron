@@ -5,7 +5,6 @@ namespace App\Neuron\Providers;
 use App\Models\AiKey;
 use App\Neuron\Exceptions\MissingAiKey;
 use Closure;
-use Illuminate\Contracts\Container\Container;
 use NeuronAI\HttpClient\Curl\CurlHttpClient;
 use NeuronAI\HttpClient\HttpClientInterface;
 use NeuronAI\HttpClient\StoppableHttpClient;
@@ -19,7 +18,7 @@ use NeuronAI\Providers\AIProviderInterface;
  */
 final readonly class AiProviders
 {
-    public function __construct(private Container $container) {}
+    public function __construct(private ProviderFactory $factory) {}
     /**
      * @param  (Closure(): bool)|null  $shouldStop  si el usuario detuvo la respuesta o interrumpió el plan
      *
@@ -32,9 +31,8 @@ final readonly class AiProviders
             throw MissingAiKey::make();
         }
 
-        // Se pasa el modelo y no la clave: así la clave descifrada no queda en los argumentos del contenedor.
         $provider = new FallbackProvider(
-            $keys->map(fn (AiKey $key) => [$key->id, $this->container->make(AIProviderInterface::class, ['aiKey' => $key])])->all(),
+            $keys->map(fn (AiKey $key) => [$key->id, $this->factory->forKey($key)])->all(),
             fn (int $keyId) => AiKey::query()->whereKey($keyId)->where('user_id', $userId)->update(['invalida' => true]),
             $shouldStop,
         );

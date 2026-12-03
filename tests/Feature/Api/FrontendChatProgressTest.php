@@ -17,7 +17,6 @@ use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\ToolCallMessage;
 use NeuronAI\Exceptions\HttpException;
 use NeuronAI\HttpClient\HttpRequest;
-use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Tools\ToolCall;
 use Tests\Concerns\InteractsWithTenants;
@@ -73,7 +72,7 @@ class FrontendChatProgressTest extends TestCase
         $conversation = Conversation::factory()->for($this->luis)->create();
         // El usuario detiene la respuesta mientras el proveedor todavía no contesta.
         $calls = 0;
-        $this->app->bind(AIProviderInterface::class, function () use ($conversation, &$calls) {
+        $this->fakeProviders(function () use ($conversation, &$calls) {
             return new class($conversation->id, $calls) extends FakeAIProvider
             {
                 public function __construct(private string $id, private int &$calls)

@@ -7,7 +7,6 @@ use App\Models\AiProvider;
 use App\Models\User;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
-use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Testing\FakeAIProvider;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
@@ -87,8 +86,8 @@ class AiProviderCatalogTest extends TestCase
             ->assertJsonPath('data.model', 'un-modelo-rapido')
             ->json('data.id');
         $models = [];
-        $this->app->bind(AIProviderInterface::class, function ($app, array $parameters) use (&$models) {
-            $models[] = $parameters['aiKey']->modelo;
+        $this->fakeProviders(function (AiKey $key) use (&$models) {
+            $models[] = $key->modelo;
 
             return new FakeAIProvider(new AssistantMessage('Hola'));
         });

@@ -2,11 +2,8 @@
 
 namespace App\Providers;
 
-use App\Models\AiKey;
 use App\Neuron\Agents\ConversationAgent;
 use App\Neuron\ConversationTurn;
-use App\Neuron\Providers\AiProviders;
-use App\Neuron\Providers\ProviderFactory;
 use App\Neuron\Tools\ExecutionPlanTool;
 use App\Neuron\Tools\ListFilesTool;
 use App\Neuron\Tools\ReadFileTool;
@@ -20,28 +17,16 @@ use App\Plans\PlanValidator;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use LogicException;
-use NeuronAI\Providers\AIProviderInterface;
 
 /**
  * Cómo se construye el agente. Se usa bind (no singleton): cada turno lee la configuración vigente y
- * no comparte estado con otro. El proveedor de IA lleva la clave del usuario del turno o de la etapa.
- * Los tests reemplazan el proveedor por el FakeAIProvider de NeuronAI.
+ * no comparte estado con otro. El proveedor de IA no se enlaza aquí: cada agente crea el suyo con las
+ * claves de su usuario (AiProviders).
  */
 class AgentServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        // Siempre con la clave de un usuario: se pide a través de AiProviders, nunca sin ella.
-        $this->app->bind(AIProviderInterface::class, function (Application $app, array $parameters) {
-            /** @var AiKey $key */
-            $key = $parameters['aiKey'] ?? throw new LogicException('El proveedor de IA se crea con la clave de un usuario: usa AiProviders.');
-
-            $provider = $key->provider ?? throw new LogicException("El proveedor {$key->proveedor} no está en el catálogo.");
-
-            // Una URL guardada antes en una clave que no la necesita no se usa.
-            return $app->make(ProviderFactory::class)->make($provider, (string) $key->clave, $provider->needsKeyUrl() ? $key->url : null, $key->modelo);
-        });
-        $this->app->bind(AiProviders::class, fn (Application $app) => new AiProviders($app));
         $this->app->bind(PlanValidator::class, fn () => new PlanValidator(config('agent.plan_tool')));
         $this->app->bind(ExecutionPlanTool::class, fn (Application $app) => new ExecutionPlanTool(
             definitionPath: config('agent.plan_tool'),
