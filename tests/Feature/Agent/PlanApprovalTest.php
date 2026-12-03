@@ -176,6 +176,19 @@ class PlanApprovalTest extends TestCase
         $this->assertStringContainsString('APROBACION_NO_AUTORIZADA', $this->toolResultSentTo($model));
     }
 
+    public function test_deleting_a_conversation_also_deletes_its_paused_turn_and_no_other(): void
+    {
+        $other = Conversation::factory()->for($this->luis)->create();
+        $this->fakeModel($this->proposes($this->plan()), $this->proposes($this->plan()));
+        $this->chat($this->conversation, 'Actualiza la web');
+        $this->chat($other, 'Actualiza la web');
+
+        $this->deleteJson("/api/conversations/{$this->conversation->id}")->assertNoContent();
+
+        // NeuronAI guarda cada ejecución bajo el id de su conversación, en hexadecimal.
+        $this->assertSame([bin2hex($other->id)], AgentRun::query()->distinct()->pluck('partition')->all());
+    }
+
     public function test_a_new_message_while_a_plan_waits_discards_it_and_the_agent_replans(): void
     {
         $model = $this->fakeModel(
