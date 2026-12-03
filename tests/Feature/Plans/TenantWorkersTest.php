@@ -5,6 +5,7 @@ namespace Tests\Feature\Plans;
 use App\Enums\StageStatus;
 use App\Models\Agent;
 use App\Models\AgentMessage;
+use App\Models\AgentRun;
 use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
@@ -14,6 +15,7 @@ use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\RunContext;
+use App\Neuron\StopSignal;
 use App\Permissions\PermissionCatalog;
 use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
@@ -56,6 +58,8 @@ class TenantWorkersTest extends TestCase
         config([
             'queue.default' => 'redis',
             'database.redis.default.database' => 9,
+            // El gestor de Redis lee su configuración una sola vez, al crearse.
+            'database.redis.cache.database' => 9,
             'database.redis.options.prefix' => $prefix,
         ]);
         app('redis')->purge('default');
@@ -126,6 +130,45 @@ class TenantWorkersTest extends TestCase
         $this->assertSame(6, $this->countAll(fn () => ExecutionPlan::query()->where('estado', 'completado')->count()));
         $this->assertEachCallUsedTheKeyOfItsUser();
     }
+    /**
+     * Tres planes de dos empresas corren a la vez, cada etapa en su worker. Al interrumpir uno, sus etapas se
+     * cortan mientras las de los otros dos siguen, y esos terminan como si nada.
+     */
+    public function test_interrupting_a_plan_does_not_touch_the_plans_of_other_users_and_tenants_running_at_the_same_time(): void
+    {
+        $this->shareCacheWithWorkers();
+        $this->giveCoderOnApiInOtherTenant();
+        $interrupted = $this->createPlan('yomar', 'luis@example.com', 'luis', 2);
+        $this->createPlan('yomar', 'demo@example.com', 'demo', 2);
+        $this->createPlan('otro-tenant', 'otro@example.com', 'otro', 2);
+        $this->startWorkers(6, wordByWord: true);
+        $this->waitUntil(fn () => $this->countStages(StageStatus::Running) === 6 && count($this->modelCalls()) === 6);
+        $yomar = Tenant::query()->findOrFail('yomar');
+
+        $yomar->run(fn () => app(PlanExecution::class)->cancel(ExecutionPlan::query()->findOrFail($interrupted)));
+
+        // Las etapas interrumpidas sueltan su ejecución mientras las otras cuatro siguen corriendo.
+        $this->waitUntil(fn () => $yomar->run(fn () => AgentRun::query()->distinct()->count('partition')) === 2);
+        $this->assertSame(4, $this->countStages(StageStatus::Running));
+        $this->waitUntil(fn () => $this->countStages(StageStatus::Running) === 0);
+        $yomar->run(function () use ($interrupted) {
+            foreach (ExecutionStage::query()->where('plan_id', $interrupted)->get() as $stage) {
+                $this->assertSame([StageStatus::Cancelled, 1, null, null], [$stage->estado, $stage->intentos, $stage->respuesta, $stage->error]);
+            }
+        });
+        $others = $this->inEachTenant(fn () => ExecutionStage::query()->whereNot('plan_id', $interrupted)->get()->all());
+        $this->assertSame([2, 2], [count($others['yomar']), count($others['otro-tenant'])]);
+        foreach (array_merge(...array_values($others)) as $stage) {
+            $this->assertSame([StageStatus::Completed, 1, "Hecho: {$stage->prompt}"], [$stage->estado, $stage->intentos, $stage->respuesta]);
+        }
+        $this->assertSame(
+            ['yomar' => ['cancelado', 'completado'], 'otro-tenant' => ['completado']],
+            $this->inEachTenant(fn () => ExecutionPlan::query()->orderBy('estado')->pluck('estado')->map->value->all()),
+        );
+        // Ninguna etapa llamó dos veces al modelo, y el pedido de detener no se ve desde la otra empresa.
+        $this->assertSame(6, count($this->modelCalls()));
+        $this->assertSame(['yomar' => true, 'otro-tenant' => false], $this->inEachTenant(fn () => StopSignal::requested($interrupted)));
+    }
     /** Sin la clave de IA de quien pidió el plan, el job falla en su empresa y se anota en la base central. */
     public function test_a_failed_job_fails_its_plan_in_its_tenant_and_is_recorded_in_the_central_database(): void
     {
@@ -159,9 +202,9 @@ class TenantWorkersTest extends TestCase
         $this->assertCount(3, array_unique($this->keys));
     }
     /** Un plan de etapas independientes del usuario, que llama al modelo con su propia clave, ya aprobado y encolado. */
-    private function createPlan(string $tenant, string $email, string $name, int $stages): void
+    private function createPlan(string $tenant, string $email, string $name, int $stages): string
     {
-        Tenant::query()->findOrFail($tenant)->run(function () use ($tenant, $email, $name, $stages) {
+        return Tenant::query()->findOrFail($tenant)->run(function () use ($tenant, $email, $name, $stages) {
             $user = User::query()->where('email', $email)->firstOrFail();
             $key = "clave-de-{$tenant}-{$email}-".str_repeat('x', 20);
             if (! AiKey::query()->where('user_id', $user->id)->exists()) {
@@ -178,7 +221,10 @@ class TenantWorkersTest extends TestCase
                 $this->keys[$stage['prompt']] = $key;
             }
             $validation = app(PlanValidator::class)->validate($definition, app(UserCatalog::class)->for($context->userId));
-            app(PlanExecution::class)->start(app(PlanRegistry::class)->register($definition, $validation, $context));
+            $plan = app(PlanRegistry::class)->register($definition, $validation, $context);
+            app(PlanExecution::class)->start($plan);
+
+            return $plan->id;
         });
     }
     /** El seeder no da permisos en "otro-tenant": su usuario recibe el agente coder y el repo api. */
@@ -211,7 +257,7 @@ class TenantWorkersTest extends TestCase
      *
      * @return list<Process>
      */
-    private function startWorkers(int $count): array
+    private function startWorkers(int $count, bool $wordByWord = false): array
     {
         $workers = [];
         foreach (range(1, $count) as $ignored) {
@@ -220,6 +266,7 @@ class TenantWorkersTest extends TestCase
                 'FAKE_ANTHROPIC_DELAY' => (string) self::MODEL_SECONDS,
                 'FAKE_ANTHROPIC_LOG' => $this->log,
                 'FAKE_ANTHROPIC_KEY_LOG' => $this->keyLog,
+                ...($wordByWord ? ['FAKE_ANTHROPIC_WORDS' => '1'] : []),
             ]);
             $workers[] = $this->start(['php', 'artisan', 'queue:work', 'redis', '--sleep=1', '--max-time=150', '--name=prueba-'.++$this->workers], [
                 ...$this->env,
@@ -228,6 +275,17 @@ class TenantWorkersTest extends TestCase
         }
 
         return $workers;
+    }
+    /** El pedido de detener llega a los workers por el caché: el mismo Redis de prueba. */
+    private function shareCacheWithWorkers(): void
+    {
+        config(['cache.default' => 'redis']);
+        $this->env = [...$this->env, 'CACHE_STORE' => 'redis', 'REDIS_CACHE_DB' => '9', 'AGENT_LEASE_SECONDS' => '60', 'REDIS_QUEUE_RETRY_AFTER' => '90'];
+    }
+    /** @return list<string> la tarea de cada llamada que respondió el modelo */
+    private function modelCalls(): array
+    {
+        return file($this->log, FILE_IGNORE_NEW_LINES);
     }
     private function countStages(StageStatus $status): int
     {
