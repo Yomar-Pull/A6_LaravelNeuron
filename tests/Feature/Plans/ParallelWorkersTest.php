@@ -6,13 +6,16 @@ use App\Enums\StageStatus;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
+use App\Models\Repository;
 use App\Models\Role;
+use App\Models\StageEvent;
 use App\Models\User;
 use App\Neuron\RunContext;
 use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -34,6 +37,7 @@ class ParallelWorkersTest extends TestCase
     private const MODEL_SECONDS = 4;
     /** @var array<string, string> */
     private array $env;
+    private string $log;
     /** @var list<Process> */
     private array $processes = [];
     protected function setUp(): void
@@ -57,6 +61,7 @@ class ParallelWorkersTest extends TestCase
             'CACHE_STORE' => 'redis',
             'REDIS_CACHE_DB' => '9',
         ];
+        $this->log = (string) tempnam(sys_get_temp_dir(), 'a6-modelo-');
         $this->seedAndEnterYomar();
     }
     protected function tearDown(): void
@@ -65,6 +70,7 @@ class ParallelWorkersTest extends TestCase
             $process->stop(2);
         }
         Redis::connection()->flushdb();
+        unlink($this->log);
         parent::tearDown();
     }
     public function test_a_second_plan_runs_while_the_first_one_is_still_running(): void
@@ -113,7 +119,45 @@ class ParallelWorkersTest extends TestCase
         $stage = ExecutionStage::query()->where('etapa_id', 'a1')->firstOrFail();
         $this->assertSame([StageStatus::Cancelled, 1, null, null], [$stage->estado, $stage->intentos, $stage->respuesta, $stage->error]);
         // El corte no cuenta como un job fallido.
-        $this->assertStringNotContainsString('FAIL', implode('', array_map(fn (Process $process) => $process->getOutput(), $this->processes)));
+        $this->assertStringNotContainsString('FAIL', $this->workersOutput());
+    }
+    /**
+     * Una etapa de 5 pasos de 2 s con una reserva de 4 s. La cola la vuelve a entregar cada 2 s: el otro
+     * worker ve que sigue corriendo, porque cada paso renueva la reserva, y no la toca.
+     */
+    public function test_a_stage_longer_than_its_lease_runs_once_although_the_queue_delivers_it_again(): void
+    {
+        $this->startWorkers(2, modelSeconds: 2, toolSteps: 4, shortLease: true);
+        $stage = $this->startStageWithTools();
+
+        $this->waitUntil(fn () => $stage->refresh()->estado->isFinished());
+        // También la entrega repetida que quedaba: llega con la etapa terminada y no hace nada.
+        $this->waitUntil(fn () => Queue::connection('redis')->size() === 0);
+
+        $this->assertGreaterThan(4, $stage->iniciada_en->diffInSeconds($stage->terminada_en));
+        $this->assertSame([StageStatus::Completed, 1, 'Hecho: Trabajo de a1'], [$stage->refresh()->estado, $stage->intentos, $stage->respuesta]);
+        // Cada paso se pidió al modelo una sola vez.
+        $this->assertSame(['paso 1', 'paso 2', 'paso 3', 'paso 4', 'paso 5'], $this->modelCalls());
+        $this->assertGreaterThan(2, substr_count($this->workersOutput(), 'RUNNING'), 'La cola tenía que entregarla más veces.');
+        $this->assertStringNotContainsString('FAIL', $this->workersOutput());
+    }
+    /** El worker muere (SIGKILL) mientras espera el segundo paso: otro sigue desde ahí, sin repetir el primero. */
+    public function test_another_worker_continues_the_stage_of_a_killed_one_from_its_last_saved_step(): void
+    {
+        $this->startWorkers(1, modelSeconds: 2, toolSteps: 2, shortLease: true);
+        $killed = end($this->processes);
+        $stage = $this->startStageWithTools();
+        $this->waitUntil(fn () => $this->modelCalls() === ['paso 1', 'paso 2']);
+
+        $killed->signal(SIGKILL);
+        $this->startWorkers(1, modelSeconds: 2, toolSteps: 2, shortLease: true);
+
+        $this->waitUntil(fn () => $stage->refresh()->estado->isFinished());
+        $this->assertSame([StageStatus::Completed, 2, 'Hecho: Trabajo de a1'], [$stage->estado, $stage->intentos, $stage->respuesta]);
+        $this->assertSame(['paso 1', 'paso 2', 'paso 2', 'paso 3'], $this->modelCalls());
+        // La herramienta del primer paso tampoco se ejecutó otra vez.
+        $this->assertSame(['phase', 'tool', 'tool', 'message'], StageEvent::query()->where('etapa_ejecucion_id', $stage->id)->orderBy('id')->pluck('tipo')->all());
+        $this->assertStringNotContainsString('FAIL', $this->workersOutput());
     }
     /**
      * 12 personas, cada una con un plan de 4 tareas independientes: 48 etapas a la vez, en 48 workers.
@@ -151,19 +195,41 @@ class ParallelWorkersTest extends TestCase
      * Cada worker con su propio servidor falso: `php -S` atiende una petición a la vez, y con
      * PHP_CLI_SERVER_WORKERS sus hijos quedan huérfanos al detenerlo.
      */
-    private function startWorkers(int $count, int $modelSeconds = self::MODEL_SECONDS, bool $wordByWord = false): void
+    private function startWorkers(int $count, int $modelSeconds = self::MODEL_SECONDS, bool $wordByWord = false, int $toolSteps = 0, bool $shortLease = false): void
     {
         foreach (range(1, $count) as $worker) {
             $port = self::freePort();
             $this->start(['php', '-S', "127.0.0.1:{$port}", base_path('tests/Support/fake-anthropic.php')], [
                 'FAKE_ANTHROPIC_DELAY' => (string) $modelSeconds,
+                'FAKE_ANTHROPIC_LOG' => $this->log,
                 ...($wordByWord ? ['FAKE_ANTHROPIC_WORDS' => '1'] : []),
+                ...($toolSteps > 0 ? ['FAKE_ANTHROPIC_TOOL_STEPS' => (string) $toolSteps] : []),
             ]);
             $this->start(['php', 'artisan', 'queue:work', 'redis', '--sleep=1', '--max-time=120', "--name=prueba-{$worker}"], [
                 ...$this->env,
                 'AGENT_BASE_URL' => "http://127.0.0.1:{$port}/v1",
+                // Un comando no puede durar tanto como la reserva.
+                ...($shortLease ? ['AGENT_LEASE_SECONDS' => '4', 'REDIS_QUEUE_RETRY_AFTER' => '2', 'AGENT_COMMAND_TIMEOUT' => '1'] : []),
             ]);
         }
+    }
+    /** Una etapa cuyo modelo usa herramientas: el repositorio tiene que estar en el disco. */
+    private function startStageWithTools(): ExecutionStage
+    {
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => base_path('docker')]);
+        $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->giveAiKey($luis);
+
+        return $this->startPlan(Conversation::factory()->for($luis)->create(), 'plan-a', ['a1' => 'api'])->stages()->sole();
+    }
+    /** @return list<string> */
+    private function modelCalls(): array
+    {
+        return file($this->log, FILE_IGNORE_NEW_LINES);
+    }
+    private function workersOutput(): string
+    {
+        return implode('', array_map(fn (Process $process) => $process->getOutput(), $this->processes));
     }
     /** @param  array<string, string>  $stages  etapa => repositorio, todas independientes */
     private function startPlan(Conversation $conversation, string $pipelineId, array $stages): ExecutionPlan
