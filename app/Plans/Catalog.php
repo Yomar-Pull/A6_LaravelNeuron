@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans;
 
 /**
  * Lo que un usuario puede en este momento: sus repositorios, y en cada uno sus permisos y los agentes que

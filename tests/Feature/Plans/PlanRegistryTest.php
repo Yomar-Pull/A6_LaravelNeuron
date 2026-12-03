@@ -4,9 +4,9 @@ namespace Tests\Feature\Plans;
 
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
+use App\Plans\Exceptions\PlanRejected;
+use App\Plans\PlanRegistry;
 use App\Services\Agent\RunContext;
-use App\Services\Plans\PlanRegistry;
-use App\Services\Plans\PlanRejected;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 

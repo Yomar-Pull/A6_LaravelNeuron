@@ -2,6 +2,9 @@
 
 use App\Http\ApiError;
 use App\Http\Middleware\EnsureActiveAccount;
+use App\Plans\Exceptions\PlanNotApprovable;
+use App\Plans\Exceptions\PlanNotPending;
+use App\Plans\Exceptions\PlanNotRunning;
 use App\Services\Agent\AgentLimitReached;
 use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationAwaitingApproval;
@@ -10,9 +13,6 @@ use App\Services\Agent\MissingAiKey;
 use App\Services\Agent\NoPendingApproval;
 use App\Services\Agent\NothingToResume;
 use App\Services\Agent\TurnStopped;
-use App\Services\Plans\PlanNotApprovable;
-use App\Services\Plans\PlanNotPending;
-use App\Services\Plans\PlanNotRunning;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;

@@ -6,7 +6,7 @@ use App\Broadcasting\UserChannel;
 use App\Http\Resources\PlanEventResource;
 use App\Models\PlanProposal;
 use App\Models\StageEvent;
-use App\Services\Plans\PlanRegistry;
+use App\Plans\PlanRegistry;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Broadcasting\ShouldRescue;

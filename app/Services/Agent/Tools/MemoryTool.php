@@ -3,8 +3,8 @@
 namespace App\Services\Agent\Tools;
 
 use App\Models\Memory;
+use App\Plans\PlanCatalog;
 use App\Services\Agent\RunContext;
-use App\Services\Plans\PlanCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use NeuronAI\Tools\PropertyType;
 use NeuronAI\Tools\Tool;

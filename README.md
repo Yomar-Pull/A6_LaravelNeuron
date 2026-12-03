@@ -195,7 +195,7 @@ códigos de rechazo y huella). Cambia la herramienta:
   válido, NeuronAI pausa el turno (guardado en `ejecuciones_agente`) y pide aprobación; si no, el
   rechazo vuelve al modelo sin pasar por el usuario. Al aprobarlo se vuelve a leer el catálogo y a
   validar, se registra y arranca.
-- **Ejecución** (`app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`): el plan crea
+- **Ejecución** (`app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`): el plan crea
   sus etapas en `etapas_ejecucion` y encola las que no dependen de otras. Cada etapa se reclama con
   un `UPDATE` condicionado, así se encola una sola vez. Al terminar una, se encolan las que ya tienen
   todas sus dependencias y reciben sus respuestas. Si una falla, se cancelan las que esperaban.
@@ -209,7 +209,7 @@ códigos de rechazo y huella). Cambia la herramienta:
   herramientas son las de lectura y `ejecutar_comando`.
 - **Estado, reintentos y avance** (T11): `etapas_ejecucion` guarda el estado (`reintentando` incluido),
   los intentos, el próximo reintento y el motivo del fallo; `eventos_etapa` guarda lo que pasó en orden
-  (`app/Services/Plans/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
+  (`app/Plans/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
   frontend pide cada 1,5 s. También se publica en su canal privado (`PlanActivity`), que empieza a
   entregar al instalar un servidor de WebSockets (Reverb).
 - **Etapa no completada** (`StageNotCompletedTool`): el agente llama a `no_completada` con el motivo si no pudo
@@ -219,7 +219,7 @@ códigos de rechazo y huella). Cambia la herramienta:
   al modelo para que corrija, pero se corta a los 3 por mensaje (4 por etapa), a los 2 si pide algo no
   permitido, o a los 10 pasos (20 por etapa). Se cuenta en el historial, así un reintento no lo reinicia;
   una etapa cortada no se reintenta.
-- **Instrucciones de la etapa** (`app/Services/Plans/PromptPaths.php`): un plan cuyas instrucciones nombran
+- **Instrucciones de la etapa** (`app/Plans/Paths/PromptPaths.php`): un plan cuyas instrucciones nombran
   una ruta claramente prohibida (`../otro`, `/etc/passwd`) vuelve al modelo antes de pedir aprobación. Es un
   aviso temprano: la protección es la de la herramienta al ejecutar.
 - **Lectura de la etapa** (T16, `ReadFileTool`, `ListFilesTool`, `SearchFilesTool`, sobre `StageTool`): `leer_archivo`,
@@ -283,12 +283,12 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 | Proveedor del modelo | `app/Services/Agent/AiProviders.php` (con la clave del usuario), `AnthropicProvider.php` (URL configurable) |
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
 | Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
-| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Services/Plans/RepositoryPaths.php` |
+| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Plans/Paths/RepositoryPaths.php` |
 | Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Api/MemoryController.php`, `app/Http/Resources/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
 | Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
-| Permisos vigentes y plan | `app/Services/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
-| Ejecución del plan | `app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
+| Permisos vigentes y plan | `app/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
+| Ejecución del plan | `app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
 | Workers (paralelo por procesos) | Horizon: `config/horizon.php` (de fábrica), `app/Providers/HorizonServiceProvider.php` (panel solo en local); tags por tenant en `RunStageJob::tags()` |
 | Tiempo real por usuario | `app/Broadcasting/UserChannel.php`, `routes/channels.php`, `config/broadcasting.php`; autorización en `bootstrap/app.php` (`withBroadcasting`) |
 | Entorno | `compose.yaml` (API, Horizon, scheduler, PostgreSQL, Redis), `docker/php/Dockerfile`, `docker/pgsql/init.sql` |
@@ -336,7 +336,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 - `app/Http/Resources/ConversationResource.php`, `TenantResource.php`, `UserResource.php`
 - `app/Models/Agent.php`, `Permission.php`, `Repository.php`, `Role.php`, `Tenant.php`, `User.php`, `Concerns/BelongsToTenant.php`
 - `app/Policies/ConversationPolicy.php`; `app/Providers/AppServiceProvider.php`
-- `app/Services/Plans/Catalog.php`, `PathRules.php`¹, `PlanCatalog.php`, `PlanRejected.php`, `PlanValidator.php`
+- `app/Plans/Catalog.php`, `PathRules.php`¹, `PlanCatalog.php`, `PlanRejected.php`, `PlanValidator.php`
 - `app/Tenancy/MissingTenantContext.php`, `TenantScope.php`
 - `config/` salvo `database.php` (y `agent.php`, nuevo): `app`, `auth`, `cache`, `filesystems`, `logging`, `mail`, `queue`, `services`, `session`
 - `database/factories/` (6), `database/seeders/DatabaseSeeder.php`
@@ -358,7 +358,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 | `app/Http/Controllers/Api/ConversationMessageController.php` | Usa `ConversationTurn`; responde `aprobacionesPendientes` en lugar de `estado` y `motivo` |
 | `app/Models/Conversation.php` | `#[ObservedBy(ConversationObserver::class)]`: borrar la conversación borra el historial del agente |
 | `app/Models/ExecutionPlan.php` | Cast `estado` → `PlanStatus` y relación `stages()`: el plan ahora se ejecuta |
-| `app/Services/Plans/PlanRegistry.php` | `RunContext` viene de `App\Services\Agent` |
+| `app/Plans/PlanRegistry.php` | `RunContext` viene de `App\Services\Agent` |
 | `config/database.php` | SQLite con `busy_timeout`, WAL e `IMMEDIATE` para varios workers |
 | `database/migrations/…_create_conversaciones_table.php` | Sin `pi_conversacion_id`: el historial vive en `mensajes_agente` |
 | `resources/orquestador/herramienta-plan.json` | `pi_durable_pipeline` → `registrar_plan`; la tarea es la que recibe la etapa |
@@ -378,7 +378,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 ### Nuevos en A6 (53)
 
 - **Agente:** `app/Services/Agent/` (14 archivos: agentes, turno, proveedores, `RunContext`, excepciones, `Tools/`), `app/Providers/AgentServiceProvider.php`, `config/agent.php`
-- **Ejecución del plan:** `app/Services/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php`, `resources/orquestador/instrucciones-etapa.md`
+- **Ejecución del plan:** `app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php`, `resources/orquestador/instrucciones-etapa.md`
 - **Historial de NeuronAI:** `app/Models/AgentMessage.php`, `AgentRun.php`, `app/Observers/ConversationObserver.php`
 - **Clave de IA:** `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php`
 - **API:** `ConversationApprovalController.php`, `ConversationPlanController.php`, `app/Http/Resources/ExecutionPlanResource.php`, `ExecutionStageResource.php`

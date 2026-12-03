@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Plans;
 
-use App\Services\Plans\PromptPaths;
+use App\Plans\Paths\PromptPaths;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 

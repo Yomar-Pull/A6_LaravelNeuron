@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans\Paths;
 
 /**
  * Lo que una etapa no lee aunque esté en sus rutas: contraseñas, claves y la carpeta de git (por nombre:

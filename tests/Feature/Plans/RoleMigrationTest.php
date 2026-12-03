@@ -3,8 +3,8 @@
 namespace Tests\Feature\Plans;
 
 use App\Models\User;
-use App\Services\Plans\PermissionCatalog;
-use App\Services\Plans\PlanCatalog;
+use App\Plans\PermissionCatalog;
+use App\Plans\PlanCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;

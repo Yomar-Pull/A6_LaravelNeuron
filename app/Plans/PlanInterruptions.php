@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans;
 
 use Illuminate\Support\Facades\Cache;
 

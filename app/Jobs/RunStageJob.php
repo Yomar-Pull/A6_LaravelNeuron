@@ -4,10 +4,10 @@ namespace App\Jobs;
 
 use App\Enums\StageStatus;
 use App\Models\ExecutionStage;
+use App\Plans\PlanExecution;
+use App\Plans\StageActivity;
 use App\Services\Agent\StageAgent;
 use App\Services\Agent\StageStopped;
-use App\Services\Plans\PlanExecution;
-use App\Services\Plans\StageActivity;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use NeuronAI\Agent\Events\AgentStartEvent;

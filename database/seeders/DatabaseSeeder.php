@@ -7,7 +7,7 @@ use App\Models\Repository;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Services\Plans\PermissionCatalog;
+use App\Plans\PermissionCatalog;
 use Illuminate\Database\Seeder;
 
 /**

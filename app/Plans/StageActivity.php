@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans;
 
 use App\Events\PlanActivity;
 use App\Models\ExecutionStage;

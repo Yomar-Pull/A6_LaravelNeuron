@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PlanProposalStatus;
-use App\Services\Plans\PlanRegistry;
+use App\Plans\PlanRegistry;
 use Database\Factories\PlanProposalFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;

@@ -2,9 +2,9 @@
 
 namespace App\Services\Agent\Tools;
 
-use App\Services\Plans\PlanCatalog;
-use App\Services\Plans\ProtectedFiles;
-use App\Services\Plans\RepositoryPaths;
+use App\Plans\Paths\ProtectedFiles;
+use App\Plans\Paths\RepositoryPaths;
+use App\Plans\PlanCatalog;
 use NeuronAI\Tools\PropertyType;
 use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Tools\ToolProperty;

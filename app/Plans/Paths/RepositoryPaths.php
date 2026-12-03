@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans\Paths;
 
 /**
  * Las rutas reales dentro de un repositorio. PathRules revisa la forma de una ruta; esto revisa el

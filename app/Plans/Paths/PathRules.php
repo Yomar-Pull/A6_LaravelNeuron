@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans\Paths;
 
 /**
  * Las rutas que declara una etapa: relativas al repositorio y concretas. Es una comprobación léxica

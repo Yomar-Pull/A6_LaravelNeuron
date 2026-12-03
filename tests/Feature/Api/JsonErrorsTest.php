@@ -3,14 +3,14 @@
 namespace Tests\Feature\Api;
 
 use App\Models\User;
+use App\Plans\Exceptions\PlanNotApprovable;
+use App\Plans\Exceptions\PlanNotPending;
+use App\Plans\Exceptions\PlanNotRunning;
 use App\Services\Agent\ConversationAwaitingApproval;
 use App\Services\Agent\ConversationBusyException;
 use App\Services\Agent\NoPendingApproval;
 use App\Services\Agent\NothingToResume;
 use App\Services\Agent\TurnStopped;
-use App\Services\Plans\PlanNotApprovable;
-use App\Services\Plans\PlanNotPending;
-use App\Services\Plans\PlanNotRunning;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;

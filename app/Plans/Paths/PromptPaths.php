@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans\Paths;
 
 /**
  * Las rutas claramente prohibidas que nombran las instrucciones de una etapa: las que salen del

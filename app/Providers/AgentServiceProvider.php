@@ -3,6 +3,11 @@
 namespace App\Providers;
 
 use App\Models\AiKey;
+use App\Plans\PlanCatalog;
+use App\Plans\PlanExecution;
+use App\Plans\PlanProposals;
+use App\Plans\PlanRegistry;
+use App\Plans\PlanValidator;
 use App\Services\Agent\AiProviders;
 use App\Services\Agent\ConversationAgent;
 use App\Services\Agent\ConversationTurn;
@@ -16,11 +21,6 @@ use App\Services\Agent\Tools\SaveMemoryTool;
 use App\Services\Agent\Tools\SearchFilesTool;
 use App\Services\Agent\Tools\SearchMemoryTool;
 use App\Services\Agent\Tools\StageCommandTool;
-use App\Services\Plans\PlanCatalog;
-use App\Services\Plans\PlanExecution;
-use App\Services\Plans\PlanProposals;
-use App\Services\Plans\PlanRegistry;
-use App\Services\Plans\PlanValidator;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use LogicException;

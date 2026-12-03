@@ -1,6 +1,8 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans;
+
+use App\Plans\Exceptions\PlanRejected;
 
 use App\Models\ExecutionPlan;
 use App\Services\Agent\RunContext;

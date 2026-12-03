@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans;
 
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;

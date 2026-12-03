@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Services\Plans\PermissionCatalog;
+use App\Plans\PermissionCatalog;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\ClientRepository;

@@ -7,7 +7,7 @@ use App\Models\Permission;
 use App\Models\Repository;
 use App\Models\Role;
 use App\Models\User;
-use App\Services\Plans\PermissionCatalog;
+use App\Plans\PermissionCatalog;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;

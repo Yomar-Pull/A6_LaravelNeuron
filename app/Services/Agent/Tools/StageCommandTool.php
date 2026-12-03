@@ -2,12 +2,12 @@
 
 namespace App\Services\Agent\Tools;
 
+use App\Plans\Paths\ProtectedFiles;
+use App\Plans\Paths\RepositoryPaths;
+use App\Plans\PlanCatalog;
+use App\Plans\PlanInterruptions;
 use App\Services\Agent\StageInterrupted;
 use App\Services\Agent\StagePermissionRevoked;
-use App\Services\Plans\PlanCatalog;
-use App\Services\Plans\PlanInterruptions;
-use App\Services\Plans\ProtectedFiles;
-use App\Services\Plans\RepositoryPaths;
 use FilesystemIterator;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;

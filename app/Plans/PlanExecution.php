@@ -1,6 +1,8 @@
 <?php
 
-namespace App\Services\Plans;
+namespace App\Plans;
+
+use App\Plans\Exceptions\PlanNotRunning;
 
 use App\Enums\PlanStatus;
 use App\Enums\StageStatus;

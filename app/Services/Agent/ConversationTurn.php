@@ -3,7 +3,7 @@
 namespace App\Services\Agent;
 
 use App\Models\Conversation;
-use App\Services\Plans\PlanProposals;
+use App\Plans\PlanProposals;
 use Closure;
 use Generator;
 use Illuminate\Contracts\Cache\Lock;
