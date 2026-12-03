@@ -29,7 +29,7 @@ services:
     <<: *php
     command: php artisan horizon
     restart: unless-stopped
-    # Al detenerse, Horizon deja terminar las etapas en curso: más que el timeout de una etapa (600 s).
+    # Al detenerse, Horizon espera hasta 600 s a las etapas en curso (`timeout` en config/horizon.php).
     stop_grace_period: 11m
 
   # Lo programado en routes/console.php: purga de tokens de Passport y métricas de Horizon.

@@ -194,6 +194,13 @@ class PlanExecutionTest extends TestCase
         $this->assertSame(0, json_decode($api->payload, true)['timeout']);
         $this->assertSame([StageStatus::Completed, 1], [$this->stage('api')->estado, $this->stage('api')->intentos]);
     }
+    /** Con `auto`, Horizon mata a los workers que sobran aunque estén ocupados; con `simple` no sobra ninguno. */
+    public function test_horizon_does_not_kill_busy_workers(): void
+    {
+        $this->assertSame('simple', config('horizon.defaults.supervisor-1.balance'));
+        // Horizon pide que sea menor; si no, la cola repite trabajos que todavía corren.
+        $this->assertLessThan(config('queue.connections.redis.retry_after'), config('horizon.defaults.supervisor-1.timeout'));
+    }
     /** Su worker murió en cada intento, sin lanzar ningún error que la cola pueda contar. */
     public function test_a_stage_that_keeps_killing_its_worker_stops_being_retried(): void
     {

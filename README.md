@@ -249,8 +249,10 @@ sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
 
 - **Paralelo por procesos:** cada etapa es un job (`RunStageJob`) y cada worker de Horizon corre una
   a la vez; varias etapas a la vez = varios workers. No hay límite por usuario ni por tenant: las
-  etapas que no encuentran un worker libre esperan en la cola. Horizon usa su configuración de
-  fábrica (`config/horizon.php`); cuántos workers hay es asunto de cada entorno, no del código.
+  etapas que no encuentran un worker libre esperan en la cola. Cuántos
+  workers hay es asunto de cada entorno (`config/horizon.php`), no del código. Son siempre los mismos
+  (`balance` `simple`): con `auto`, Horizon mata al worker que sobra aunque esté ocupado. Al detenerse,
+  Horizon espera hasta 600 s a las etapas en curso; las demás siguen después desde su último paso.
 - **Sin Amp:** en NeuronAI, las ramas en paralelo (`ParallelEvent`) solo corren a la vez con Amp
   (`AsyncBranchRunner`); sin él van una tras otra. Por eso el paralelo es de la cola, igual que en
   Laravel AI SDK.
@@ -289,7 +291,7 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
 | Permisos vigentes y plan | `app/Permissions/` (`UserCatalog`), `app/Plans/` (`PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
 | Ejecución del plan | `app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
-| Workers (paralelo por procesos) | Horizon: `config/horizon.php` (de fábrica), `app/Providers/HorizonServiceProvider.php` (panel solo en local); tags por tenant en `RunStageJob::tags()` |
+| Workers (paralelo por procesos) | Horizon: `config/horizon.php`, `app/Providers/HorizonServiceProvider.php` (panel solo en local); tags por tenant en `RunStageJob::tags()` |
 | Tiempo real por usuario | `app/Broadcasting/UserChannel.php`, `routes/channels.php`, `config/broadcasting.php`; autorización en `bootstrap/app.php` (`withBroadcasting`) |
 | Entorno | `compose.yaml` (API, Horizon, scheduler, PostgreSQL, Redis), `docker/php/Dockerfile`, `docker/pgsql/init.sql` |
 | Tenancy | `config/tenancy.php`, `app/Providers/TenancyServiceProvider.php`, `app/Models/Tenant.php`, `database/migrations/tenant/`, `database/seeders/TenantDatabaseSeeder.php`, `app/Http/Middleware/EnsureActiveAccount.php` |

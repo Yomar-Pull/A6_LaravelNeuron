@@ -200,14 +200,18 @@ return [
         'supervisor-1' => [
             'connection' => 'redis',
             'queue' => ['default'],
-            'balance' => 'auto',
-            'autoScalingStrategy' => 'time',
+            // Siempre la misma cantidad de workers. `auto` quita los que sobran aunque estén ocupados, y a
+            // los `timeout` segundos los mata a mitad de su etapa.
+            'balance' => 'simple',
             'maxProcesses' => 1,
             'maxTime' => 0,
             'maxJobs' => 0,
             'memory' => 128,
             'tries' => 1,
-            'timeout' => 60,
+            // No corta una etapa (RunStageJob no tiene límite). Es lo que Horizon espera, al detenerse, a que
+            // terminen las que están corriendo; las demás siguen después desde su último paso. Tiene que ser
+            // menor que el `retry_after` de la cola y que el `stop_grace_period` de compose.yaml.
+            'timeout' => (int) env('AGENT_LEASE_SECONDS', 600),
             'nice' => 0,
         ],
     ],
@@ -216,8 +220,6 @@ return [
         'production' => [
             'supervisor-1' => [
                 'maxProcesses' => 10,
-                'balanceMaxShift' => 1,
-                'balanceCooldown' => 3,
             ],
         ],
 
