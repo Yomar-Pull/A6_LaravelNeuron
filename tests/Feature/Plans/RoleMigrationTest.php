@@ -3,8 +3,8 @@
 namespace Tests\Feature\Plans;
 
 use App\Models\User;
-use App\Plans\PermissionCatalog;
-use App\Plans\PlanCatalog;
+use App\Permissions\PermissionCatalog;
+use App\Permissions\UserCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -159,7 +159,7 @@ class RoleMigrationTest extends TestCase
     /** @return array<string, array{write: bool, agents: list<string>}> */
     private function newAccess(int $userId): array
     {
-        $catalog = app(PlanCatalog::class)->for($userId);
+        $catalog = app(UserCatalog::class)->for($userId);
         $access = [];
         foreach ($catalog->repositorySlugs() as $slug) {
             $this->assertTrue($catalog->can($slug, PermissionCatalog::CREATE_PLAN) && $catalog->can($slug, PermissionCatalog::APPROVE_PLAN));

@@ -11,7 +11,7 @@ use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\RunContext;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -225,7 +225,7 @@ class StageReadToolsTest extends TestCase
         $model = $this->fakeModel(...array_map(fn (array $call, int $i) => new ToolCallMessage(null, [new ToolCall($call[0], "c{$i}", $call[1])]), $calls, array_keys($calls)), ...[new AssistantMessage('Listo')]);
         $plan = ['pipelineId' => 'lectura', 'stages' => [['id' => 'api', 'prompt' => 'Lee', 'agent' => 'coder', 'repository' => 'api', 'access' => 'leer', 'dependsOn' => [], 'paths' => $paths]]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         if ($afterApproval !== null) {
             $afterApproval();
         }

@@ -3,9 +3,9 @@
 namespace App\Neuron\Tools;
 
 use App\Models\ExecutionStage;
+use App\Permissions\UserCatalog;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
-use App\Plans\PlanCatalog;
 use FilesystemIterator;
 use Generator;
 use NeuronAI\Tools\PropertyType;
@@ -29,7 +29,7 @@ final class SearchFilesTool extends StageTool
     public function __construct(
         ExecutionStage $stage,
         int $userId,
-        PlanCatalog $catalog,
+        UserCatalog $catalog,
         private readonly int $fileBytes,
         private readonly int $matches,
         private readonly int $files,

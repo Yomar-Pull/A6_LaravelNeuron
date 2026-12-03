@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Plans\PermissionCatalog;
+use App\Permissions\PermissionCatalog;
 use Database\Factories\RoleFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;

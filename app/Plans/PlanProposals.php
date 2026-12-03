@@ -2,11 +2,11 @@
 
 namespace App\Plans;
 
-use App\Plans\Exceptions\PlanRejected;
-
 use App\Enums\PlanProposalStatus;
 use App\Models\Conversation;
 use App\Models\PlanProposal;
+use App\Permissions\UserCatalog;
+use App\Plans\Exceptions\PlanRejected;
 use NeuronAI\Agent\Interrupt\Action;
 
 /**
@@ -18,7 +18,7 @@ final readonly class PlanProposals
     /** El nombre de la herramienta del plan (resources/orquestador/herramienta-plan.json). */
     public const TOOL = 'registrar_plan';
 
-    public function __construct(private PlanCatalog $catalog, private PlanValidator $validator) {}
+    public function __construct(private UserCatalog $catalog, private PlanValidator $validator) {}
 
     /**
      * Anota los planes que esperan aprobación. Repetible: un turno que se lee dos veces no los duplica.

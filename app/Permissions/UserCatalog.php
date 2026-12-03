@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Plans;
+namespace App\Permissions;
 
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
  * Se lee en cada llamada, sin caché, así que quitar un permiso aplica en la llamada siguiente. Son
  * siempre dos consultas (permisos y agentes), tenga el usuario los roles que tenga.
  */
-final class PlanCatalog
+final class UserCatalog
 {
     public function for(int $userId): Catalog
     {

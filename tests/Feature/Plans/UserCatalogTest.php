@@ -7,9 +7,9 @@ use App\Models\Repository;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Plans\Catalog;
-use App\Plans\PermissionCatalog;
-use App\Plans\PlanCatalog;
+use App\Permissions\Catalog;
+use App\Permissions\PermissionCatalog;
+use App\Permissions\UserCatalog;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use Tests\Concerns\InteractsWithTenants;
@@ -20,7 +20,7 @@ use Tests\TestCase;
  * leído en cada llamada. Con los datos del seeder: demo tiene el rol dev (coder, api); luis además
  * tiene ese rol en el repo web; nadie tiene el agente revisor.
  */
-class PlanCatalogTest extends TestCase
+class UserCatalogTest extends TestCase
 {
     use InteractsWithTenants;
 
@@ -54,7 +54,7 @@ class PlanCatalogTest extends TestCase
         $role->agents()->attach(Agent::query()->where('slug', 'revisor')->value('id'));
         $user->repositories()->attach(Repository::query()->where('slug', 'web')->value('id'), ['role_id' => $role->id]);
 
-        $catalog = app(PlanCatalog::class)->for($user->id);
+        $catalog = app(UserCatalog::class)->for($user->id);
 
         $this->assertSame(['revisor'], $catalog->agentSlugs());
         $this->assertSame(['web'], $catalog->repositorySlugs());
@@ -76,7 +76,7 @@ class PlanCatalogTest extends TestCase
         // En la otra empresa, un usuario con el mismo id que luis no tiene nada.
         Tenant::query()->findOrFail('otro-tenant')->run(function () use ($luisId) {
             User::query()->find($luisId) ?? User::factory()->create(['id' => $luisId]);
-            $catalog = app(PlanCatalog::class)->for($luisId);
+            $catalog = app(UserCatalog::class)->for($luisId);
             $this->assertSame([[], []], [$catalog->agentSlugs(), $catalog->repositorySlugs()]);
         });
     }
@@ -92,7 +92,7 @@ class PlanCatalogTest extends TestCase
         }
 
         DB::enableQueryLog();
-        $catalog = app(PlanCatalog::class)->for($luis->id);
+        $catalog = app(UserCatalog::class)->for($luis->id);
 
         $this->assertCount(6, $catalog->agentSlugs());
         $this->assertCount(2, DB::getQueryLog());
@@ -113,6 +113,6 @@ class PlanCatalogTest extends TestCase
 
     private function catalogOf(string $email): Catalog
     {
-        return app(PlanCatalog::class)->for(User::query()->where('email', $email)->value('id'));
+        return app(UserCatalog::class)->for(User::query()->where('email', $email)->value('id'));
     }
 }

@@ -13,7 +13,7 @@ use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\RunContext;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -175,7 +175,7 @@ class StageActivityTest extends TestCase
         $this->proposal = PlanProposal::factory()->create(['conversacion_id' => $this->conversation->id, 'pipeline_id' => 'uno', 'plan' => $plan]);
         $this->proposal->forceFill(['estado' => 'aprobado'])->save();
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
     }
 

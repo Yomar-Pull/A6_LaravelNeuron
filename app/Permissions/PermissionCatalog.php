@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Plans;
+namespace App\Permissions;
 
 use App\Models\Permission;
 

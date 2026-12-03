@@ -9,7 +9,7 @@ use App\Models\ExecutionStage;
 use App\Models\Role;
 use App\Models\User;
 use App\Neuron\RunContext;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -172,7 +172,7 @@ class ParallelWorkersTest extends TestCase
             'id' => $id, 'prompt' => "Trabajo de {$id}", 'agent' => 'coder', 'repository' => $repository, 'dependsOn' => [], 'paths' => ['src/'],
         ], array_keys($stages), $stages)];
         $context = RunContext::for($conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         $record = app(PlanRegistry::class)->register($plan, $validation, $context);
         app(PlanExecution::class)->start($record);
 

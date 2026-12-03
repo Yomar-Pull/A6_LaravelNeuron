@@ -17,7 +17,7 @@ use App\Models\User;
 use App\Neuron\Agents\StageAgent;
 use App\Neuron\Exceptions\StageError;
 use App\Neuron\RunContext;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -358,7 +358,7 @@ class PlanExecutionTest extends TestCase
             ['id' => 'integrar', 'prompt' => 'Integra api y web', 'agent' => 'coder', 'repository' => 'web', 'dependsOn' => ['api', 'web'], 'paths' => ['src/']],
         ]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         $record = app(PlanRegistry::class)->register($plan, $validation, $context);
         app(PlanExecution::class)->start($record);
 

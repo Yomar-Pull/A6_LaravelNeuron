@@ -2,10 +2,11 @@
 
 namespace App\Plans;
 
+use App\Permissions\Catalog;
+use App\Permissions\PermissionCatalog;
+use App\Plans\Exceptions\PlanRejected;
 use App\Plans\Paths\PathRules;
 use App\Plans\Paths\PromptPaths;
-use App\Plans\Exceptions\PlanRejected;
-
 use Opis\JsonSchema\Errors\ErrorFormatter;
 use Opis\JsonSchema\Validator;
 

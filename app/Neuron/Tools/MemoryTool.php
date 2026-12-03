@@ -4,7 +4,7 @@ namespace App\Neuron\Tools;
 
 use App\Models\Memory;
 use App\Neuron\RunContext;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use NeuronAI\Tools\PropertyType;
 use NeuronAI\Tools\Tool;
@@ -22,7 +22,7 @@ abstract class MemoryTool extends Tool
 
     public function __construct(
         protected readonly RunContext $context,
-        private readonly PlanCatalog $catalog,
+        private readonly UserCatalog $catalog,
     ) {}
 
     /** Las memorias del usuario de la conversación. @return Builder<Memory> */

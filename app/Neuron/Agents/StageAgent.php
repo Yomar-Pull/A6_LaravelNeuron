@@ -13,7 +13,7 @@ use App\Neuron\Tools\ReadFileTool;
 use App\Neuron\Tools\SearchFilesTool;
 use App\Neuron\Tools\StageCommandTool;
 use App\Neuron\Tools\StageNotCompletedTool;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
@@ -36,7 +36,7 @@ final class StageAgent extends BaseAgent
 
     public function __construct(
         AiProviders $aiProviders,
-        private readonly PlanCatalog $catalog,
+        private readonly UserCatalog $catalog,
     ) {
         parent::__construct($aiProviders);
         // El resultado se conserva hasta que RunStageJob confirma que lo guardó.

@@ -6,9 +6,9 @@ use App\Models\ExecutionStage;
 use App\Models\Repository;
 use App\Models\User;
 use App\Neuron\Exceptions\StageError;
+use App\Permissions\UserCatalog;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
-use App\Plans\PlanCatalog;
 use Illuminate\Support\Facades\Log;
 use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolOutput;
@@ -27,7 +27,7 @@ abstract class StageTool extends Tool
     public function __construct(
         protected readonly ExecutionStage $stage,
         protected readonly int $userId,
-        private readonly PlanCatalog $catalog,
+        private readonly UserCatalog $catalog,
     ) {}
 
     /**

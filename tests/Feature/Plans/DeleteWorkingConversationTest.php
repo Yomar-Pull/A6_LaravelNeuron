@@ -14,7 +14,7 @@ use App\Neuron\Agents\StageAgent;
 use App\Neuron\ConversationTurn;
 use App\Neuron\RunContext;
 use App\Neuron\StopSignal;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -119,7 +119,7 @@ class DeleteWorkingConversationTest extends TestCase
             ['id' => 'api', 'prompt' => 'Expón el endpoint', 'agent' => 'coder', 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']],
         ]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
 
         return ExecutionStage::query()->sole();

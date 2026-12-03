@@ -15,7 +15,7 @@ conversaciones, permisos y validación del plan). NeuronAI fijado en `4.1.29`. V
 
 | Rama | Qué cubre | Prueba |
 |---|---|---|
-| Heredado de A1 ✅ | Conversación ligada a usuario y tenant, login por token, permisos vigentes y validación del plan (T03, T04 de A1) | `AuthTest`, `ConversationTest`, `JsonErrorsTest`, `TenantAccessTest`, `PermissionSchemaTest`, `PlanCatalogTest`, `PlanValidatorTest`, `PlanRegistryTest` |
+| Heredado de A1 ✅ | Conversación ligada a usuario y tenant, login por token, permisos vigentes y validación del plan (T03, T04 de A1) | `AuthTest`, `ConversationTest`, `JsonErrorsTest`, `TenantAccessTest`, `PermissionSchemaTest`, `UserCatalogTest`, `PlanValidatorTest`, `PlanRegistryTest` |
 | `feature/base-neuron` ✅ | Turno de conversación con NeuronAI: historial por tenant y un turno a la vez | `ConversationMemoryTest` |
 | `feature/plan-aprobacion` ✅ | Herramienta `registrar_plan` con aprobación del usuario; un error de herramienta vuelve al modelo | `PlanApprovalTest` |
 | `feature/etapas-paralelo` ✅ | Las etapas del plan aprobado corren en workers, en paralelo cuando no dependen entre sí | `PlanExecutionTest` |
@@ -187,7 +187,7 @@ Los roles de A5: un rol tiene permisos (`permission_role`), agentes (`agent_role
 (`repository_user`); lo que puede en cada repositorio es la suma. Cada etapa declara `access`:
 `escribir` exige `repository.write`. Proponer exige `plan.create` y aprobar, `plan.approve`.
 
-El resto, igual que T04 de A1 ( `PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`, mismos
+El resto, igual que T04 de A1 (`UserCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`, mismos
 códigos de rechazo y huella). Cambia la herramienta:
 
 - **Herramienta `registrar_plan`** (`app/Neuron/Tools/ExecutionPlanTool.php`, antes
@@ -286,7 +286,7 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 | Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Api/MemoryController.php`, `app/Http/Resources/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
 | Contexto de la ejecución | `app/Neuron/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
-| Permisos vigentes y plan | `app/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
+| Permisos vigentes y plan | `app/Permissions/` (`UserCatalog`), `app/Plans/` (`PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
 | Ejecución del plan | `app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
 | Workers (paralelo por procesos) | Horizon: `config/horizon.php` (de fábrica), `app/Providers/HorizonServiceProvider.php` (panel solo en local); tags por tenant en `RunStageJob::tags()` |
 | Tiempo real por usuario | `app/Broadcasting/UserChannel.php`, `routes/channels.php`, `config/broadcasting.php`; autorización en `bootstrap/app.php` (`withBroadcasting`) |

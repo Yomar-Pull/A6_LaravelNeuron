@@ -8,7 +8,7 @@ use App\Enums\StageStatus;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\PlanProposal;
-use App\Plans\PermissionCatalog;
+use App\Permissions\PermissionCatalog;
 use App\Plans\PlanProposals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;

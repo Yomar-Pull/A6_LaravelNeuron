@@ -12,10 +12,10 @@ use App\Models\Role;
 use App\Models\User;
 use App\Neuron\RunContext;
 use App\Neuron\Tools\ExecutionPlanTool;
-use App\Plans\Catalog;
+use App\Permissions\Catalog;
+use App\Permissions\PermissionCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\Exceptions\PlanRejected;
-use App\Plans\PermissionCatalog;
-use App\Plans\PlanCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -83,7 +83,7 @@ class RoleAccessTest extends TestCase
 
         $this->assertSame(['api', 'docs', 'web'], $this->catalog()->repositorySlugs());
         $this->assertSame([], $this->rejections('web', 'revisor', 'leer'));
-        $this->assertSame([], app(PlanCatalog::class)->for($other->id)->repositorySlugs());
+        $this->assertSame([], app(UserCatalog::class)->for($other->id)->repositorySlugs());
     }
 
     public function test_a_role_of_one_repository_that_is_for_all_repositories_stays_in_that_one(): void
@@ -139,7 +139,7 @@ class RoleAccessTest extends TestCase
 
     private function catalog(): Catalog
     {
-        return app(PlanCatalog::class)->for($this->user->id);
+        return app(UserCatalog::class)->for($this->user->id);
     }
 
     /** @return array<string, mixed> */

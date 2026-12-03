@@ -15,7 +15,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\RunContext;
 use App\Neuron\Tools\StageCommandTool;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -472,7 +472,7 @@ class StageCommandToolTest extends TestCase
             ['id' => 'api', 'prompt' => 'Revisa el endpoint', 'agent' => $agent, 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']],
         ]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         if ($afterApproval !== null) {
             $afterApproval();
         }

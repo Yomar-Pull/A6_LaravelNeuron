@@ -5,9 +5,9 @@ namespace App\Neuron\Tools;
 use App\Enums\PlanStatus;
 use App\Models\User;
 use App\Neuron\RunContext;
-use App\Plans\Catalog;
+use App\Permissions\Catalog;
+use App\Permissions\UserCatalog;
 use App\Plans\Exceptions\PlanRejected;
-use App\Plans\PlanCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -36,7 +36,7 @@ final class ExecutionPlanTool extends Tool
     /** El usuario lo fija PHP al crear la herramienta, nunca el modelo. */
     public function __construct(
         private readonly RunContext $context,
-        private readonly PlanCatalog $catalog,
+        private readonly UserCatalog $catalog,
         private readonly PlanValidator $validator,
         private readonly PlanRegistry $registry,
         private readonly PlanExecution $execution,

@@ -2,9 +2,9 @@
 
 namespace Tests\Feature\Plans;
 
-use App\Plans\Catalog;
+use App\Permissions\Catalog;
+use App\Permissions\PermissionCatalog;
 use App\Plans\Exceptions\PlanRejected;
-use App\Plans\PermissionCatalog;
 use App\Plans\PlanValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;

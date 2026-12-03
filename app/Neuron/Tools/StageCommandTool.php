@@ -5,9 +5,9 @@ namespace App\Neuron\Tools;
 use App\Models\ExecutionStage;
 use App\Neuron\Exceptions\StageError;
 use App\Neuron\StopSignal;
+use App\Permissions\UserCatalog;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
-use App\Plans\PlanCatalog;
 use FilesystemIterator;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -56,7 +56,7 @@ final class StageCommandTool extends StageTool
     /** Los bytes de salida que recibe el modelo; el resto se descarta. */
     private readonly int $outputLimit;
 
-    public function __construct(ExecutionStage $stage, int $userId, PlanCatalog $catalog)
+    public function __construct(ExecutionStage $stage, int $userId, UserCatalog $catalog)
     {
         parent::__construct($stage, $userId, $catalog);
         ['allowed' => $this->commands, 'timeout' => $this->timeout, 'output_limit' => $this->outputLimit] = config('agent.commands');

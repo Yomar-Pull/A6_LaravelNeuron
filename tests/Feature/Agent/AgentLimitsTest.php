@@ -16,8 +16,8 @@ use App\Models\User;
 use App\Neuron\ConversationTurn;
 use App\Neuron\Exceptions\AgentLimitReached;
 use App\Neuron\RunContext;
-use App\Plans\PermissionCatalog;
-use App\Plans\PlanCatalog;
+use App\Permissions\PermissionCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -264,7 +264,7 @@ class AgentLimitsTest extends TestCase
     {
         $plan = ['pipelineId' => 'p', 'stages' => [['id' => 'a', 'prompt' => 'Revisa', 'agent' => 'coder', 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']]]];
         $context = RunContext::for($this->conversation);
-        $validation = app(PlanValidator::class)->validate($plan, app(PlanCatalog::class)->for($context->userId));
+        $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         app(PlanExecution::class)->start(app(PlanRegistry::class)->register($plan, $validation, $context));
     }
 

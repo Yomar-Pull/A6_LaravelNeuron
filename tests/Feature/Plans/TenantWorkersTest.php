@@ -14,8 +14,8 @@ use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\RunContext;
-use App\Plans\PermissionCatalog;
-use App\Plans\PlanCatalog;
+use App\Permissions\PermissionCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -177,7 +177,7 @@ class TenantWorkersTest extends TestCase
             foreach ($definition['stages'] as $stage) {
                 $this->keys[$stage['prompt']] = $key;
             }
-            $validation = app(PlanValidator::class)->validate($definition, app(PlanCatalog::class)->for($context->userId));
+            $validation = app(PlanValidator::class)->validate($definition, app(UserCatalog::class)->for($context->userId));
             app(PlanExecution::class)->start(app(PlanRegistry::class)->register($definition, $validation, $context));
         });
     }

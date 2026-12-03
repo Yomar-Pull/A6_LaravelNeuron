@@ -11,7 +11,7 @@ use App\Neuron\Tools\ExecutionPlanTool;
 use App\Neuron\Tools\ReadMemoryTool;
 use App\Neuron\Tools\SaveMemoryTool;
 use App\Neuron\Tools\SearchMemoryTool;
-use App\Plans\PlanCatalog;
+use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
@@ -27,7 +27,7 @@ final class ConversationAgent extends BaseAgent
 
     public function __construct(
         AiProviders $aiProviders,
-        private readonly PlanCatalog $catalog,
+        private readonly UserCatalog $catalog,
         private readonly PlanValidator $validator,
         private readonly PlanRegistry $registry,
         private readonly PlanExecution $execution,

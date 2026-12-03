@@ -3,9 +3,9 @@
 namespace App\Neuron\Tools;
 
 use App\Models\ExecutionStage;
+use App\Permissions\UserCatalog;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
-use App\Plans\PlanCatalog;
 use NeuronAI\Tools\PropertyType;
 use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Tools\ToolProperty;
@@ -23,7 +23,7 @@ final class ListFilesTool extends StageTool
     public function __construct(
         ExecutionStage $stage,
         int $userId,
-        PlanCatalog $catalog,
+        UserCatalog $catalog,
         private readonly int $limit,
     ) {
         parent::__construct($stage, $userId, $catalog);
