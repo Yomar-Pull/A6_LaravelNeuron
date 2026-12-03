@@ -21,6 +21,7 @@ use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -177,12 +178,55 @@ class PlanExecutionTest extends TestCase
         $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
         $model->assertCallCount(0);
     }
-    public function test_the_queue_does_not_hand_out_a_stage_again_while_it_is_running(): void
+    /** Una etapa de horas: la cola la entregó muchas veces mientras corría, y una entrega más la termina. */
+    public function test_a_stage_has_no_time_limit_and_its_repeated_deliveries_do_not_make_it_fail(): void
     {
-        $job = new RunStageJob('etapa');
+        config(['queue.default' => 'database']);
+        $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        $api = DB::connection('pgsql')->table('jobs')->orderBy('id')->first();
+        DB::connection('pgsql')->table('jobs')->where('id', $api->id)->update(['attempts' => 50]);
 
-        $this->assertSame(config('agent.lease_seconds'), $job->timeout);
-        $this->assertGreaterThan($job->timeout, config('queue.connections.redis.retry_after'));
+        $this->artisan('queue:work', ['connection' => 'database', '--once' => true])->assertSuccessful();
+
+        // La otra etapa queda en la cola, que es central: la tomaría otro test.
+        $this->artisan('queue:clear', ['connection' => 'database', '--force' => true]);
+        $this->assertSame(0, json_decode($api->payload, true)['timeout']);
+        $this->assertSame([StageStatus::Completed, 1], [$this->stage('api')->estado, $this->stage('api')->intentos]);
+    }
+    /** Su worker murió en cada intento, sin lanzar ningún error que la cola pueda contar. */
+    public function test_a_stage_that_keeps_killing_its_worker_stops_being_retried(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        $this->stage('api')->forceFill(['estado' => StageStatus::Running, 'intentos' => 10])->save();
+
+        $job = $this->jobFor('api')->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+
+        $job->assertFailed();
+        $model->assertCallCount(0);
+    }
+    public function test_a_stage_in_its_last_attempt_is_not_failed_while_another_worker_runs_it(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        $this->stage('api')->forceFill(['estado' => StageStatus::Running, 'intentos' => 10])->save();
+        $agent = app(StageAgent::class)->forStage($this->stage('api'));
+        $start = new AgentStartEvent([new UserMessage('Expón el endpoint')]);
+        $start->options->stream = true;
+        $running = $agent->events(ExecutionRequest::start($start, runId: $this->stage('api')->id));
+        // Otro worker ya la empezó y va por el primer trozo de la respuesta.
+        $running->current();
+
+        $job = $this->jobFor('api')->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+
+        $job->assertNotFailed();
+        $job->assertReleased();
+        $this->assertSame([StageStatus::Running, 10], [$this->stage('api')->estado, $this->stage('api')->intentos]);
     }
     public function test_a_retry_continues_the_same_run_of_the_stage_instead_of_starting_another(): void
     {

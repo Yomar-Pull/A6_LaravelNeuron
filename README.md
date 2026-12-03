@@ -258,9 +258,10 @@ sin clave, el chat responde 422 y la etapa falla sin llamar al modelo.
   reintento continúa la misma ejecución, y si el worker murió después de que el agente respondió,
   se toma ese resultado. Una ejecución tomada por un worker muerto se libera al vencer el lease
   (`AGENT_LEASE_SECONDS`, 600 s).
-- **Tiempos:** el timeout de `RunStageJob` es el lease (`AGENT_LEASE_SECONDS`) y manda sobre el del
-  supervisor; el `retry_after` de la cola es el lease más 60 s. Si fuera menor, la cola entregaría la
-  misma etapa a otro worker mientras la primera sigue corriendo. El lock de un turno dura
+- **Tiempos:** una etapa no tiene límite de tiempo (`RunStageJob`, `timeout = 0`): puede tardar horas, y
+  quien pidió el plan puede interrumpirla. La cola la vuelve a entregar cada lease más 60 s
+  (`retry_after`): si sigue corriendo, esa entrega espera sin gastar intentos; si su worker murió, la
+  retoma. Falla con 3 errores o al empezar 10 intentos sin terminar. El lock de un turno dura
   `AGENT_TURN_LOCK_SECONDS` (660).
 - **Quien pidió el plan:** cada etapa comprueba que el usuario y su tenant sigan activos antes de
   llamar al modelo con su clave; si no, falla sin reintentos y cancela las que esperaban.
@@ -369,7 +370,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 | `package.json` | En A1 compilaba Pi; en A6 se borró en `feature/revision-backend` |
 | `.env.example` | Variables del agente y de SQLite en lugar de `PI_*` y `BRIDGE_URL` |
 | `phpunit.xml` | Sin `PI_*` |
-| `config/queue.php` | Cola por defecto `redis` (Horizon); `retry_after` mayor que el timeout de la etapa |
+| `config/queue.php` | Cola por defecto `redis` (Horizon); `retry_after` es el lease más 60 s |
 | `bootstrap/app.php` (T02) | Además, `withBroadcasting` para autorizar los canales privados |
 | `.gitignore` | Sin `node-bridge/node_modules` |
 | `README.md` | Este archivo |

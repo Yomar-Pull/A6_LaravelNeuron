@@ -10,10 +10,12 @@ use App\Neuron\StageActivity;
 use App\Plans\PlanExecution;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\RunInFlightException;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
+use NeuronAI\Workflow\WorkflowRunSnapshot;
 use NeuronAI\Workflow\WorkflowStatus;
 use Throwable;
 
@@ -28,20 +30,19 @@ use Throwable;
 class RunStageJob implements ShouldQueue
 {
     use Queueable;
-    /** Los `release()` mientras otro worker tiene la etapa también cuentan como intentos. */
-    public int $tries = 10;
-    public int $maxExceptions = 3;
     /**
-     * Igual al lease de NeuronAI (`agent.lease_seconds`): si el job se corta, el reintento retoma la
-     * etapa cuando el lease vence. `retry_after` de la cola tiene que ser mayor.
+     * Sin límite de tiempo: una etapa puede tardar horas, y quien pidió el plan puede interrumpirla.
+     * La cola la vuelve a entregar cada `retry_after`, por si su worker murió.
      */
-    public int $timeout;
+    public int $timeout = 0;
+    /** Sin límite de entregas: si la etapa sigue corriendo, la entrega repetida solo espera. */
+    public int $tries = 0;
+    public int $maxExceptions = 3;
+    /** Una etapa que una y otra vez tumba a su worker no lanza excepciones: se deja de retomar. */
+    private const MAX_ATTEMPTS = 10;
     /** @var list<int> */
     public array $backoff = [10, 60];
-    public function __construct(public string $stageId)
-    {
-        $this->timeout = (int) config('agent.lease_seconds');
-    }
+    public function __construct(public string $stageId) {}
     /** En el dashboard de Horizon: filtrar por tenant o por etapa. @return list<string> */
     public function tags(): array
     {
@@ -60,6 +61,11 @@ class RunStageJob implements ShouldQueue
             // Sin la clave de quien pidió el plan, o si ya no está activo, no se llama al modelo en su
             // nombre: falla ya, sin reintentos.
             $this->fail($refused);
+
+            return;
+        }
+        if ($stage->intentos >= self::MAX_ATTEMPTS && self::isAbandoned($agent->inspect())) {
+            $this->fail(new MaxAttemptsExceededException('La etapa agotó sus intentos.'));
 
             return;
         }
@@ -111,13 +117,21 @@ class RunStageJob implements ShouldQueue
         $execution->complete($stage, (string) $state->getMessage()?->getContent());
         $agent->acknowledge($stage->getKey());
     }
+    /** Si nadie la está ejecutando y tampoco quedó un resultado por guardar. */
+    private static function isAbandoned(?WorkflowRunSnapshot $run): bool
+    {
+        return match ($run?->status) {
+            WorkflowStatus::Completed => false,
+            WorkflowStatus::Running => $run->leaseExpiresAt <= time(),
+            default => true,
+        };
+    }
     /** La cola síncrona no reintenta, y sin cola (una llamada directa) tampoco hay quien lo haga. */
     private function willRetry(ExecutionStage $stage): bool
     {
         return $this->job !== null
             && $this->job->getConnectionName() !== 'sync'
-            && $stage->intentos < $this->maxExceptions
-            && $this->attempts() < $this->tries;
+            && $stage->intentos < $this->maxExceptions;
     }
     /** Agotados los intentos: la etapa falla y las que esperaban por ella se cancelan. */
     public function failed(?Throwable $exception = null): void

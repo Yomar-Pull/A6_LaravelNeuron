@@ -42,8 +42,8 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION', env('DB_CONNECTION', 'pgsql')),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            // Mayor que el timeout de RunStageJob (el lease del agente): si no, la cola entrega la misma
-            // etapa a otro worker mientras la primera sigue corriendo.
+            // Cada cuánto se vuelve a entregar un trabajo sin terminar. Una etapa larga recibe entregas
+            // repetidas mientras corre, y no hacen nada (RunStageJob); si su worker murió, la retoman.
             'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', (int) env('AGENT_LEASE_SECONDS', 600) + 60),
             'after_commit' => false,
         ],
@@ -72,7 +72,7 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            // Mayor que el timeout de RunStageJob (el lease del agente), igual que en `database`.
+            // Igual que en `database`.
             'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', (int) env('AGENT_LEASE_SECONDS', 600) + 60),
             'block_for' => null,
             'after_commit' => false,
