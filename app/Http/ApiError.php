@@ -2,17 +2,17 @@
 
 namespace App\Http;
 
+use App\Neuron\Exceptions\AgentLimitReached;
+use App\Neuron\Exceptions\AgentTurnFailed;
+use App\Neuron\Exceptions\ConversationAwaitingApproval;
+use App\Neuron\Exceptions\ConversationBusyException;
+use App\Neuron\Exceptions\MissingAiKey;
+use App\Neuron\Exceptions\NoPendingApproval;
+use App\Neuron\Exceptions\NothingToResume;
+use App\Neuron\Exceptions\TurnStopped;
 use App\Plans\Exceptions\PlanNotApprovable;
 use App\Plans\Exceptions\PlanNotPending;
 use App\Plans\Exceptions\PlanNotRunning;
-use App\Services\Agent\AgentLimitReached;
-use App\Services\Agent\AgentTurnFailed;
-use App\Services\Agent\ConversationAwaitingApproval;
-use App\Services\Agent\ConversationBusyException;
-use App\Services\Agent\MissingAiKey;
-use App\Services\Agent\NoPendingApproval;
-use App\Services\Agent\NothingToResume;
-use App\Services\Agent\TurnStopped;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;

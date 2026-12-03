@@ -2,10 +2,9 @@
 
 namespace App\Plans;
 
-use App\Plans\Exceptions\PlanRejected;
-
 use App\Models\ExecutionPlan;
-use App\Services\Agent\RunContext;
+use App\Neuron\RunContext;
+use App\Plans\Exceptions\PlanRejected;
 
 /**
  * Guarda los planes aprobados, uno por `pipelineId` en cada conversación.

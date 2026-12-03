@@ -7,7 +7,7 @@ use App\Http\Resources\ConversationResource;
 use App\Models\AgentMessage;
 use App\Models\Conversation;
 use App\Models\PlanProposal;
-use App\Services\Agent\UnfinishedTurn;
+use App\Neuron\UnfinishedTurn;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;

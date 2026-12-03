@@ -190,7 +190,7 @@ Los roles de A5: un rol tiene permisos (`permission_role`), agentes (`agent_role
 El resto, igual que T04 de A1 ( `PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`, mismos
 códigos de rechazo y huella). Cambia la herramienta:
 
-- **Herramienta `registrar_plan`** (`app/Services/Agent/Tools/ExecutionPlanTool.php`, antes
+- **Herramienta `registrar_plan`** (`app/Neuron/Tools/ExecutionPlanTool.php`, antes
   `pi_durable_pipeline`): el esquema solo admite los agentes y repositorios del usuario. Si el plan es
   válido, NeuronAI pausa el turno (guardado en `ejecuciones_agente`) y pide aprobación; si no, el
   rechazo vuelve al modelo sin pasar por el usuario. Al aprobarlo se vuelve a leer el catálogo y a
@@ -215,7 +215,7 @@ códigos de rechazo y huella). Cambia la herramienta:
 - **Etapa no completada** (`StageNotCompletedTool`): el agente llama a `no_completada` con el motivo si no pudo
   hacer la tarea. La etapa queda fallida, sin reintentos, y las que dependen de ella se cancelan. Lo mismo si la
   carpeta del repositorio no está, sin depender del modelo.
-- **Límites del agente** (T08, `app/Services/Agent/AgentLimits.php`, `config/agent.php`): un rechazo vuelve
+- **Límites del agente** (T08, `app/Neuron/Middleware/AgentLimits.php`, `config/agent.php`): un rechazo vuelve
   al modelo para que corrija, pero se corta a los 3 por mensaje (4 por etapa), a los 2 si pide algo no
   permitido, o a los 10 pasos (20 por etapa). Se cuenta en el historial, así un reintento no lo reinicia;
   una etapa cortada no se reintenta.
@@ -226,7 +226,7 @@ códigos de rechazo y huella). Cambia la herramienta:
   `listar_archivos` y `buscar_texto`, con la misma autorización en cada llamada y solo dentro de las rutas de la
   etapa con los enlaces resueltos. No lee contraseñas, claves ni `.git` (`ProtectedFiles`, por nombre), binarios ni
   archivos enormes. El contenido nunca va al log ni a `eventos_etapa`.
-- **Comandos de la etapa** (T17, `app/Services/Agent/Tools/StageCommandTool.php`): el modelo elige un
+- **Comandos de la etapa** (T17, `app/Neuron/Tools/StageCommandTool.php`): el modelo elige un
   comando de la lista de su agente (`config/agent.php`, `commands.allowed`) y Laravel pone el programa y
   sus argumentos fijos. En cada llamada se vuelve a comprobar que quien pidió el plan siga activo y
   conserve el agente y el repositorio; si no, la etapa falla sin reintentos y sin ejecutar nada. Cada
@@ -278,14 +278,14 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 
 | Componente | Archivo |
 |---|---|
-| Agente de la conversación | `app/Services/Agent/ConversationAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
-| Agente de una etapa | `app/Services/Agent/StageAgent.php`; instrucciones en `resources/orquestador/instrucciones-etapa.md` |
-| Proveedor del modelo | `app/Services/Agent/AiProviders.php` (con la clave del usuario), `AnthropicProvider.php` (URL configurable) |
+| Agente de la conversación | `app/Neuron/Agents/ConversationAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
+| Agente de una etapa | `app/Neuron/Agents/StageAgent.php`; instrucciones en `resources/orquestador/instrucciones-etapa.md` |
+| Proveedor del modelo | `app/Neuron/Providers/AiProviders.php` (con la clave del usuario), `AnthropicProvider.php` (URL configurable) |
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
 | Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
-| Herramientas de Laravel | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Plans/Paths/RepositoryPaths.php` |
+| Herramientas de Laravel | `app/Neuron/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Plans/Paths/RepositoryPaths.php` |
 | Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Api/MemoryController.php`, `app/Http/Resources/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
-| Contexto de la ejecución | `app/Services/Agent/RunContext.php` |
+| Contexto de la ejecución | `app/Neuron/RunContext.php` |
 | Historial y estado de NeuronAI | `app/Models/AgentMessage.php` (`mensajes_agente`), `AgentRun.php` (`ejecuciones_agente`); `app/Observers/ConversationObserver.php` borra el historial con la conversación |
 | Permisos vigentes y plan | `app/Plans/` (`PlanCatalog`, `PlanValidator`, `PathRules`, `PlanRegistry`); modelos `Role`, `Agent`, `Repository`, `Permission`, `ExecutionPlan` (heredado de A1) |
 | Ejecución del plan | `app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php` |
@@ -294,7 +294,7 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 | Entorno | `compose.yaml` (API, Horizon, scheduler, PostgreSQL, Redis), `docker/php/Dockerfile`, `docker/pgsql/init.sql` |
 | Tenancy | `config/tenancy.php`, `app/Providers/TenancyServiceProvider.php`, `app/Models/Tenant.php`, `database/migrations/tenant/`, `database/seeders/TenantDatabaseSeeder.php`, `app/Http/Middleware/EnsureActiveAccount.php` |
 | API | `routes/api.php`, `app/Http/Controllers/Api/`, `app/Http/Resources/` |
-| Errores de la API | `app/Http/ApiError.php`, `bootstrap/app.php`; excepciones en `app/Services/Agent/` (`AgentTurnFailed`, `MissingAiKey`, `ConversationBusyException`, `ConversationAwaitingApproval`, `NoPendingApproval`) |
+| Errores de la API | `app/Http/ApiError.php`, `bootstrap/app.php`; excepciones en `app/Neuron/Exceptions/` y `app/Plans/Exceptions/` (`AgentTurnFailed`, `MissingAiKey`, `ConversationBusyException`, `ConversationAwaitingApproval`, `NoPendingApproval`) |
 
 ## Diferencias con A1
 
@@ -314,15 +314,15 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 
 | En A1 | En A6 |
 |---|---|
-| `app/Services/Pi/PiRunner.php`, `PiRunResult.php` | `app/Services/Agent/ConversationTurn.php`, `TurnResult.php` |
+| `app/Services/Pi/PiRunner.php`, `PiRunResult.php` | `app/Neuron/ConversationTurn.php`, `TurnResult.php` |
 | `app/Services/Pi/V8JsEngine.php`, `EventLoop.php`, `HostBridge.php`, `resources/pi/` | No existen: NeuronAI corre en PHP |
 | `app/Contracts/PiTool.php`, `app/Services/Pi/ToolRegistry.php` | Herramientas de NeuronAI que registra `ConversationAgent` |
-| `app/Services/Pi/Tools/ExecutionPlanTool.php` (`pi_durable_pipeline`) | `app/Services/Agent/Tools/ExecutionPlanTool.php` (`registrar_plan`, con aprobación) |
-| `app/Services/Pi/RunContext.php` | `app/Services/Agent/RunContext.php` |
-| `app/Services/Pi/PiRuntimeException.php` | `app/Services/Agent/AgentTurnFailed.php` |
+| `app/Services/Pi/Tools/ExecutionPlanTool.php` (`pi_durable_pipeline`) | `app/Neuron/Tools/ExecutionPlanTool.php` (`registrar_plan`, con aprobación) |
+| `app/Services/Pi/RunContext.php` | `app/Neuron/RunContext.php` |
+| `app/Services/Pi/PiRuntimeException.php` | `app/Neuron/Exceptions/AgentTurnFailed.php` |
 | `app/Providers/PiServiceProvider.php` | `app/Providers/AgentServiceProvider.php` |
 | `config/pi.php` | `config/agent.php` |
-| `app/Contracts/ProviderCredentials.php`, `app/Services/Pi/AuthFileCredentials.php` (`auth.json`) | `app/Models/AiKey.php`, `app/Services/Agent/AiProviders.php` (clave por usuario en la base) |
+| `app/Contracts/ProviderCredentials.php`, `app/Services/Pi/AuthFileCredentials.php` (`auth.json`) | `app/Models/AiKey.php`, `app/Neuron/Providers/AiProviders.php` (clave por usuario en la base) |
 | `app/Services/Bridge/*`, `node-bridge/`, `resources/bridge/`, `config/bridge.php` | No existen: `AnthropicProvider` llama al modelo directamente |
 | `compose.yaml`, `docker/php/` (PHP 8.5 + V8Js, servicio Node) | `compose.yaml`, `docker/php/` (PHP 8.4 + phpredis; API, Horizon, scheduler, Redis) |
 | `tests/Support/ScriptedModel.php`, `FakeBridgeTransport.php`, `FakeCredentials.php` | `FakeAIProvider` de NeuronAI (`TestCase::fakeModel`), `tests/Support/fake-anthropic.php` |
@@ -358,7 +358,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 | `app/Http/Controllers/Api/ConversationMessageController.php` | Usa `ConversationTurn`; responde `aprobacionesPendientes` en lugar de `estado` y `motivo` |
 | `app/Models/Conversation.php` | `#[ObservedBy(ConversationObserver::class)]`: borrar la conversación borra el historial del agente |
 | `app/Models/ExecutionPlan.php` | Cast `estado` → `PlanStatus` y relación `stages()`: el plan ahora se ejecuta |
-| `app/Plans/PlanRegistry.php` | `RunContext` viene de `App\Services\Agent` |
+| `app/Plans/PlanRegistry.php` | `RunContext` viene de `App\Neuron` |
 | `config/database.php` | SQLite con `busy_timeout`, WAL e `IMMEDIATE` para varios workers |
 | `database/migrations/…_create_conversaciones_table.php` | Sin `pi_conversacion_id`: el historial vive en `mensajes_agente` |
 | `resources/orquestador/herramienta-plan.json` | `pi_durable_pipeline` → `registrar_plan`; la tarea es la que recibe la etapa |
@@ -377,7 +377,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 
 ### Nuevos en A6 (53)
 
-- **Agente:** `app/Services/Agent/` (14 archivos: agentes, turno, proveedores, `RunContext`, excepciones, `Tools/`), `app/Providers/AgentServiceProvider.php`, `config/agent.php`
+- **Agente:** `app/Neuron/` (14 archivos: agentes, turno, proveedores, `RunContext`, excepciones, `Tools/`), `app/Providers/AgentServiceProvider.php`, `config/agent.php`
 - **Ejecución del plan:** `app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php`, `resources/orquestador/instrucciones-etapa.md`
 - **Historial de NeuronAI:** `app/Models/AgentMessage.php`, `AgentRun.php`, `app/Observers/ConversationObserver.php`
 - **Clave de IA:** `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php`
@@ -398,7 +398,7 @@ Pi y V8Js (`app/Services/Pi/`, `resources/pi/`, `config/pi.php`), el bridge (`ap
 En `feature/colas-tenant`:
 
 - **Se quitó Amp:** `app/Console/Commands/WorkQueueAsync.php` (`queue:work-async`),
-  `app/Services/Agent/Tools/NonBlockingBashTool.php`, el cliente `AmpHttpClient`, sus tests
+  `app/Neuron/Tools/NonBlockingBashTool.php`, el cliente `AmpHttpClient`, sus tests
   (`AsyncAgentsTest`, `NonBlockingCommandsTest`, `AsyncWorkerTest`, `fake-anthropic-async.php`) y los
   paquetes `amphp/*`. `app/Tenancy/TenantContext.php` vuelve a ser **idéntico al de A1** (sin fibers).
 - **Nuevos:** `compose.yaml`, `docker/php/Dockerfile`, `config/horizon.php`,

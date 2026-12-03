@@ -3,9 +3,9 @@
 namespace Tests\Feature\Agent;
 
 use App\Models\AiProvider;
-use App\Services\Agent\AnthropicProvider;
-use App\Services\Agent\GeminiProvider;
-use App\Services\Agent\ProviderFactory;
+use App\Neuron\Providers\AnthropicProvider;
+use App\Neuron\Providers\GeminiProvider;
+use App\Neuron\Providers\ProviderFactory;
 use LogicException;
 use NeuronAI\Providers\Alibaba\DashScopeOpenAI;
 use NeuronAI\Providers\Cohere\Cohere;

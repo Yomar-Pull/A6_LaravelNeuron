@@ -9,7 +9,7 @@ use App\Models\Memory;
 use App\Models\PlanProposal;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Services\Agent\ConversationAgent;
+use App\Neuron\Agents\ConversationAgent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;

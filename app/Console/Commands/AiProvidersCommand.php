@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\AiProvider;
-use App\Services\Agent\ProviderFactory;
+use App\Neuron\Providers\ProviderFactory;
 use Illuminate\Console\Command;
 
 /**
