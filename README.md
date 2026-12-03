@@ -424,7 +424,7 @@ En `feature/tenancy-stancl`:
 
 | Tema | Qué falta |
 |---|---|
-| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Falta montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05) y cortar un comando en curso al vencer el plazo de la etapa (T21); al interrumpir el plan ya se corta |
+| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Falta montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05). Un comando en curso se corta al interrumpir el plan |
 | Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |
 | Memoria entre conversaciones automática (T14) | Memoria semántica de NeuronAI: elegir modelo de embeddings y almacén de vectores (Qdrant) |

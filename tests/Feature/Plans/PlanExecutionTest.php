@@ -21,6 +21,7 @@ use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use NeuronAI\Agent\Events\AgentStartEvent;
@@ -272,6 +273,50 @@ class PlanExecutionTest extends TestCase
         $model->assertCallCount(1);
         $this->assertSame([StageStatus::Completed, 'API lista'], [$this->stage('api')->estado, $this->stage('api')->respuesta]);
         $this->assertSame(0, AgentRun::query()->count());
+    }
+    /** La cola vuelve a entregar la etapa mientras su worker guarda el resultado: los dos intentan cerrarla. */
+    public function test_two_deliveries_that_close_the_same_stage_do_not_conflict(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        $first = app(StageAgent::class)->forStage($this->stage('api'));
+        $first->run(ExecutionRequest::start(new AgentStartEvent([new UserMessage('Expón el endpoint')]), runId: $this->stage('api')->id));
+        // Justo después de que la segunda la guarda, la primera la cierra.
+        $closed = false;
+        DB::listen(function (QueryExecuted $query) use ($first, &$closed) {
+            if (! $closed && str_starts_with($query->sql, 'update "etapas_ejecucion"') && in_array(StageStatus::Completed->value, $query->bindings, true)) {
+                $closed = true;
+                $first->acknowledge($this->stage('api')->id);
+            }
+        });
+
+        $this->runStage('api');
+
+        $this->assertTrue($closed);
+        $model->assertCallCount(1);
+        $this->assertSame([StageStatus::Completed, 'API lista'], [$this->stage('api')->estado, $this->stage('api')->respuesta]);
+        $this->assertSame(0, AgentRun::query()->count());
+    }
+    /** Quien pidió el plan quita su clave a mitad: la entrega repetida no hace fallar lo que sigue corriendo. */
+    public function test_a_repeated_delivery_does_not_fail_a_running_stage_whose_key_was_removed(): void
+    {
+        Queue::fake();
+        $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        $this->stage('api')->forceFill(['estado' => StageStatus::Running, 'intentos' => 1])->save();
+        $start = new AgentStartEvent([new UserMessage('Expón el endpoint')]);
+        $start->options->stream = true;
+        $running = app(StageAgent::class)->forStage($this->stage('api'))->events(ExecutionRequest::start($start, runId: $this->stage('api')->id));
+        $running->current();
+        AiKey::query()->delete();
+
+        $job = $this->jobFor('api')->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+
+        $job->assertNotFailed();
+        $job->assertReleased();
+        $this->assertSame([StageStatus::Running, 1], [$this->stage('api')->estado, $this->stage('api')->intentos]);
     }
     public function test_a_repeated_delivery_of_a_finished_stage_does_nothing(): void
     {

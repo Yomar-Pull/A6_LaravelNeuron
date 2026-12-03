@@ -8,14 +8,16 @@ use App\Neuron\Agents\StageAgent;
 use App\Neuron\Exceptions\StageStopped;
 use App\Neuron\StageActivity;
 use App\Plans\PlanExecution;
+use Closure;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\MaxAttemptsExceededException;
+use NeuronAI\Agent\AgentState;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\RunInFlightException;
+use NeuronAI\Exceptions\WorkflowRefusedException;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
-use NeuronAI\Workflow\WorkflowRunSnapshot;
 use NeuronAI\Workflow\WorkflowStatus;
 use Throwable;
 
@@ -55,6 +57,13 @@ class RunStageJob implements ShouldQueue
         if ($stage === null || $stage->estado->isFinished()) {
             return;
         }
+        // Una entrega repetida de una etapa que sigue corriendo: se vuelve a mirar cuando venza su reserva.
+        $run = $agents->for($stage->getKey())->inspect();
+        if ($run?->status === WorkflowStatus::Running && $run->leaseExpiresAt > time()) {
+            $this->release($run->leaseExpiresAt - time());
+
+            return;
+        }
         try {
             $agent = $agents->forStage($stage);
         } catch (StageStopped $refused) {
@@ -64,12 +73,21 @@ class RunStageJob implements ShouldQueue
 
             return;
         }
-        if ($stage->intentos >= self::MAX_ATTEMPTS && self::isAbandoned($agent->inspect())) {
+        if ($run?->status === WorkflowStatus::Completed) {
+            // El agente terminó, pero su worker murió antes de guardarlo o lo está guardando ahora mismo: se
+            // toma ese resultado sin volver a llamar al modelo.
+            if ($stage->estado === StageStatus::Running || $execution->begin($stage)) {
+                $this->save($agent, $stage, $execution, fn () => $agent->run(ExecutionRequest::resume(expectedRunId: $run->runId)));
+            }
+
+            return;
+        }
+        if ($stage->intentos >= self::MAX_ATTEMPTS) {
             $this->fail(new MaxAttemptsExceededException('La etapa agotó sus intentos.'));
 
             return;
         }
-        // Pudo cancelarse desde que se leyó: no se llama al modelo.
+        // Pudo cancelarse o terminar desde que se leyó: no se llama al modelo.
         if (! $execution->begin($stage)) {
             return;
         }
@@ -83,15 +101,11 @@ class RunStageJob implements ShouldQueue
                 recoverFailed: true,
             )));
         } catch (RunInFlightException $running) {
-            if ($running->status !== WorkflowStatus::Completed) {
-                // Otro worker la ejecuta, o murió y su lease todavía no vence: se vuelve a intentar al vencer.
-                $execution->undoAttempt($stage);
-                $this->release(max(1, ($running->leaseExpiresAt ?? time() + 60) - time()));
+            // Otro worker la tomó en este instante.
+            $execution->undoAttempt($stage);
+            $this->release(max(1, ($running->leaseExpiresAt ?? time() + 60) - time()));
 
-                return;
-            }
-            // El agente terminó, pero el worker murió antes de guardarlo: se toma ese resultado sin volver a llamar al modelo.
-            $state = $agent->run(ExecutionRequest::resume(expectedRunId: $running->runId));
+            return;
         } catch (Throwable $exception) {
             // Interrumpieron el plan y la llamada al modelo o el comando se cortó a propósito: no es un
             // fallo ni se reintenta. La etapa no se va a retomar, así que NeuronAI suelta lo que guardó para eso.
@@ -114,17 +128,24 @@ class RunStageJob implements ShouldQueue
 
             throw $exception;
         }
-        $execution->complete($stage, (string) $state->getMessage()?->getContent());
-        $agent->acknowledge($stage->getKey());
+        $this->save($agent, $stage, $execution, fn () => $state);
     }
-    /** Si nadie la está ejecutando y tampoco quedó un resultado por guardar. */
-    private static function isAbandoned(?WorkflowRunSnapshot $run): bool
+    /**
+     * Guarda el resultado y deja que NeuronAI lo suelte. Dos entregas pueden hacerlo a la vez: se guarda una
+     * sola vez, y la que llega segunda no encuentra nada que soltar.
+     *
+     * @param  Closure(): AgentState  $result
+     */
+    private function save(StageAgent $agent, ExecutionStage $stage, PlanExecution $execution, Closure $result): void
     {
-        return match ($run?->status) {
-            WorkflowStatus::Completed => false,
-            WorkflowStatus::Running => $run->leaseExpiresAt <= time(),
-            default => true,
-        };
+        try {
+            $execution->complete($stage, (string) $result()->getMessage()?->getContent());
+            $agent->acknowledge($stage->getKey());
+        } catch (WorkflowRefusedException $refused) {
+            if ($stage->fresh()?->estado->isFinished() === false) {
+                throw $refused;
+            }
+        }
     }
     /** La cola síncrona no reintenta, y sin cola (una llamada directa) tampoco hay quien lo haga. */
     private function willRetry(ExecutionStage $stage): bool
