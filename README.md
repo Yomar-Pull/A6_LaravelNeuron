@@ -276,6 +276,9 @@ puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, 
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
 paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 · Memoria del usuario`.
 
+La carpeta `13 · Q09 · Interrumpir un plan` usa un modelo falso (`postman/modelo-falso.php`): no gasta
+dinero. Su descripción dice cómo arrancarlo.
+
 ## Componentes del diagrama → archivos
 
 | Componente | Archivo |
