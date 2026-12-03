@@ -91,12 +91,13 @@ class ParallelWorkersTest extends TestCase
         $this->assertSame(['completado', 'completado'], ExecutionPlan::query()->orderBy('pipeline_id')->pluck('estado')->map->value->all());
     }
     /**
-     * Un solo worker y un modelo que tarda 8 s: al interrumpir el plan, la llamada se corta y el worker
-     * toma la etapa de otro plan sin esperar esos 8 s.
+     * Un solo worker y un modelo que escribe una palabra cada 3 s (12 s la respuesta entera): al
+     * interrumpir el plan, la llamada se corta en la palabra siguiente y el worker toma la etapa de otro
+     * plan sin esperar el resto. NeuronAI detiene entre un evento y otro del modelo, no mientras calla.
      */
-    public function test_interrupting_a_plan_frees_its_worker_without_waiting_for_the_model(): void
+    public function test_interrupting_a_plan_frees_its_worker_without_waiting_for_the_whole_answer(): void
     {
-        $this->startWorkers(1, modelSeconds: 8);
+        $this->startWorkers(1, modelSeconds: 3, wordByWord: true);
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
         $conversation = Conversation::factory()->for($luis)->create();
@@ -108,7 +109,7 @@ class ParallelWorkersTest extends TestCase
         app(PlanExecution::class)->cancel($interrupted);
         $this->startPlan($conversation, 'plan-b', ['b1' => 'api']);
 
-        $this->waitUntil(fn () => ExecutionStage::query()->where('etapa_id', 'b1')->where('estado', StageStatus::Running)->exists(), 4);
+        $this->waitUntil(fn () => ExecutionStage::query()->where('etapa_id', 'b1')->where('estado', StageStatus::Running)->exists(), 7);
         $stage = ExecutionStage::query()->where('etapa_id', 'a1')->firstOrFail();
         $this->assertSame([StageStatus::Cancelled, 1, null, null], [$stage->estado, $stage->intentos, $stage->respuesta, $stage->error]);
         // El corte no cuenta como un job fallido.
@@ -150,12 +151,13 @@ class ParallelWorkersTest extends TestCase
      * Cada worker con su propio servidor falso: `php -S` atiende una petición a la vez, y con
      * PHP_CLI_SERVER_WORKERS sus hijos quedan huérfanos al detenerlo.
      */
-    private function startWorkers(int $count, int $modelSeconds = self::MODEL_SECONDS): void
+    private function startWorkers(int $count, int $modelSeconds = self::MODEL_SECONDS, bool $wordByWord = false): void
     {
         foreach (range(1, $count) as $worker) {
             $port = self::freePort();
             $this->start(['php', '-S', "127.0.0.1:{$port}", base_path('tests/Support/fake-anthropic.php')], [
                 'FAKE_ANTHROPIC_DELAY' => (string) $modelSeconds,
+                ...($wordByWord ? ['FAKE_ANTHROPIC_WORDS' => '1'] : []),
             ]);
             $this->start(['php', 'artisan', 'queue:work', 'redis', '--sleep=1', '--max-time=120', "--name=prueba-{$worker}"], [
                 ...$this->env,

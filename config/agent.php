@@ -135,7 +135,9 @@ return [
         'stage' => ['steps' => 40, 'rejections' => 4, 'unauthorized' => 2],
     ],
 
-    // Un stream que pasa este tiempo sin recibir nada se corta y se prueba la clave siguiente.
+    // Una llamada al modelo que pasa este tiempo (más un par de segundos) sin recibir nada se corta (curl) y se prueba la clave
+    // siguiente. Hoy todas las llamadas son en streaming; una sin streaming no recibe nada hasta el final,
+    // así que tendría que durar menos que esto.
     'silence_seconds' => (int) env('AGENT_SILENCE_SECONDS', 30),
 
     'lease_seconds' => (int) env('AGENT_LEASE_SECONDS', 600),

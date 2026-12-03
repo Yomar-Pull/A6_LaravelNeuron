@@ -5,7 +5,7 @@ namespace Tests\Feature\Api;
 use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\User;
-use App\Neuron\Providers\AiHttpClient;
+use App\Neuron\Providers\AiProviders;
 use App\Neuron\Providers\ThinkingTags;
 use App\Neuron\TurnStops;
 use Illuminate\Testing\TestResponse;
@@ -113,23 +113,21 @@ class FrontendChatProgressTest extends TestCase
     }
 
     /** Un servidor que acepta la conexión y nunca responde, como el Gemini que se quedó colgado. */
-    public function test_a_silent_model_is_cut_and_a_stop_is_heard_while_waiting(): void
+    public function test_a_silent_model_is_cut(): void
     {
         $server = stream_socket_server('tcp://127.0.0.1:0');
-        $url = 'http://'.stream_socket_get_name($server, false);
-        $elapsed = function (AiHttpClient $client) use ($url): float {
-            $started = microtime(true);
-            try {
-                $client->stream(HttpRequest::post($url));
-                $this->fail('La llamada debía cortarse.');
-            } catch (HttpException) {
-                return microtime(true) - $started;
-            }
-        };
+        config(['agent.silence_seconds' => 2]);
+        $started = microtime(true);
 
-        $this->assertEqualsWithDelta(2, $elapsed(new AiHttpClient(2)), 1.8);
-        $this->assertLessThan(4, $elapsed(new AiHttpClient(60, fn () => true)));
-        fclose($server);
+        try {
+            AiProviders::httpClient()->stream(HttpRequest::post('http://'.stream_socket_get_name($server, false)));
+            $this->fail('La llamada debía cortarse.');
+        } catch (HttpException) {
+            // curl mide la velocidad una vez por segundo: corta un poco después del tiempo configurado.
+            $this->assertEqualsWithDelta(4, microtime(true) - $started, 3);
+        } finally {
+            fclose($server);
+        }
     }
 
     private function chat(string $message, ?string $conversationId = null): TestResponse

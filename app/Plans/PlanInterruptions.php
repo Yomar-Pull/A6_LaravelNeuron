@@ -6,8 +6,9 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * El aviso de que un plan fue interrumpido, para las etapas que están corriendo en otros procesos. Cada
- * una lo mira dos veces por segundo mientras espera al modelo o a un comando: por eso va en el caché
- * (Redis) y no es una consulta a la base. La base sigue siendo la verdad: RunStageJob confirma ahí que la
+ * una lo mira antes de leer cada evento del modelo y dos veces por segundo mientras corre un comando: por
+ * eso va en el caché (Redis) y no es una consulta a la base. Mientras el modelo calla no se mira: la etapa
+ * se detiene cuando llega su siguiente evento. La base sigue siendo la verdad: RunStageJob confirma ahí que la
  * etapa quedó cancelada.
  */
 final class PlanInterruptions

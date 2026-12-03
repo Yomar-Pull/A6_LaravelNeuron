@@ -6,6 +6,9 @@ use App\Models\AiKey;
 use App\Neuron\Exceptions\MissingAiKey;
 use Closure;
 use Illuminate\Contracts\Container\Container;
+use NeuronAI\HttpClient\Curl\CurlHttpClient;
+use NeuronAI\HttpClient\HttpClientInterface;
+use NeuronAI\HttpClient\StoppableHttpClient;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
@@ -36,6 +39,22 @@ final readonly class AiProviders
             $shouldStop,
         );
 
-        return $provider->setHttpClient(new AiHttpClient(config('agent.silence_seconds'), $shouldStop));
+        return $provider->setHttpClient(self::httpClient($shouldStop));
+    }
+
+    /**
+     * El cliente HTTP de NeuronAI para llamar al modelo:
+     * - StoppableHttpClient detiene la respuesta entre un evento y otro, y lo escrito hasta ahí queda
+     *   guardado como respuesta. Antes de la primera palabra no hay qué guardar: la llamada falla.
+     * - curl corta una llamada que pasa `agent.silence_seconds` sin recibir nada (un modelo colgado).
+     *
+     * @param  (Closure(): bool)|null  $shouldStop
+     */
+    public static function httpClient(?Closure $shouldStop = null): HttpClientInterface
+    {
+        return new StoppableHttpClient(
+            new CurlHttpClient(curlOptions: [CURLOPT_LOW_SPEED_LIMIT => 1, CURLOPT_LOW_SPEED_TIME => (int) config('agent.silence_seconds')]),
+            $shouldStop ?? static fn (): bool => false,
+        );
     }
 }

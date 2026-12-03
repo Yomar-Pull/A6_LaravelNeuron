@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\User;
 use App\Neuron\ConversationTurn;
 use App\Neuron\TurnResult;
+use App\Neuron\TurnStops;
 use Laravel\Passport\Passport;
 use Symfony\Component\Process\Process;
 use Tests\Concerns\InteractsWithTenants;
@@ -100,6 +101,23 @@ class ProviderSwitchTest extends TestCase
         $this->assertSame(['coder'], $tool['function']['parameters']['properties']['stages']['items']['properties']['agent']['enum']);
         $this->assertEqualsCanonicalizing(['api', 'web'], $tool['function']['parameters']['properties']['stages']['items']['properties']['repository']['enum']);
     }
+    public function test_a_reply_stopped_halfway_keeps_what_was_written(): void
+    {
+        $this->startServer(openAiMode: 'partes');
+        $this->key('openai_compatible', 'sk-openai-clave-de-luis-0000', "http://127.0.0.1:{$this->port}/v1");
+        $events = app(ConversationTurn::class)->stream($this->conversation, 'Cuenta hasta tres');
+
+        $seen = '';
+        foreach ($events as [$name, $data]) {
+            $seen .= $name === 'delta' ? $data['text'] : '';
+            // El usuario pulsa detener apenas ve la primera palabra.
+            TurnStops::request($this->conversation->id);
+        }
+
+        $this->assertSame(['Uno ', 'Uno '], [$seen, $events->getReturn()->answer]);
+        $this->assertSame('Uno ', $this->getJson("/api/conversations/{$this->conversation->id}/messages")->json('data.1.content'));
+    }
+
     private function send(string $message): TurnResult
     {
         $events = app(ConversationTurn::class)->stream($this->conversation, $message);

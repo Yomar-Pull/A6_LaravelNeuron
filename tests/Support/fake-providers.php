@@ -7,7 +7,8 @@
  *
  * - Anthropic: la primera llamada propone el plan de FAKE_PLAN con `registrar_plan`; las demás responden 503.
  * - OpenAI: guarda cada pedido en FAKE_OPENAI_LOG (una línea JSON por pedido). Con FAKE_OPENAI_MODE=plan
- *   propone el plan con una llamada a herramienta; si no, responde con texto.
+ *   propone el plan con una llamada a herramienta; con `partes` responde «Uno dos tres» en tres eventos;
+ *   si no, responde con texto.
  */
 
 $body = (string) file_get_contents('php://input');
@@ -58,6 +59,16 @@ if (str_ends_with($path, '/chat/completions')) {
             'function' => ['name' => 'registrar_plan', 'arguments' => json_encode($plan)],
         ]]]
         : ['role' => 'assistant', 'content' => 'Respuesta de OpenAI'];
+    if ($stream && getenv('FAKE_OPENAI_MODE') === 'partes') {
+        header('Content-Type: text/event-stream');
+        foreach (['Uno ', 'dos ', 'tres'] as $part) {
+            $sse(['id' => 'chatcmpl-fake', 'choices' => [['index' => 0, 'delta' => ['role' => 'assistant', 'content' => $part], 'finish_reason' => null]]]);
+        }
+        $sse(['id' => 'chatcmpl-fake', 'choices' => [['index' => 0, 'delta' => new stdClass, 'finish_reason' => 'stop']]]);
+        echo "data: [DONE]\n\n";
+
+        return;
+    }
     if ($stream) {
         header('Content-Type: text/event-stream');
         if (isset($message['tool_calls'])) {
