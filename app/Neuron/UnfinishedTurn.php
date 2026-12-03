@@ -4,10 +4,10 @@ namespace App\Neuron;
 
 use App\Models\AgentRun;
 use App\Models\Conversation;
-use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Workflow\Persistence\EloquentPersistence;
+use NeuronAI\Workflow\WorkflowEngine;
 use NeuronAI\Workflow\WorkflowRunSnapshot;
 use NeuronAI\Workflow\WorkflowStatus;
 
@@ -19,10 +19,8 @@ final class UnfinishedTurn
 {
     public static function of(Conversation $conversation): ?WorkflowRunSnapshot
     {
-        $run = Agent::make()
-            ->setThreadId($conversation->getKey())
-            ->setPersistence(new EloquentPersistence(AgentRun::class))
-            ->inspect();
+        // El motor de NeuronAI lee la ejecución guardada sin armar ningún agente.
+        $run = (new WorkflowEngine(new EloquentPersistence(AgentRun::class)))->inspect($conversation->getKey());
 
         return $run !== null && self::canContinue($run) ? $run : null;
     }
