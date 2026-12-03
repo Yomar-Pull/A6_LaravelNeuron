@@ -49,9 +49,9 @@ class RunStageJob implements ShouldQueue
     }
     public function handle(StageAgent $agents, PlanExecution $execution, StageActivity $activity): void
     {
-        $stage = ExecutionStage::query()->findOrFail($this->stageId);
-        // Una entrega repetida de una etapa que ya terminó no hace nada.
-        if ($stage->estado->isFinished()) {
+        $stage = ExecutionStage::query()->find($this->stageId);
+        // Borraron su conversación, o es una entrega repetida de una etapa que ya terminó: no hace nada.
+        if ($stage === null || $stage->estado->isFinished()) {
             return;
         }
         try {
@@ -89,7 +89,9 @@ class RunStageJob implements ShouldQueue
         } catch (Throwable $exception) {
             // Interrumpieron el plan y la llamada al modelo o el comando se cortó a propósito: no es un
             // fallo ni se reintenta. La etapa no se va a retomar, así que NeuronAI suelta lo que guardó para eso.
-            if ($stage->refresh()->estado === StageStatus::Cancelled) {
+            // Tampoco si borraron su conversación.
+            $now = $stage->fresh()?->estado;
+            if ($now === null || $now === StageStatus::Cancelled) {
                 $agent->abandon($stage->getKey());
 
                 return;

@@ -51,6 +51,12 @@ use Throwable;
 final readonly class ConversationTurn
 {
     public function __construct(private ConversationAgent $agents, private PlanProposals $proposals, private int $lockSeconds) {}
+    /** El lock de la conversación: quien lo tiene es el único que trabaja en ella. */
+    public static function lock(Conversation $conversation, int $seconds): Lock
+    {
+        return Cache::lock("agente.conversacion.{$conversation->getKey()}", $seconds);
+    }
+
     /**
      * La respuesta llega por partes mientras el modelo la escribe; el generador devuelve el TurnResult
      * al terminar.
@@ -271,7 +277,7 @@ final readonly class ConversationTurn
      */
     private function acquire(Conversation $conversation): array
     {
-        $lock = Cache::lock("agente.conversacion.{$conversation->getKey()}", $this->lockSeconds);
+        $lock = self::lock($conversation, $this->lockSeconds);
         if (! $lock->get()) {
             throw ConversationError::busy();
         }

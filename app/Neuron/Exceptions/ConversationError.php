@@ -14,6 +14,12 @@ final class ConversationError extends ExpectedError
         return new self(409, 'CONVERSATION_BUSY', 'La conversación todavía está respondiendo el mensaje anterior.');
     }
 
+    /** Se pidió borrarla, pero su respuesta o una etapa todavía no se detuvo. */
+    public static function stillStopping(): self
+    {
+        return new self(409, 'CONVERSATION_BUSY', 'La conversación todavía se está deteniendo. Intenta borrarla otra vez en unos segundos.');
+    }
+
     /** Está en pausa hasta que el usuario decida un plan: un mensaje nuevo no empieza otro turno. */
     public static function awaitingApproval(): self
     {

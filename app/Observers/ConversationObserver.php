@@ -16,10 +16,7 @@ class ConversationObserver
 {
     public function deleting(Conversation $conversation): void
     {
-        $stages = ExecutionStage::query()
-            ->whereHas('plan', fn ($plan) => $plan->where('conversacion_id', $conversation->getKey()))
-            ->pluck('id');
-        $threads = [$conversation->getKey(), ...$stages];
+        $threads = [$conversation->getKey(), ...ExecutionStage::query()->ofConversation($conversation)->pluck('id')];
         AgentMessage::whereIn('thread_id', $threads)->delete();
         // EloquentPersistence guarda el id del hilo en hexadecimal.
         AgentRun::whereIn('partition', array_map(bin2hex(...), $threads))->delete();

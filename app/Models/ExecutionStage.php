@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\StageStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,6 +27,13 @@ class ExecutionStage extends Model
             'terminada_en' => 'datetime',
         ];
     }
+    /** Las etapas de todos los planes de una conversación. @param  Builder<self>  $query */
+    #[Scope]
+    protected function ofConversation(Builder $query, Conversation $conversation): void
+    {
+        $query->whereHas('plan', fn (Builder $plan) => $plan->where('conversacion_id', $conversation->getKey()));
+    }
+
     /** @return BelongsTo<ExecutionPlan, $this> */
     public function plan(): BelongsTo
     {

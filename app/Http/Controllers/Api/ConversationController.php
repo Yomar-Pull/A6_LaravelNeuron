@@ -7,6 +7,7 @@ use App\Http\Resources\ConversationResource;
 use App\Models\AgentMessage;
 use App\Models\Conversation;
 use App\Models\PlanProposal;
+use App\Neuron\ConversationRemoval;
 use App\Neuron\UnfinishedTurn;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -108,10 +109,10 @@ class ConversationController extends Controller
         return $parts->filter()->implode("\n\n") ?: null;
     }
 
-    /** Borra la conversación y su historial (ConversationObserver). */
-    public function destroy(Conversation $conversation): Response
+    /** Borra la conversación y su historial; si está trabajando, primero la detiene. */
+    public function destroy(Conversation $conversation, ConversationRemoval $removal): Response
     {
-        $conversation->delete();
+        $removal->remove($conversation);
 
         return response()->noContent();
     }
