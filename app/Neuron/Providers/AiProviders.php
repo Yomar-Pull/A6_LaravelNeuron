@@ -11,8 +11,8 @@ use NeuronAI\HttpClient\StoppableHttpClient;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
- * El proveedor de IA de un usuario, con SUS claves: las usables en orden, unidas en un FallbackProvider
- * que pasa a la siguiente si un proveedor falla. Se crea uno nuevo por agente: un mismo worker corre
+ * El proveedor de IA de un usuario, con SUS claves: las usables en orden, unidas en un KeyRouter que
+ * pasa a la siguiente si un proveedor falla. Se crea uno nuevo por agente: un mismo worker corre
  * una tras otra etapas de usuarios distintos, y ninguna reusa el proveedor ni las claves de la anterior.
  * Las claves se buscan en la base de la empresa y solo las del usuario indicado.
  */
@@ -31,13 +31,15 @@ final readonly class AiProviders
             throw MissingAiKey::make();
         }
 
-        $provider = new FallbackProvider(
-            $keys->map(fn (AiKey $key) => [$key->id, $this->factory->forKey($key)])->all(),
+        $router = new KeyRouter(
             fn (int $keyId) => AiKey::query()->whereKey($keyId)->where('user_id', $userId)->update(['invalida' => true]),
             $shouldStop,
         );
+        foreach ($keys as $key) {
+            $router->addProvider((string) $key->id, $this->factory->forKey($key));
+        }
 
-        return $provider->setHttpClient(self::httpClient($shouldStop));
+        return $router->setFallbackOrder(...$keys->modelKeys())->setHttpClient(self::httpClient($shouldStop));
     }
 
     /**

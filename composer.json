@@ -11,6 +11,7 @@
         "laravel/passport": "^13.12",
         "laravel/tinker": "^3.0",
         "neuron-core/neuron-ai": "4.1.29",
+        "neuron-core/router": "^2.1",
         "opis/json-schema": "^2.4",
         "stancl/tenancy": "^3.10"
     },

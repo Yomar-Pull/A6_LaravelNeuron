@@ -279,7 +279,7 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 |---|---|
 | Agente de la conversación | `app/Neuron/Agents/ConversationAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
 | Agente de una etapa | `app/Neuron/Agents/StageAgent.php`; instrucciones en `resources/orquestador/instrucciones-etapa.md` |
-| Proveedor del modelo | `app/Neuron/Providers/AiProviders.php` (con la clave del usuario), `AnthropicProvider.php` (URL configurable) |
+| Proveedor del modelo | `app/Neuron/Providers/AiProviders.php` (con las claves del usuario), `KeyRouter.php` (el router oficial `neuron-core/router`: pasa a la siguiente clave si una falla), `AnthropicProvider.php` (URL configurable) |
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
 | Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
 | Herramientas de Laravel | `app/Neuron/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Plans/Paths/RepositoryPaths.php` |

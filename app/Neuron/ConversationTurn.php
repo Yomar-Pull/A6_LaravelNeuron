@@ -7,7 +7,7 @@ use App\Neuron\Agents\ConversationAgent;
 use App\Neuron\Exceptions\ConversationError;
 use App\Neuron\Exceptions\MissingAiKey;
 use App\Neuron\Exceptions\NoPendingApproval;
-use App\Neuron\Providers\FallbackProvider;
+use App\Neuron\Providers\KeyRouter;
 use App\Neuron\Providers\KeySwitchChunk;
 use App\Neuron\Providers\ThinkingTags;
 use App\Plans\PlanProposals;
@@ -323,7 +323,7 @@ final readonly class ConversationTurn
                 'texto' => ($plans[$action->id] ?? null)?->text(),
             ], $pending),
             model: $agent->getProvider()->getModel(),
-            fromBackup: $agent->getProvider() instanceof FallbackProvider && $agent->getProvider()->answeredByBackup(),
+            fromBackup: $agent->getProvider() instanceof KeyRouter && $agent->getProvider()->answeredByBackup(),
         );
     }
 }

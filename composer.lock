@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "71752f71539520075c085660ee3420fa",
+    "content-hash": "771d99610da9a2707fc86d2d108bbaac",
     "packages": [
         {
             "name": "brick/math",
@@ -3141,6 +3141,55 @@
                 }
             ],
             "time": "2026-11-27T14:58:15+00:00"
+        },
+        {
+            "name": "neuron-core/router",
+            "version": "2.1.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/neuron-core/router.git",
+                "reference": "a696305c739a91301441526485ead37a3baa5f40"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/neuron-core/router/zipball/a696305c739a91301441526485ead37a3baa5f40",
+                "reference": "a696305c739a91301441526485ead37a3baa5f40",
+                "shasum": ""
+            },
+            "require": {
+                "neuron-core/neuron-ai": "^4.0",
+                "php": "^8.1"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.75",
+                "phpstan/phpstan": "^2.1",
+                "phpunit/phpunit": "^10.0",
+                "rector/rector": "^2.0",
+                "tomasvotruba/type-coverage": "^2.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "NeuronAI\\Router\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Valerio Barbera",
+                    "email": "valerio@inspector.dev"
+                }
+            ],
+            "description": "Route inference calls to different underlying providers based on a routing strategy you define.",
+            "support": {
+                "issues": "https://github.com/neuron-core/router/issues",
+                "source": "https://github.com/neuron-core/router/tree/2.1.2"
+            },
+            "time": "2026-11-01T20:16:49+00:00",
+            "published-time": "2026-11-01T20:18:14+00:00"
         },
         {
             "name": "nikic/php-parser",
@@ -10576,5 +10625,5 @@
         "php": "^8.3"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.11.0"
 }

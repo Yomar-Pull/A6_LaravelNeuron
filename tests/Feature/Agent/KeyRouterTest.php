@@ -6,8 +6,10 @@ use App\Models\AiKey;
 use App\Models\ExecutionPlan;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Neuron\Providers\FallbackProvider;
+use App\Neuron\Exceptions\ConversationError;
+use App\Neuron\Providers\KeyRouter;
 use App\Neuron\Providers\KeySwitchChunk;
+use Closure;
 use Generator;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -31,7 +33,7 @@ use Tests\TestCase;
  * Nunca usa la clave de otro usuario ni de otro tenant, y una clave rechazada (401/403) se marca
  * inválida solo para su dueño.
  */
-class FallbackProviderTest extends TestCase
+class KeyRouterTest extends TestCase
 {
     use InteractsWithTenants;
     /** @var list<string> las claves con las que se armó un proveedor, en orden */
@@ -49,7 +51,7 @@ class FallbackProviderTest extends TestCase
     public function test_a_provider_down_or_overloaded_passes_to_the_next_key(?int $status): void
     {
         $rejected = [];
-        $fallback = new FallbackProvider([[1, self::failing($status)], [2, new FakeAIProvider(new AssistantMessage('Respondió la segunda'))]], function (int $id) use (&$rejected) {
+        $fallback = self::router([1 => self::failing($status), 2 => new FakeAIProvider(new AssistantMessage('Respondió la segunda'))], function (int $id) use (&$rejected) {
             $rejected[] = $id;
         });
 
@@ -61,7 +63,7 @@ class FallbackProviderTest extends TestCase
     public function test_a_rejected_key_is_marked_invalid_and_the_next_one_answers(int $status): void
     {
         $rejected = [];
-        $fallback = new FallbackProvider([[7, self::failing($status)], [8, new FakeAIProvider(new AssistantMessage('Respondió la segunda'))]], function (int $id) use (&$rejected) {
+        $fallback = self::router([7 => self::failing($status), 8 => new FakeAIProvider(new AssistantMessage('Respondió la segunda'))], function (int $id) use (&$rejected) {
             $rejected[] = $id;
         });
 
@@ -71,7 +73,7 @@ class FallbackProviderTest extends TestCase
     public function test_a_bad_request_is_not_retried_with_another_key(): void
     {
         $second = new FakeAIProvider(new AssistantMessage('no debería llegar'));
-        $fallback = new FallbackProvider([[1, self::failing(400)], [2, $second]], fn () => null);
+        $fallback = self::router([1 => self::failing(400), 2 => $second]);
 
         $this->expectException(HttpException::class);
         try {
@@ -82,14 +84,14 @@ class FallbackProviderTest extends TestCase
     }
     public function test_when_every_key_fails_the_last_error_is_raised(): void
     {
-        $fallback = new FallbackProvider([[1, self::failing(503)], [2, self::failing(502)]], fn () => null);
+        $fallback = self::router([1 => self::failing(503), 2 => self::failing(502)]);
 
         $this->expectExceptionMessage('HTTP 502');
         $fallback->chat(new UserMessage('Hola'));
     }
     public function test_the_stream_passes_to_the_next_key_only_before_sending_anything(): void
     {
-        $before = new FallbackProvider([[1, self::failing(503)], [2, new FakeAIProvider(new AssistantMessage('Hola'))]], fn () => null);
+        $before = self::router([1 => self::failing(503), 2 => new FakeAIProvider(new AssistantMessage('Hola'))]);
         $chunks = $before->stream(new UserMessage('Hola'));
         $received = iterator_to_array($chunks, false);
         // El cambio de clave se avisa antes de la respuesta.
@@ -99,7 +101,7 @@ class FallbackProviderTest extends TestCase
         $this->assertSame('Hola', $chunks->getReturn()->message()->getContent());
 
         $second = new FakeAIProvider(new AssistantMessage('no debería llegar'));
-        $after = new FallbackProvider([[1, self::failingAfterOneChunk()], [2, $second]], fn () => null);
+        $after = self::router([1 => self::failingAfterOneChunk(), 2 => $second]);
         $received = [];
         try {
             foreach ($after->stream(new UserMessage('Hola')) as $chunk) {
@@ -111,10 +113,26 @@ class FallbackProviderTest extends TestCase
             $second->assertNothingSent();
         }
     }
+    public function test_a_reply_already_stopped_does_not_call_any_key(): void
+    {
+        $provider = new FakeAIProvider(new AssistantMessage('no debería llegar'));
+        $router = (new KeyRouter(fn () => null, fn () => true))->addProvider('1', $provider)->setFallbackOrder('1');
+
+        foreach (['chat', 'stream'] as $method) {
+            try {
+                $router->{$method}(new UserMessage('Hola'));
+                $this->fail('La llamada debía detenerse.');
+            } catch (ConversationError $stopped) {
+                $this->assertSame('Respuesta detenida.', $stopped->getMessage());
+            }
+        }
+        $provider->assertNothingSent();
+    }
+
     public function test_the_tools_and_instructions_reach_the_key_that_answers(): void
     {
         $second = new FakeAIProvider(new AssistantMessage('Hola'));
-        $fallback = new FallbackProvider([[1, self::failing(503)], [2, $second]], fn () => null);
+        $fallback = self::router([1 => self::failing(503), 2 => $second]);
 
         $fallback->systemPrompt('Eres el orquestador')->chat(new UserMessage('Hola'));
 
@@ -249,6 +267,16 @@ class FallbackProviderTest extends TestCase
     {
         return AiKey::forceCreate(['user_id' => $user->id, 'proveedor' => $provider, 'clave' => $key, ...$attributes]);
     }
+    /** @param  array<int, AIProviderInterface>  $providers  id de la clave => su proveedor, en orden */
+    private static function router(array $providers, ?Closure $rejected = null): KeyRouter
+    {
+        $router = new KeyRouter($rejected ?? fn () => null);
+        foreach ($providers as $keyId => $provider) {
+            $router->addProvider((string) $keyId, $provider);
+        }
+
+        return $router->setFallbackOrder(...array_keys($providers));
+    }
     /** Un proveedor que siempre falla con ese estado HTTP, o sin respuesta (null: red caída o timeout). */
     private static function failing(?int $status): FakeAIProvider
     {
@@ -264,7 +292,8 @@ class FallbackProviderTest extends TestCase
             }
             public function stream(Message ...$messages): Generator
             {
-                throw $this->error();
+                // Con yield, como los proveedores reales: la llamada sale al empezar a recorrerlo.
+                yield from throw $this->error();
             }
             private function error(): HttpException
             {
