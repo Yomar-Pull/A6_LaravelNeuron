@@ -902,7 +902,7 @@
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const data = pm.response.json().data;",
-                  "console.table(data.tasks.map(t => ({ etapa: t.key, estado: t.status, depende: t.integratesWith.join(', ') })));"
+                  "data.tasks.forEach(t => console.log(JSON.stringify({ etapa: t.key, estado: t.status, depende: t.integratesWith.join(', ') })));"
                 ]
               }
             }
@@ -1490,7 +1490,7 @@
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const data = pm.response.json().data;",
-                  "console.table(data.tasks.map(t => ({ etapa: t.key, estado: t.status, depende: t.integratesWith.join(', ') })));",
+                  "data.tasks.forEach(t => console.log(JSON.stringify({ etapa: t.key, estado: t.status, depende: t.integratesWith.join(', ') })));",
                   "pm.test('corriendo ahora: ' + data.tasks.filter(t => t.status === 'running').length + '; terminadas: ' + data.tasks.filter(t => t.status === 'completed').length, () => pm.expect(data.tasks).to.have.lengthOf(8));"
                 ]
               }
@@ -5403,7 +5403,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const plan = pm.response.json().data;",
-                  "console.table(plan.tasks.map(t => ({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
+                  "plan.tasks.forEach(t => console.log(JSON.stringify({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
                   "pm.test('la primera trabaja y la segunda espera', () => pm.expect(plan.tasks.map(t => t.status)).to.eql(['running', 'pending']));"
                 ]
               }
@@ -5522,7 +5522,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const plan = pm.response.json().data;",
-                  "console.table(plan.tasks.map(t => ({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
+                  "plan.tasks.forEach(t => console.log(JSON.stringify({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
                   "pm.test('todo sigue cancelado', () => pm.expect([plan.status, ...plan.tasks.map(t => t.status)]).to.eql(['cancelled', 'cancelled', 'cancelled']));",
                   "pm.test('la respuesta no se guardó y no es un error', () => pm.expect([plan.tasks[0].summary, plan.tasks[0].error]).to.eql([null, null]));",
                   "pm.test('la segunda nunca empezó', () => pm.expect(plan.tasks[1].attempts).to.eql(0));"
@@ -5762,7 +5762,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const plan = pm.response.json().data;",
-                  "console.table(plan.tasks.map(t => ({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
+                  "plan.tasks.forEach(t => console.log(JSON.stringify({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
                   "const stage = plan.tasks.find(t => t.key === 'segunda');",
                   "pm.test('la segunda espera su reintento', () => {",
                   "  pm.expect(stage.status).to.eql('retrying');",
@@ -5885,7 +5885,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "const plan = pm.response.json().data;",
-                  "console.table(plan.tasks.map(t => ({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
+                  "plan.tasks.forEach(t => console.log(JSON.stringify({ etapa: t.key, estado: t.status, intentos: t.attempts, respuesta: t.summary, proximo: t.nextRetryAt })));",
                   "const stage = plan.tasks.find(t => t.key === 'segunda');",
                   "pm.test('la primera se conserva y la segunda sigue cancelada', () => pm.expect(plan.tasks.map(t => t.status)).to.eql(['completed', 'cancelled']));",
                   "pm.test('no empezó otro intento', () => pm.expect(stage.attempts).to.eql(Number(pm.collectionVariables.get('intentosQ09'))));",
