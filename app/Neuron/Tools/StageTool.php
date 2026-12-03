@@ -5,11 +5,10 @@ namespace App\Neuron\Tools;
 use App\Models\ExecutionStage;
 use App\Models\Repository;
 use App\Models\User;
+use App\Neuron\Exceptions\StageError;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use App\Plans\PlanCatalog;
-use App\Neuron\Exceptions\StageNotCompleted;
-use App\Neuron\Exceptions\StagePermissionRevoked;
 use Illuminate\Support\Facades\Log;
 use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolOutput;
@@ -43,7 +42,7 @@ abstract class StageTool extends Tool
     /**
      * Se lee en cada llamada, sin caché: un permiso quitado a mitad de la etapa ya cuenta en la siguiente.
      *
-     * @throws StagePermissionRevoked
+     * @throws StageError
      */
     protected function authorize(string $request): void
     {
@@ -53,14 +52,14 @@ abstract class StageTool extends Tool
             || ! $catalog->allows($this->stage->repositorio, $this->stage->acceso)) {
             $this->log($request, 'PERMISO_REVOCADO');
 
-            throw new StagePermissionRevoked;
+            throw StageError::permissionRevoked();
         }
     }
 
     /**
      * La carpeta real del repositorio de la etapa.
      *
-     * @throws StageNotCompleted si no está en este servidor: el modelo no lo puede resolver
+     * @throws StageError si no está en este servidor: el modelo no lo puede resolver
      */
     protected function root(): string
     {
@@ -68,7 +67,7 @@ abstract class StageTool extends Tool
         if ($root === null) {
             $this->log($this->name, 'REPOSITORIO_NO_DISPONIBLE');
 
-            throw StageNotCompleted::repositoryMissing();
+            throw StageError::repositoryMissing();
         }
 
         return $root;

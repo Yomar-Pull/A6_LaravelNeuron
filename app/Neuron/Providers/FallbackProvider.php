@@ -2,8 +2,7 @@
 
 namespace App\Neuron\Providers;
 
-use App\Neuron\Exceptions\TurnStopped;
-
+use App\Neuron\Exceptions\ConversationError;
 use Closure;
 use Generator;
 use Illuminate\Support\Facades\Log;
@@ -91,7 +90,7 @@ final class FallbackProvider implements AIProviderInterface
         $failure = null;
         foreach ($this->providers as $index => [$keyId, $provider]) {
             if ($this->shouldStop !== null && ($this->shouldStop)()) {
-                throw new TurnStopped;
+                throw ConversationError::stopped();
             }
             if ($failure !== null) {
                 yield new KeySwitchChunk;

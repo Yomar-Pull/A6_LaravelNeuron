@@ -11,9 +11,7 @@ use App\Models\PlanProposal;
 use App\Models\StageEvent;
 use App\Neuron\ConversationTurn;
 use App\Neuron\Exceptions\NoPendingApproval;
-use App\Plans\Exceptions\PlanNotApprovable;
-use App\Plans\Exceptions\PlanNotPending;
-use App\Plans\Exceptions\PlanNotRunning;
+use App\Plans\Exceptions\PlanError;
 use App\Plans\PlanExecution;
 use App\Plans\PlanProposals;
 use Illuminate\Http\Request;
@@ -59,21 +57,20 @@ class PlanController extends Controller
     }
 
     /**
-     * @throws PlanNotPending si ya se decidió
-     * @throws PlanNotApprovable si un permiso que necesita ya no está
+     * @throws PlanError si ya se decidió, o si un permiso que necesita ya no está
      */
     public function approve(PlanProposal $plan, ConversationTurn $turn, PlanProposals $proposals): PlanResource
     {
         self::ensurePending($plan);
         if (($blocker = $proposals->blocker($plan)) !== null) {
-            throw PlanNotApprovable::because($blocker);
+            throw PlanError::notApprovable($blocker);
         }
         self::decide($turn, $plan, ['id' => $plan->accion_id, 'decision' => 'aprobar']);
 
         return new PlanResource($plan->refresh());
     }
 
-    /** @throws PlanNotPending si ya se decidió */
+    /** @throws PlanError si ya se decidió */
     public function reject(Request $request, PlanProposal $plan, ConversationTurn $turn): PlanResource
     {
         $validated = $request->validate(['reason' => ['nullable', 'string', 'max:1000']]);
@@ -86,11 +83,11 @@ class PlanController extends Controller
     /**
      * Interrumpe un plan que está corriendo. Repetirlo responde lo mismo.
      *
-     * @throws PlanNotRunning si no está corriendo
+     * @throws PlanError si no está corriendo
      */
     public function cancel(PlanProposal $plan, PlanExecution $execution): PlanResource
     {
-        $execution->cancel($plan->execution() ?? throw new PlanNotRunning);
+        $execution->cancel($plan->execution() ?? throw PlanError::notRunning());
 
         return new PlanResource($plan);
     }
@@ -98,7 +95,7 @@ class PlanController extends Controller
     private static function ensurePending(PlanProposal $plan): void
     {
         if ($plan->estado !== PlanProposalStatus::Pending) {
-            throw new PlanNotPending;
+            throw PlanError::notPending();
         }
     }
 
@@ -113,7 +110,7 @@ class PlanController extends Controller
         try {
             $turn->decide($plan->conversation, [$decision]);
         } catch (NoPendingApproval|ValidationException) {
-            throw new PlanNotPending;
+            throw PlanError::notPending();
         }
     }
 }

@@ -15,7 +15,7 @@ use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\Agents\StageAgent;
-use App\Neuron\Exceptions\StageNotCompleted;
+use App\Neuron\Exceptions\StageError;
 use App\Neuron\RunContext;
 use App\Plans\PlanCatalog;
 use App\Plans\PlanExecution;
@@ -134,7 +134,7 @@ class PlanExecutionTest extends TestCase
 
         $job = $this->jobFor('api')->withFakeQueueInteractions();
         app()->call([$job, 'handle']);
-        $job->assertFailedWith(StageNotCompleted::class);
+        $job->assertFailedWith(StageError::class);
         $job->failed($job->job->failedWith);
 
         $stage = $this->stage('api');

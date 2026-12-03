@@ -294,7 +294,7 @@ paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 �
 | Entorno | `compose.yaml` (API, Horizon, scheduler, PostgreSQL, Redis), `docker/php/Dockerfile`, `docker/pgsql/init.sql` |
 | Tenancy | `config/tenancy.php`, `app/Providers/TenancyServiceProvider.php`, `app/Models/Tenant.php`, `database/migrations/tenant/`, `database/seeders/TenantDatabaseSeeder.php`, `app/Http/Middleware/EnsureActiveAccount.php` |
 | API | `routes/api.php`, `app/Http/Controllers/Api/`, `app/Http/Resources/` |
-| Errores de la API | `app/Http/ApiError.php`, `bootstrap/app.php`; excepciones en `app/Neuron/Exceptions/` y `app/Plans/Exceptions/` (`AgentTurnFailed`, `MissingAiKey`, `ConversationBusyException`, `ConversationAwaitingApproval`, `NoPendingApproval`) |
+| Errores de la API | `app/Http/ApiError.php`, `bootstrap/app.php`; cada error lleva su estado y su código (`app/Exceptions/ExpectedError.php`): `ConversationError`, `MissingAiKey`, `NoPendingApproval` y `AgentLimitReached` en `app/Neuron/Exceptions/`, `PlanError` en `app/Plans/Exceptions/` |
 
 ## Diferencias con A1
 
@@ -319,7 +319,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 | `app/Contracts/PiTool.php`, `app/Services/Pi/ToolRegistry.php` | Herramientas de NeuronAI que registra `ConversationAgent` |
 | `app/Services/Pi/Tools/ExecutionPlanTool.php` (`pi_durable_pipeline`) | `app/Neuron/Tools/ExecutionPlanTool.php` (`registrar_plan`, con aprobación) |
 | `app/Services/Pi/RunContext.php` | `app/Neuron/RunContext.php` |
-| `app/Services/Pi/PiRuntimeException.php` | `app/Neuron/Exceptions/AgentTurnFailed.php` |
+| `app/Services/Pi/PiRuntimeException.php` | `app/Neuron/Exceptions/ConversationError.php` |
 | `app/Providers/PiServiceProvider.php` | `app/Providers/AgentServiceProvider.php` |
 | `config/pi.php` | `config/agent.php` |
 | `app/Contracts/ProviderCredentials.php`, `app/Services/Pi/AuthFileCredentials.php` (`auth.json`) | `app/Models/AiKey.php`, `app/Neuron/Providers/AiProviders.php` (clave por usuario en la base) |
@@ -350,7 +350,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 
 | Archivo | Qué cambió y por qué |
 |---|---|
-| `bootstrap/app.php` | `PiRuntimeException` → `AgentTurnFailed` (502), `MissingAiKey` (422) y tres 409 de la conversación |
+| `bootstrap/app.php` | `PiRuntimeException` → `ConversationError::failed()` (502), `MissingAiKey` (422) y los 409 de la conversación |
 | `bootstrap/providers.php` | `PiServiceProvider` → `AgentServiceProvider` |
 | `routes/api.php` | Nuevas `…/aprobaciones`, `…/planes` y `…/clave-ia` |
 | `routes/console.php` | Igual que A1 (purga diaria de tokens), recuperado en `feature/revision-backend` |

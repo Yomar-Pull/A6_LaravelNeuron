@@ -2,19 +2,18 @@
 
 namespace App\Neuron\Agents;
 
-use App\Neuron\Middleware\AgentLimits;
-use App\Neuron\Providers\AiProviders;
-use App\Neuron\Exceptions\InactiveRequester;
-use App\Neuron\Exceptions\StageStopped;
-
 use App\Models\Agent as CatalogAgent;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
 use App\Models\ExecutionStage;
-use App\Plans\PlanInterruptions;
+use App\Neuron\Exceptions\StageError;
+use App\Neuron\Exceptions\StageStopped;
+use App\Neuron\Middleware\AgentLimits;
+use App\Neuron\Providers\AiProviders;
 use App\Neuron\Tools\StageCommandTool;
 use App\Neuron\Tools\StageNotCompletedTool;
 use App\Neuron\Tools\StageTool;
+use App\Plans\PlanInterruptions;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\Nodes\ChatNode;
 use NeuronAI\Chat\History\EloquentMessageStore;
@@ -90,13 +89,13 @@ final readonly class StageAgent
      * Quien pidió el plan: la etapa llama al modelo con su clave. Se comprueba en cada etapa, como al
      * aprobar el plan (ExecutionPlanTool): un usuario o empresa suspendidos no sigue gastando su clave.
      *
-     * @throws InactiveRequester
+     * @throws StageError
      */
     private function userOf(ExecutionStage $stage): int
     {
         $user = $stage->plan->conversation?->user;
         if (! $user?->isActive()) {
-            throw new InactiveRequester;
+            throw StageError::inactiveRequester();
         }
 
         return $user->id;

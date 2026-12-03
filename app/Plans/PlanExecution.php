@@ -2,13 +2,12 @@
 
 namespace App\Plans;
 
-use App\Plans\Exceptions\PlanNotRunning;
-
 use App\Enums\PlanStatus;
 use App\Enums\StageStatus;
 use App\Jobs\RunStageJob;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
+use App\Plans\Exceptions\PlanError;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -47,7 +46,7 @@ final class PlanExecution
      * Interrumpe el plan: las etapas que no terminaron quedan canceladas y las terminadas no cambian.
      * Repetirlo no hace nada. Una etapa que un worker termina después ya no cambia su estado.
      *
-     * @throws PlanNotRunning si ya terminó o todavía no empieza
+     * @throws PlanError si ya terminó o todavía no empieza
      */
     public function cancel(ExecutionPlan $plan): void
     {
@@ -59,7 +58,7 @@ final class PlanExecution
                 if ($plan->refresh()->estado === PlanStatus::Cancelled) {
                     return;
                 }
-                throw new PlanNotRunning;
+                throw PlanError::notRunning();
             }
             $plan->stages()
                 ->whereIn('estado', [StageStatus::Pending, StageStatus::Queued, StageStatus::Running, StageStatus::Retrying])

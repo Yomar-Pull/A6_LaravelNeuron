@@ -2,7 +2,7 @@
 
 namespace App\Neuron\Tools;
 
-use App\Neuron\Exceptions\StageNotCompleted;
+use App\Neuron\Exceptions\StageError;
 use Illuminate\Support\Str;
 use NeuronAI\Tools\PropertyType;
 use NeuronAI\Tools\Tool;
@@ -25,11 +25,11 @@ final class StageNotCompletedTool extends Tool
         return [ToolProperty::make(name: 'motivo', type: PropertyType::STRING, description: 'Qué faltó y qué alcanzaste a hacer, en pocas frases y para el usuario.', required: true)];
     }
 
-    /** @throws StageNotCompleted */
+    /** @throws StageError */
     public function __invoke(string $motivo): never
     {
         $motivo = trim($motivo);
 
-        throw new StageNotCompleted($motivo === '' ? 'El agente no pudo hacer la tarea y no dijo por qué.' : Str::limit($motivo, self::REASON_LENGTH - 3));
+        throw StageError::notCompleted($motivo === '' ? 'El agente no pudo hacer la tarea y no dijo por qué.' : Str::limit($motivo, self::REASON_LENGTH - 3));
     }
 }

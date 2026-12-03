@@ -2,12 +2,11 @@
 
 namespace App\Neuron\Tools;
 
+use App\Neuron\Exceptions\StageError;
 use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use App\Plans\PlanCatalog;
 use App\Plans\PlanInterruptions;
-use App\Neuron\Exceptions\StageInterrupted;
-use App\Neuron\Exceptions\StagePermissionRevoked;
 use FilesystemIterator;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -27,7 +26,7 @@ use UnexpectedValueException;
  *
  * En cada llamada, antes de ejecutar nada:
  * 1. Quien pidió el plan sigue activo y conserva el agente y el permiso en las rutas de la etapa. Si no, la etapa
- *    se detiene (StagePermissionRevoked): el modelo no puede corregir un permiso.
+ *    se detiene (StageError): el modelo no puede corregir un permiso.
  * 2. El comando está en la lista del agente. El modelo elige un nombre; el programa y sus argumentos
  *    fijos salen de la configuración, nunca del modelo.
  * 3. Cada argumento extra es una opción permitida o una ruta que, con sus enlaces resueltos, existe y
@@ -85,7 +84,7 @@ final class StageCommandTool extends StageTool
     /**
      * @param  list<mixed>  $argumentos
      *
-     * @throws StagePermissionRevoked
+     * @throws StageError
      */
     public function __invoke(string $comando, array $argumentos = []): ToolOutput|string
     {
@@ -188,7 +187,7 @@ final class StageCommandTool extends StageTool
      * @param  list<string>  $extra  los argumentos ya validados
      *
      * @throws ProcessTimedOutException
-     * @throws StageInterrupted si interrumpieron el plan mientras corría
+     * @throws StageError si interrumpieron el plan mientras corría
      */
     private function runProcess(string $name, array $command, string $root, array $extra): ProcessResult
     {
@@ -207,7 +206,7 @@ final class StageCommandTool extends StageTool
                     $process->stop(2);
                     $this->log($name, 'INTERRUMPIDO');
 
-                    throw new StageInterrupted;
+                    throw StageError::interrupted();
                 }
             }
             usleep(10_000);

@@ -2,17 +2,7 @@
 
 namespace App\Http;
 
-use App\Neuron\Exceptions\AgentLimitReached;
-use App\Neuron\Exceptions\AgentTurnFailed;
-use App\Neuron\Exceptions\ConversationAwaitingApproval;
-use App\Neuron\Exceptions\ConversationBusyException;
-use App\Neuron\Exceptions\MissingAiKey;
-use App\Neuron\Exceptions\NoPendingApproval;
-use App\Neuron\Exceptions\NothingToResume;
-use App\Neuron\Exceptions\TurnStopped;
-use App\Plans\Exceptions\PlanNotApprovable;
-use App\Plans\Exceptions\PlanNotPending;
-use App\Plans\Exceptions\PlanNotRunning;
+use App\Exceptions\ExpectedError;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,17 +39,7 @@ final class ApiError
             $exception instanceof ValidationException => [422, 'VALIDATION_ERROR', $exception->getMessage()],
             $exception instanceof TenantCouldNotBeIdentifiedException => [404, 'TENANT_NOT_FOUND', 'Esa empresa no existe.'],
             $exception instanceof AuthenticationException => [401, 'UNAUTHENTICATED', 'Tu sesión no es válida o venció.'],
-            $exception instanceof MissingAiKey => [422, 'NO_AI_CREDENTIALS', $exception->getMessage()],
-            $exception instanceof ConversationBusyException => [409, 'CONVERSATION_BUSY', $exception->getMessage()],
-            $exception instanceof ConversationAwaitingApproval => [409, 'AWAITING_APPROVAL', $exception->getMessage()],
-            $exception instanceof NoPendingApproval => [409, 'CONFLICT', $exception->getMessage()],
-            $exception instanceof NothingToResume => [409, 'NOTHING_TO_RESUME', $exception->getMessage()],
-            $exception instanceof AgentLimitReached => [422, $exception->errorCode, $exception->getMessage()],
-            $exception instanceof TurnStopped => [409, 'REPLY_STOPPED', $exception->getMessage()],
-            $exception instanceof AgentTurnFailed => [502, 'AI_PROVIDER_ERROR', $exception->getMessage()],
-            $exception instanceof PlanNotPending => [409, 'PLAN_NOT_PENDING', $exception->getMessage()],
-            $exception instanceof PlanNotRunning => [409, 'PLAN_NOT_RUNNING', $exception->getMessage()],
-            $exception instanceof PlanNotApprovable => [403, 'PLAN_NOT_APPROVABLE', $exception->getMessage()],
+            $exception instanceof ExpectedError => [$exception->status, $exception->errorCode, $exception->getMessage()],
             $exception instanceof HttpExceptionInterface => self::http($exception),
             default => [500, 'SERVER_ERROR', config('app.debug') ? $exception->getMessage() : 'Error interno del servidor.'],
         };
@@ -67,7 +47,7 @@ final class ApiError
         $error = ['code' => $code, 'message' => $message];
         if ($exception instanceof ValidationException) {
             $error['details'] = $exception->errors();
-        } elseif ($exception instanceof PlanNotApprovable) {
+        } elseif ($exception instanceof ExpectedError && $exception->details !== null) {
             $error['details'] = $exception->details;
         }
 

@@ -2,13 +2,13 @@
 
 namespace App\Neuron\Exceptions;
 
-use RuntimeException;
+use App\Exceptions\ExpectedError;
 
-/** Se envió una decisión pero la conversación no espera ninguna. Se responde 409 (bootstrap/app.php). */
-final class NoPendingApproval extends RuntimeException
+/** Se envió una decisión pero la conversación no espera ninguna. PlanController la atrapa por su tipo. */
+final class NoPendingApproval extends ExpectedError
 {
-    public function __construct()
+    public static function make(): self
     {
-        parent::__construct('La conversación no tiene ninguna aprobación pendiente.');
+        return new self(409, 'CONFLICT', 'La conversación no tiene ninguna aprobación pendiente.');
     }
 }

@@ -2,19 +2,14 @@
 
 namespace App\Neuron;
 
+use App\Models\Conversation;
 use App\Neuron\Agents\ConversationAgent;
+use App\Neuron\Exceptions\ConversationError;
+use App\Neuron\Exceptions\MissingAiKey;
+use App\Neuron\Exceptions\NoPendingApproval;
 use App\Neuron\Providers\FallbackProvider;
 use App\Neuron\Providers\KeySwitchChunk;
 use App\Neuron\Providers\ThinkingTags;
-use App\Neuron\Exceptions\AgentTurnFailed;
-use App\Neuron\Exceptions\ConversationAwaitingApproval;
-use App\Neuron\Exceptions\ConversationBusyException;
-use App\Neuron\Exceptions\MissingAiKey;
-use App\Neuron\Exceptions\NoPendingApproval;
-use App\Neuron\Exceptions\NothingToResume;
-use App\Neuron\Exceptions\TurnStopped;
-
-use App\Models\Conversation;
 use App\Plans\PlanProposals;
 use Closure;
 use Generator;
@@ -66,7 +61,7 @@ final readonly class ConversationTurn
      *
      * @return Generator<int, array{string, array<string, mixed>}, mixed, TurnResult>
      *
-     * @throws ConversationBusyException
+     * @throws ConversationError
      * @throws MissingAiKey
      */
     public function stream(Conversation $conversation, string $prompt): Generator
@@ -96,10 +91,8 @@ final readonly class ConversationTurn
      *
      * @return Generator<int, array{string, array<string, mixed>}, mixed, TurnResult>
      *
-     * @throws ConversationAwaitingApproval
-     * @throws ConversationBusyException
+     * @throws ConversationError
      * @throws MissingAiKey
-     * @throws NothingToResume
      */
     public function resume(Conversation $conversation): Generator
     {
@@ -107,13 +100,13 @@ final readonly class ConversationTurn
         try {
             $run = $agent->inspect();
             if ($run === null) {
-                throw new NothingToResume;
+                throw ConversationError::nothingToResume();
             }
             if ($run->status === WorkflowStatus::Suspended) {
-                throw new ConversationAwaitingApproval;
+                throw ConversationError::awaitingApproval();
             }
             if (! UnfinishedTurn::canContinue($run)) {
-                throw new ConversationBusyException;
+                throw ConversationError::busy();
             }
         } catch (Throwable $exception) {
             $lock->release();
@@ -135,7 +128,7 @@ final readonly class ConversationTurn
         return $this->locked($conversation, function (Agent $agent) use ($conversation, $decisions) {
             $pending = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
             if ($pending === []) {
-                throw new NoPendingApproval;
+                throw NoPendingApproval::make();
             }
             $payload = [];
             foreach ($decisions as $decision) {
@@ -208,7 +201,7 @@ final readonly class ConversationTurn
                 }
                 $state = $events->getReturn();
             } catch (Throwable $exception) {
-                throw TurnStops::requested($conversation->getKey()) ? new TurnStopped : self::translated($exception);
+                throw TurnStops::requested($conversation->getKey()) ? ConversationError::stopped() : self::translated($exception);
             }
 
             return $this->result($conversation, $agent, $state);
@@ -280,7 +273,7 @@ final readonly class ConversationTurn
     {
         $lock = Cache::lock("agente.conversacion.{$conversation->getKey()}", $this->lockSeconds);
         if (! $lock->get()) {
-            throw new ConversationBusyException;
+            throw ConversationError::busy();
         }
         set_time_limit($this->lockSeconds);
         TurnStops::clear($conversation->getKey());
@@ -298,15 +291,15 @@ final readonly class ConversationTurn
     private static function translated(Throwable $exception): Throwable
     {
         if ($exception instanceof RunInFlightException) {
-            return $exception->status === WorkflowStatus::Suspended ? new ConversationAwaitingApproval : new ConversationBusyException;
+            return $exception->status === WorkflowStatus::Suspended ? ConversationError::awaitingApproval() : ConversationError::busy();
         }
         if ($exception instanceof WorkflowRefusedException) {
-            return new ConversationBusyException;
+            return ConversationError::busy();
         }
         if ($exception instanceof NeuronException) {
             report($exception);
 
-            return new AgentTurnFailed($exception);
+            return ConversationError::failed($exception);
         }
 
         return $exception;

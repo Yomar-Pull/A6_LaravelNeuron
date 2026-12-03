@@ -3,14 +3,12 @@
 namespace Tests\Feature\Api;
 
 use App\Models\User;
-use App\Neuron\Exceptions\ConversationAwaitingApproval;
-use App\Neuron\Exceptions\ConversationBusyException;
+use App\Neuron\Exceptions\AgentLimitReached;
+use App\Neuron\Exceptions\ConversationError;
+use App\Neuron\Exceptions\MissingAiKey;
 use App\Neuron\Exceptions\NoPendingApproval;
-use App\Neuron\Exceptions\NothingToResume;
-use App\Neuron\Exceptions\TurnStopped;
-use App\Plans\Exceptions\PlanNotApprovable;
-use App\Plans\Exceptions\PlanNotPending;
-use App\Plans\Exceptions\PlanNotRunning;
+use App\Plans\Exceptions\PlanError;
+use App\Plans\Exceptions\PlanRejected;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -84,14 +82,17 @@ class JsonErrorsTest extends TestCase
     public static function expectedErrors(): array
     {
         return [
-            'conversación ocupada' => [new ConversationBusyException],
-            'conversación esperando una aprobación' => [new ConversationAwaitingApproval],
-            'nada que continuar' => [new NothingToResume],
-            'sin aprobación pendiente' => [new NoPendingApproval],
-            'respuesta detenida' => [new TurnStopped],
-            'plan ya decidido' => [new PlanNotPending],
-            'plan que no corre' => [new PlanNotRunning],
-            'plan que ya no se puede aprobar' => [new PlanNotApprovable('Falta un permiso.', [])],
+            'conversación ocupada' => [ConversationError::busy()],
+            'conversación esperando una aprobación' => [ConversationError::awaitingApproval()],
+            'nada que continuar' => [ConversationError::nothingToResume()],
+            'respuesta detenida' => [ConversationError::stopped()],
+            'el proveedor de IA falló' => [ConversationError::failed(new RuntimeException('503'))],
+            'sin aprobación pendiente' => [NoPendingApproval::make()],
+            'sin clave de IA' => [MissingAiKey::make()],
+            'límite del agente' => [AgentLimitReached::steps(3)],
+            'plan ya decidido' => [PlanError::notPending()],
+            'plan que no corre' => [PlanError::notRunning()],
+            'plan que ya no se puede aprobar' => [PlanError::notApprovable(new PlanRejected('PLAN_NO_AUTORIZADO', 'Falta un permiso.'))],
         ];
     }
 

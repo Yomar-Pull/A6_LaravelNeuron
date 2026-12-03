@@ -2,17 +2,6 @@
 
 use App\Http\ApiError;
 use App\Http\Middleware\EnsureActiveAccount;
-use App\Neuron\Exceptions\AgentLimitReached;
-use App\Neuron\Exceptions\AgentTurnFailed;
-use App\Neuron\Exceptions\ConversationAwaitingApproval;
-use App\Neuron\Exceptions\ConversationBusyException;
-use App\Neuron\Exceptions\MissingAiKey;
-use App\Neuron\Exceptions\NoPendingApproval;
-use App\Neuron\Exceptions\NothingToResume;
-use App\Neuron\Exceptions\TurnStopped;
-use App\Plans\Exceptions\PlanNotApprovable;
-use App\Plans\Exceptions\PlanNotPending;
-use App\Plans\Exceptions\PlanNotRunning;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -45,20 +34,6 @@ return Application::configure(basePath: dirname(__DIR__))
         // Los errores de la API, con el formato del contrato del frontend.
         $exceptions->render(fn (Throwable $exception, Request $request) => ApiError::appliesTo($request) ? ApiError::response($exception) : null);
 
-        // Son errores esperados: el usuario los provoca al usar la app y ya recibe su respuesta (ApiError).
-        // El de AgentTurnFailed ya lo reportó ConversationTurn con su causa.
-        $exceptions->dontReport([
-            TenantCouldNotBeIdentifiedException::class,
-            AgentTurnFailed::class,
-            AgentLimitReached::class,
-            MissingAiKey::class,
-            ConversationBusyException::class,
-            ConversationAwaitingApproval::class,
-            NothingToResume::class,
-            NoPendingApproval::class,
-            TurnStopped::class,
-            PlanNotPending::class,
-            PlanNotRunning::class,
-            PlanNotApprovable::class,
-        ]);
+        // Los errores esperados de la app (ExpectedError) no se reportan: lo dicen ellos mismos.
+        $exceptions->dontReport([TenantCouldNotBeIdentifiedException::class]);
     })->create();

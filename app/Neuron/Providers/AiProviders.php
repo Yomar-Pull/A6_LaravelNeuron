@@ -2,9 +2,8 @@
 
 namespace App\Neuron\Providers;
 
-use App\Neuron\Exceptions\MissingAiKey;
-
 use App\Models\AiKey;
+use App\Neuron\Exceptions\MissingAiKey;
 use Closure;
 use Illuminate\Contracts\Container\Container;
 use NeuronAI\Providers\AIProviderInterface;
@@ -27,7 +26,7 @@ final readonly class AiProviders
     {
         $keys = AiKey::query()->where('user_id', $userId)->usable()->with('provider')->get();
         if ($keys->isEmpty()) {
-            throw new MissingAiKey;
+            throw MissingAiKey::make();
         }
 
         // Se pasa el modelo y no la clave: así la clave descifrada no queda en los argumentos del contenedor.
