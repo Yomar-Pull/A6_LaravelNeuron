@@ -13,7 +13,6 @@ use Illuminate\Validation\ValidationException;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\AgentState;
 use NeuronAI\Agent\Interrupt\Action;
-use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\Stream\Chunks\ReasoningChunk;
 use NeuronAI\Chat\Messages\Stream\Chunks\TextChunk;
 use NeuronAI\Chat\Messages\Stream\Chunks\ToolResultChunk;
@@ -310,10 +309,6 @@ final readonly class ConversationTurn
 
         return new TurnResult(
             answer: (string) $state->getMessage()?->getContent(),
-            messages: array_map(fn (Message $message) => [
-                'role' => $message->getRole(),
-                'content' => $message->getContent(),
-            ], $agent->getChatHistory()->getMessages()),
             pendingApprovals: array_map(fn (Action $action) => [
                 'id' => $action->id,
                 'herramienta' => $action->name,
