@@ -5,11 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
-use App\Services\Agent\AgentLimitReached;
-use App\Services\Agent\AgentTurnFailed;
 use App\Services\Agent\ConversationTurn;
 use App\Services\Agent\TurnResult;
-use App\Services\Agent\TurnStopped;
 use App\Services\Agent\TurnStops;
 use Generator;
 use Illuminate\Http\Request;
@@ -136,10 +133,8 @@ class ChatController extends Controller
             // respaldo porque la primera falló.
             self::event('done', ['conversationId' => $conversation->id, 'model' => $result->model, 'fallback' => $result->fromBackup]);
         } catch (Throwable $exception) {
-            // AgentTurnFailed ya se reportó con su causa; cualquier otro error es nuestro.
-            if (! $exception instanceof AgentTurnFailed && ! $exception instanceof TurnStopped && ! $exception instanceof AgentLimitReached) {
-                report($exception);
-            }
+            // Los errores esperados no se reportan (dontReport en bootstrap/app.php); cualquier otro es nuestro.
+            report($exception);
             // Con la conversación, reintentar el mensaje sigue en ella y no abre otra.
             self::event('error', [...ApiError::describe($exception)['error'], 'conversationId' => $conversation->id]);
         }

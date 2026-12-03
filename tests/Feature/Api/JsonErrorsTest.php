@@ -3,8 +3,20 @@
 namespace Tests\Feature\Api;
 
 use App\Models\User;
+use App\Services\Agent\ConversationAwaitingApproval;
+use App\Services\Agent\ConversationBusyException;
+use App\Services\Agent\NoPendingApproval;
+use App\Services\Agent\NothingToResume;
+use App\Services\Agent\TurnStopped;
+use App\Services\Plans\PlanNotApprovable;
+use App\Services\Plans\PlanNotPending;
+use App\Services\Plans\PlanNotRunning;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
+use Throwable;
 
 /**
  * La API responde siempre JSON, aunque el cliente no envíe `Accept: application/json`
@@ -59,5 +71,32 @@ class JsonErrorsTest extends TestCase
         $this->post('/api/auth/login', ['email' => $user->email, 'password' => 'password'])
             ->assertOk()
             ->assertJsonStructure(['token', 'expiresAt', 'user']);
+    }
+
+    /** Un 409 o un 403 que el usuario provoca al usar la app no es un fallo nuestro: no va al log. */
+    #[DataProvider('expectedErrors')]
+    public function test_an_expected_error_is_not_reported(Throwable $error): void
+    {
+        $this->assertFalse(app(ExceptionHandler::class)->shouldReport($error));
+    }
+
+    /** @return array<string, array{Throwable}> */
+    public static function expectedErrors(): array
+    {
+        return [
+            'conversación ocupada' => [new ConversationBusyException],
+            'conversación esperando una aprobación' => [new ConversationAwaitingApproval],
+            'nada que continuar' => [new NothingToResume],
+            'sin aprobación pendiente' => [new NoPendingApproval],
+            'respuesta detenida' => [new TurnStopped],
+            'plan ya decidido' => [new PlanNotPending],
+            'plan que no corre' => [new PlanNotRunning],
+            'plan que ya no se puede aprobar' => [new PlanNotApprovable('Falta un permiso.', [])],
+        ];
+    }
+
+    public function test_an_unexpected_error_is_reported(): void
+    {
+        $this->assertTrue(app(ExceptionHandler::class)->shouldReport(new RuntimeException('Un fallo nuestro.')));
     }
 }
