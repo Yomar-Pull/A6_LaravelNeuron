@@ -82,6 +82,14 @@ class AuthTest extends TestCase
         $this->assertSame(0, $this->user->tokens()->count());
     }
 
+    public function test_an_email_sent_as_a_list_is_a_validation_error(): void
+    {
+        $this->postJson('/api/auth/login', ['email' => ['ana@example.com'], 'password' => 'password'])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'VALIDATION_ERROR')
+            ->assertJsonStructure(['error' => ['details' => ['email']]]);
+    }
+
     public function test_repeated_login_attempts_are_throttled(): void
     {
         foreach (range(1, 5) as $attempt) {

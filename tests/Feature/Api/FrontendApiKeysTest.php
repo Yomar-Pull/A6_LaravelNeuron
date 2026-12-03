@@ -89,6 +89,13 @@ class FrontendApiKeysTest extends TestCase
         $this->postJson('/api/me/api-keys', ['provider' => 'ollama', 'url' => 'http://localhost:11434/api'])
             ->assertCreated()->assertJsonPath('data.url', 'http://localhost:11434/api');
     }
+    public function test_a_provider_sent_as_a_list_is_a_validation_error(): void
+    {
+        $this->postJson('/api/me/api-keys', ['provider' => ['anthropic'], 'key' => self::KEY])
+            ->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['details' => ['provider']]]);
+    }
+
     public function test_a_url_is_refused_when_the_provider_does_not_need_it_or_it_is_not_http(): void
     {
         $key = $this->keyOf($this->ana, 'anthropic', 'Personal');

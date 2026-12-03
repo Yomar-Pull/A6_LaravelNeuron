@@ -35,7 +35,9 @@ class ApiKeyController extends Controller
      */
     public function store(Request $request): ApiKeyResource
     {
-        $provider = AiProvider::query()->enabled()->where('nombre', (string) $request->input('provider'))->first();
+        // Se busca antes de validar porque las reglas dependen de él; si no llega como texto, no hay proveedor.
+        $name = $request->input('provider');
+        $provider = is_string($name) ? AiProvider::query()->enabled()->where('nombre', $name)->first() : null;
         $validated = $request->validate([
             'provider' => ['required', 'string', Rule::in($provider === null ? [] : [$provider->nombre])],
             'label' => ['nullable', 'string', 'max:100'],
