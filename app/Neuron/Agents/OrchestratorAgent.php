@@ -16,7 +16,7 @@ use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
 use NeuronAI\Agent\Middleware\Summarization;
-use NeuronAI\Agent\Nodes\ChatNode;
+use NeuronAI\Agent\Nodes\InferenceNode;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
@@ -78,12 +78,16 @@ final class OrchestratorAgent extends BaseAgent
         ];
     }
 
+    /**
+     * El resumen va en InferenceNode, como recomienda NeuronAI: cubre chat, stream y structured. Corre
+     * después de AgentLimits (ChatNode), que viene primero en la lista.
+     */
     protected function middleware(): array
     {
         $middleware = parent::middleware();
-        $middleware[ChatNode::class][] = new Summarization(
+        $middleware[InferenceNode::class] = [new Summarization(
             summaryPrompt: (string) file_get_contents(resource_path('orquestador/instrucciones-resumen.md')),
-        );
+        )];
 
         return $middleware;
     }
