@@ -186,6 +186,9 @@ usuario y las instrucciones de `resources/orquestador/instrucciones-resumen.md`)
 el hilo queda como resumen + los 5 últimos mensajes. Los mensajes resumidos **se borran**, para que la base
 no crezca sin fin: el usuario ve el resumen como un aviso al inicio del chat (`role: summary` en
 `GET /api/conversations/{id}/messages`) y lo que vino después. Ese turno espera una llamada más al modelo.
+Los 5 mensajes que quedan se guardan sin el pensamiento del modelo (`SummarizationWithoutReasoning`, que
+hereda del middleware y solo cambia eso): Claude firma cada bloque de pensamiento contra lo que había antes
+y, con el principio reemplazado por el resumen, rechazaría el mensaje siguiente con un 400.
 Límite conocido: NeuronAI le pasa al resumen el nombre de las herramientas llamadas, no su contenido, así
 que de un plan solo queda lo que dijo el texto de la conversación (el plan sigue en sus tablas). El recorte
 por la ventana de contexto (`AGENT_CONTEXT_WINDOW`, que archiva sin borrar) queda como respaldo.
