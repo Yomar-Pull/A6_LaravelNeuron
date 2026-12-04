@@ -108,6 +108,11 @@ docker compose run --rm app php artisan test               # usa la base `testin
 El panel de Horizon está en http://127.0.0.1:9292/horizon (solo en local). Horizon no recarga el
 código: después de cambiar un job, `docker compose exec horizon php artisan horizon:terminate`.
 
+Las etapas trabajan en la carpeta de cada repositorio (`ruta_raiz`, por ejemplo `/repos/yomar/api` en el
+seeder). Horizon monta `/repos` solo para leer, desde la carpeta `A6_REPOS` de la máquina o, sin ella,
+desde `storage/app/repos` (fuera de git). Para probar, basta un repositorio git en
+`storage/app/repos/yomar/api`; después de cambiar la carpeta, `docker compose up -d horizon`.
+
 ## API (tokens de Passport)
 
 ```bash
@@ -476,7 +481,7 @@ En `feature/tenancy-stancl`:
 
 | Tema | Qué falta |
 |---|---|
-| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Falta montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05). Un comando en curso se corta al interrumpir el plan |
+| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Horizon monta los repos en `/repos`, solo para leer (Q02); falta probarlo con repos reales de la empresa (Q05). Un comando en curso se corta al interrumpir el plan |
 | Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |
 | Memoria entre conversaciones automática (T14) | Memoria semántica de NeuronAI: elegir modelo de embeddings y almacén de vectores (Qdrant) |
