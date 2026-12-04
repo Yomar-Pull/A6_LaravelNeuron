@@ -48,10 +48,10 @@ Lo que demuestran los tests:
 - **Plan con aprobación** (`PlanApprovalTest`): un plan válido deja el turno en pausa hasta que el
   usuario decide; aprobado, se registra y arranca; rechazado, no se registra y el modelo recibe el
   motivo; uno inválido vuelve al modelo sin preguntar al usuario; un permiso quitado mientras espera
-  hace fallar la aprobación (`DESTINO_NO_AUTORIZADO`); un mensaje nuevo mientras espera da 409; una
-  decisión sin nada pendiente se rechaza; una herramienta inventada vuelve al modelo como error y el turno
-  sigue; un fallo interno se reporta y el modelo no ve detalles. El modelo solo ve sus agentes y
-  repositorios.
+  hace fallar la aprobación (`DESTINO_NO_AUTORIZADO`); un mensaje nuevo mientras espera lo descarta y
+  llega al modelo como motivo (el frontend bloquea la caja de texto hasta decidir); una decisión sin
+  nada pendiente se rechaza; una herramienta inventada vuelve al modelo como error y el turno sigue; un
+  fallo interno se reporta y el modelo no ve detalles. El modelo solo ve sus agentes y repositorios.
 - **Ejecución del plan** (`PlanExecutionTest`): las etapas independientes se encolan juntas y la que
   depende de ellas espera a ambas y recibe sus respuestas; una etapa se encola una sola vez aunque
   sus dependencias terminen dos veces; una etapa fallida cancela las que esperaban y falla el plan;
