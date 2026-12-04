@@ -15,13 +15,19 @@ use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
+use NeuronAI\Agent\Middleware\Summarization;
+use NeuronAI\Agent\Nodes\InferenceNode;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
- * El agente de una conversación: propone planes (`registrar_plan`) y usa la memoria del usuario. El hilo
+ * El orquestador: conversa con el usuario, propone planes (`registrar_plan`) y usa la memoria del usuario. El hilo
  * es la conversación. Sus herramientas reciben el usuario de la conversación, no el que diga el modelo.
+ *
+ * Una conversación larga se resume con Summarization de NeuronAI, con sus valores por defecto: cuando el
+ * historial pasa de 50 000 tokens, antes de responder, los mensajes viejos se reemplazan por un resumen
+ * y quedan los 5 últimos. Los mensajes resumidos se borran.
  */
-final class ConversationAgent extends BaseAgent
+final class OrchestratorAgent extends BaseAgent
 {
     private Conversation $conversation;
 
@@ -70,6 +76,20 @@ final class ConversationAgent extends BaseAgent
             SearchMemoryTool::make($context, $this->catalog),
             ReadMemoryTool::make($context, $this->catalog),
         ];
+    }
+
+    /**
+     * El resumen va en InferenceNode, como recomienda NeuronAI: cubre chat, stream y structured. Corre
+     * después de AgentLimits (ChatNode), que viene primero en la lista.
+     */
+    protected function middleware(): array
+    {
+        $middleware = parent::middleware();
+        $middleware[InferenceNode::class] = [new Summarization(
+            summaryPrompt: (string) file_get_contents(resource_path('orquestador/instrucciones-resumen.md')),
+        )];
+
+        return $middleware;
     }
 
     protected function limits(): array

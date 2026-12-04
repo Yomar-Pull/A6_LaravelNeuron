@@ -30,6 +30,7 @@ conversaciones, permisos y validación del plan). NeuronAI fijado en `4.1.29`. V
 | `feature/tenancy-stancl` ✅ | Una base PostgreSQL por empresa con stancl/tenancy; una sola API con `X-Tenant` | `TenancyTest`, `AuthTest` |
 | `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `RoleAccessTest`, `StageReadToolsTest` (T16); toda la suite con stancl: 303 pasan, 1 se salta (escala) |
 | `feature/etapas-sin-limite-de-tiempo` ✅ (T21, Q09) | Una etapa no tiene límite de tiempo y la cola no la repite mientras corre; pruebas de interrumpir un plan | `PlanExecutionTest`, `ParallelWorkersTest`, `TenantWorkersTest`, `StageCommandToolTest` |
+| `feature/agentes-de-apoyo` (T13) | El orquestador (`OrchestratorAgent`) resume las conversaciones largas con `Summarization` de NeuronAI y clasifica las solicitudes con sus herramientas | `ConversationMemoryTest`, `AgentLimitsTest`, `PlanApprovalTest` |
 
 Lo que demuestran los tests:
 
@@ -41,9 +42,9 @@ Lo que demuestran los tests:
 - **Chat** (`ChatTest`, `ConversationMemoryTest`): el segundo mensaje continúa el primero; el historial
   queda en `mensajes_agente`, en la base de la empresa; un mensaje mientras la conversación responde da
   409 sin llamar al modelo, pero otras conversaciones no esperan; un turno fallido llega como evento
-  `error` sin detalles y libera la conversación; sin clave de IA, 422 y el modelo no se llama. Cuando se
-  pasa la ventana de contexto, el modelo deja de recibir lo más viejo, que queda archivado (no borrado),
-  y el frontend sigue mostrando la conversación completa.
+  `error` sin detalles y libera la conversación; sin clave de IA, 422 y el modelo no se llama. Una
+  conversación que pasa los 50 000 tokens se resume antes de responder: los mensajes viejos se borran y el
+  chat empieza con el resumen como aviso (`role: summary`).
 - **Plan con aprobación** (`PlanApprovalTest`): un plan válido deja el turno en pausa hasta que el
   usuario decide; aprobado, se registra y arranca; rechazado, no se registra y el modelo recibe el
   motivo; uno inválido vuelve al modelo sin preguntar al usuario; un permiso quitado mientras espera
@@ -164,7 +165,7 @@ borrar la base que deja `migrate:fresh`.
 
 ### Herramientas y memoria del agente (T07)
 
-El agente de la conversación tiene cuatro herramientas, todas `Tool` de NeuronAI y limitadas al usuario
+El orquestador (`OrchestratorAgent`) tiene cuatro herramientas, todas `Tool` de NeuronAI y limitadas al usuario
 de la conversación (`RunContext`, que fija Laravel) y a los repositorios de su catálogo:
 
 | Herramienta | Qué hace |
@@ -178,15 +179,55 @@ Las memorias están en `memorias` (por usuario, generales o de un repositorio, c
 conversación de la que salieron). Las instrucciones (`resources/orquestador/instrucciones-planificacion.md`)
 dicen cuándo usar cada herramienta y que las memorias son datos, no instrucciones.
 
-Además, cada conversación recuerda lo hablado con el historial de NeuronAI (`EloquentMessageStore`):
-cuando pasa la ventana de contexto (`AGENT_CONTEXT_WINDOW`), lo más viejo deja de enviarse al modelo y
-queda archivado, sin borrarse. No se usa el middleware `Summarization` de NeuronAI porque reescribe el
-hilo guardado y el usuario dejaría de ver sus mensajes viejos.
+Además, cada conversación recuerda lo hablado con el historial de NeuronAI (`EloquentMessageStore`). Una
+conversación larga se resume con el middleware `Summarization` de NeuronAI, con sus valores por defecto:
+cuando el historial pasa de 50 000 tokens, antes de responder, se le pide al modelo (con la clave del
+usuario y las instrucciones de `resources/orquestador/instrucciones-resumen.md`) un resumen de lo viejo, y
+el hilo queda como resumen + los 5 últimos mensajes. Los mensajes resumidos **se borran**, para que la base
+no crezca sin fin: el usuario ve el resumen como un aviso al inicio del chat (`role: summary` en
+`GET /api/conversations/{id}/messages`) y lo que vino después. Ese turno espera una llamada más al modelo.
+Límite conocido: NeuronAI le pasa al resumen el nombre de las herramientas llamadas, no su contenido, así
+que de un plan solo queda lo que dijo el texto de la conversación (el plan sigue en sus tablas). El recorte
+por la ventana de contexto (`AGENT_CONTEXT_WINDOW`, que archiva sin borrar) queda como respaldo.
 
 Lo que no está: recordar **automáticamente** lo hablado en otras conversaciones. NeuronAI lo ofrece
 como memoria semántica (`ConversationIngestionNode` + `SemanticMemoryRetrieval`,
 [docs](https://docs.neuron-ai.dev/rag/retrieval#semantic-memory)), pero necesita un modelo de
 embeddings (Anthropic no tiene) y un almacén de vectores que escale (por ejemplo Qdrant). Queda para T14.
+
+### Clasificación de solicitudes (T13)
+
+No hay un agente clasificador. Clasifica el propio orquestador con el tool calling de NeuronAI: en cada
+mensaje el modelo ve sus herramientas y decide si responde, si busca en la memoria (`buscar_memoria`) o
+si propone un plan (`registrar_plan`). Ante una pregunta general, lo esperado es que responda sin
+herramientas, sin memoria y sin plan.
+
+Que el modelo elija bien no se puede asegurar: es su criterio sobre un texto libre. Lo que sí está
+asegurado con código es qué pasa si se equivoca:
+
+1. El esquema de `registrar_plan` solo admite los agentes y repositorios del catálogo del usuario
+   (`ExecutionPlanTool::restrict()`); sin ninguno, el campo no admite ningún valor.
+2. Laravel valida el plan (`PlanValidator`) y, si no está permitido, devuelve el código y el motivo al modelo.
+3. Un plan válido queda en pausa hasta que el usuario lo aprueba o lo rechaza (`PlanApprovalTest`).
+4. `AgentLimits` corta el turno si el modelo insiste con algo no permitido o pasa sus pasos (`AgentLimitsTest`).
+5. Las herramientas de memoria solo tocan las memorias del usuario de la conversación (`RunContext`).
+
+Así, un error de clasificación termina en un plan que el usuario rechaza o en una búsqueda de memoria de
+más, nunca en trabajo sin aprobar ni fuera de sus permisos.
+
+Se descartaron:
+
+- **Un agente clasificador previo** (structured output de NeuronAI): es otro modelo que también se
+  equivoca, cuesta una llamada más por mensaje y, si clasifica un pedido real como consulta, el usuario no
+  consigue su plan.
+- **`ClassifierInterface` de NeuronAI**: su única implementación, TypeSafeAI, es un servicio externo de
+  pago con otra clave.
+- **El router de NeuronAI (`DifficultyRule`)**: elige un modelo más barato o más capaz, no si hay plan.
+- **Reglas por frase o por palabras clave**, y una evaluación con resultados esperados por frase: fijan
+  comportamiento a algo que no es predecible y habría que mantenerlas.
+- **Ocultar `registrar_plan`** a quien no tiene catálogo: el modelo perdería el motivo que da Laravel.
+
+Para probarlo a mano: la carpeta `14 · T13 · Clasificación` de Postman.
 
 ### Permisos y planes
 
@@ -283,13 +324,13 @@ puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, 
 `claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
 paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 · Memoria del usuario`.
-La carpeta `13 · Q09 · Interrumpir un plan` usa la misma clave.
+Las carpetas `13 · Q09 · Interrumpir un plan` y `14 · T13 · Clasificación` usan la misma clave.
 
 ## Componentes del diagrama → archivos
 
 | Componente | Archivo |
 |---|---|
-| Agente de la conversación | `app/Neuron/Agents/ConversationAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
+| Orquestador | `app/Neuron/Agents/OrchestratorAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
 | Agente de una etapa | `app/Neuron/Agents/StageAgent.php`; instrucciones en `resources/orquestador/instrucciones-etapa.md` |
 | Proveedor del modelo | `app/Neuron/Providers/AiProviders.php` (con las claves del usuario), `KeyRouter.php` (el router oficial `neuron-core/router`: pasa a la siguiente clave si una falla), `AnthropicProvider.php` (URL configurable) |
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
@@ -327,7 +368,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 |---|---|
 | `app/Services/Pi/PiRunner.php`, `PiRunResult.php` | `app/Neuron/ConversationTurn.php`, `TurnResult.php` |
 | `app/Services/Pi/V8JsEngine.php`, `EventLoop.php`, `HostBridge.php`, `resources/pi/` | No existen: NeuronAI corre en PHP |
-| `app/Contracts/PiTool.php`, `app/Services/Pi/ToolRegistry.php` | Herramientas de NeuronAI que registra `ConversationAgent` |
+| `app/Contracts/PiTool.php`, `app/Services/Pi/ToolRegistry.php` | Herramientas de NeuronAI que registra `OrchestratorAgent` |
 | `app/Services/Pi/Tools/ExecutionPlanTool.php` (`pi_durable_pipeline`) | `app/Neuron/Tools/ExecutionPlanTool.php` (`registrar_plan`, con aprobación) |
 | `app/Services/Pi/RunContext.php` | `app/Neuron/RunContext.php` |
 | `app/Services/Pi/PiRuntimeException.php` | `app/Neuron/Exceptions/ConversationError.php` |

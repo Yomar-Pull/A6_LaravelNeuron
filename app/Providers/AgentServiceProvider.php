@@ -2,7 +2,7 @@
 
 namespace App\Providers;
 
-use App\Neuron\Agents\ConversationAgent;
+use App\Neuron\Agents\OrchestratorAgent;
 use App\Neuron\ConversationTurn;
 use App\Plans\PlanProposals;
 use App\Plans\PlanValidator;
@@ -20,7 +20,7 @@ class AgentServiceProvider extends ServiceProvider
     {
         $this->app->bind(PlanValidator::class, fn () => new PlanValidator(config('agent.plan_tool')));
         $this->app->bind(ConversationTurn::class, fn (Application $app) => new ConversationTurn(
-            agents: $app->make(ConversationAgent::class),
+            agents: $app->make(OrchestratorAgent::class),
             proposals: $app->make(PlanProposals::class),
             lockSeconds: config('agent.turn_lock_seconds'),
         ));

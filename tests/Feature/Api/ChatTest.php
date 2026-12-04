@@ -9,7 +9,7 @@ use App\Models\Memory;
 use App\Models\PlanProposal;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Neuron\Agents\ConversationAgent;
+use App\Neuron\Agents\OrchestratorAgent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -147,7 +147,7 @@ class ChatTest extends TestCase
         $model->addResponses(new AssistantMessage('Hola'));
         $conversation = Conversation::factory()->for($this->luis)->create();
         // Como un proceso que muere a mitad: la ejecución queda tomada y nadie la cierra.
-        $agent = app(ConversationAgent::class)->forConversation($conversation);
+        $agent = app(OrchestratorAgent::class)->forConversation($conversation);
         $dead = $agent->stream(new UserMessage('Hola'));
         $dead->current();
 
@@ -156,7 +156,7 @@ class ChatTest extends TestCase
         config(['agent.lease_seconds' => 1]);
         $expired = Conversation::factory()->for($this->luis)->create();
         $model->addResponses(new AssistantMessage('Hola'), new AssistantMessage('De vuelta'));
-        $died = app(ConversationAgent::class)->forConversation($expired)->stream(new UserMessage('Hola'));
+        $died = app(OrchestratorAgent::class)->forConversation($expired)->stream(new UserMessage('Hola'));
         $died->current();
         sleep(2);
         $this->assertSame('De vuelta', self::answer(self::events($this->resume($expired)->assertOk())));
@@ -192,7 +192,7 @@ class ChatTest extends TestCase
     {
         $this->fakeModel(new AssistantMessage('Hola'));
         $conversation = Conversation::factory()->for($this->luis)->create();
-        $running = app(ConversationAgent::class)->forConversation($conversation)->stream(new UserMessage('Hola'));
+        $running = app(OrchestratorAgent::class)->forConversation($conversation)->stream(new UserMessage('Hola'));
         $running->current();
 
         $this->assertSame([], $this->getJson("/api/conversations/{$conversation->id}/messages")->json('data'));

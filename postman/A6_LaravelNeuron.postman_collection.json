@@ -174,6 +174,31 @@
     {
       "key": "claveQ09Id",
       "value": ""
+    },
+    {
+      "key": "mensajeT13",
+      "value": "¿Qué es un plan de ejecución?",
+      "type": "string"
+    },
+    {
+      "key": "planT13",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tokenT13",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clavesApagadasT13",
+      "value": "[]",
+      "type": "string"
+    },
+    {
+      "key": "claveT13Id",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -5954,6 +5979,342 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('sin la clave de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('Q09'))).to.have.length(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "14 · T13 · Clasificación",
+      "description": "T13: el orquestador decide solo, con sus herramientas, si responde, si usa la memoria o si propone un plan. No hay resultados esperados por mensaje: esta carpeta muestra lo que decidió.\n\nAntes: pon tu clave en la variable `claveIa` de la colección, solo en el valor local (Current value). Corre \"Login demo\" y \"Preparar\" una vez.\n\nDespués, las veces que quieras: cambia la variable `mensajeT13` (por ejemplo \"¿Qué es un plan de ejecución?\", \"Agrega validación al login del repositorio api\", \"Agrega validación al login del repositorio web\", donde demo no tiene permiso, o \"Recuerda que uso PHP 8.5\") y corre \"Mandar un mensaje\". Cada mensaje abre una conversación nueva. En la consola de Postman (View → Show Postman Console) ves qué hizo y su respuesta. Si propuso un plan, \"Descartar el plan\" lo rechaza; si no, ese paso se salta.\n\nEl chat no avisa cuándo el modelo usa la memoria: lo guardado se ve en `GET /me/memories` (carpeta 08). Termina siempre con \"Restaurar\". Gasta unos pocos tokens por mensaje.",
+      "item": [
+        {
+          "name": "Login demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenT13', pm.response.json().token ?? pm.response.json().data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preparar: mi clave de Claude",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT13}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"T13\",\n  \"key\": \"{{claveIa}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.variables.get('baseUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT13'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
+                  "// Apaga las otras claves de demo, para que solo se use la de esta prueba. El último paso las enciende.",
+                  "(async () => {",
+                  "  const off = [];",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('T13')) { await call('DELETE', '/me/api-keys/' + key.id); continue; }",
+                  "    if (key.isEnabled) { await call('PATCH', '/me/api-keys/' + key.id, { isEnabled: false }); off.push(key.id); }",
+                  "  }",
+                  "  if (off.length > 0) pm.collectionVariables.set('clavesApagadasT13', JSON.stringify(off));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201: si da 422, falta tu clave en la variable claveIa', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('claveT13Id', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mandar un mensaje",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT13}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"{{mensajeT13}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// No hay un resultado esperado por mensaje: solo se muestra lo que decidió el orquestador.",
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
+                  "pm.test('200 y termina con done', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(events[events.length - 1].event).to.eql('done');",
+                  "});",
+                  "const plan = events.find(e => e.event === 'plan');",
+                  "const rechazados = events.filter(e => e.event === 'step' && e.data.type === 'plan_rejected');",
+                  "pm.collectionVariables.set('planT13', plan ? plan.data.id : '');",
+                  "console.log('Mensaje:', pm.variables.get('mensajeT13'));",
+                  "console.log('Qué hizo:', plan ? 'propuso un plan (queda esperando tu aprobación)' : rechazados.length > 0 ? 'intentó un plan y Laravel lo rechazó' : 'respondió sin proponer un plan');",
+                  "for (const r of rechazados) console.log('Motivo de Laravel:', r.data.reason);",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Descartar el plan (si propuso uno)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT13}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planT13}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planT13}}",
+                "reject"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Era una prueba de clasificación\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin plan propuesto no hay nada que descartar.",
+                  "if (!pm.collectionVariables.get('planT13')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200: el plan quedó descartado', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('planT13', '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restaurar las claves de demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenT13}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.variables.get('baseUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenT13'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
+                  "(async () => {",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('T13')) await call('DELETE', '/me/api-keys/' + key.id);",
+                  "  }",
+                  "  for (const id of JSON.parse(pm.collectionVariables.get('clavesApagadasT13') || '[]')) {",
+                  "    await call('PATCH', '/me/api-keys/' + id, { isEnabled: true });",
+                  "  }",
+                  "  pm.collectionVariables.set('clavesApagadasT13', '[]');",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sin la clave de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('T13'))).to.have.length(0));"
                 ]
               }
             }
