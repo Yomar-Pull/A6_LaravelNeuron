@@ -14,6 +14,6 @@ final class AiKeyPolicy
 {
     public function manage(User $user, AiKey $key): Response
     {
-        return $key->user_id === $user->id ? Response::allow() : Response::denyAsNotFound();
+        return $key->user()->is($user) ? Response::allow() : Response::denyAsNotFound();
     }
 }

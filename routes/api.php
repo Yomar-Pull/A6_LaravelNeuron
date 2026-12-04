@@ -62,10 +62,13 @@ Route::middleware(InitializeTenancyByRequestData::class)->name('api.')->group(fu
         Route::get('/conversations/{conversation}/plans', [PlanController::class, 'forConversation'])
             ->can('view', 'conversation')
             ->name('conversations.plans');
-        Route::get('/plans/{plan}', [PlanController::class, 'show'])->whereNumber('plan')->can('view', 'plan')->name('plans.show');
-        Route::get('/plans/{plan}/events', [PlanController::class, 'events'])->whereNumber('plan')->can('view', 'plan')->name('plans.events');
-        Route::post('/plans/{plan}/approve', [PlanController::class, 'approve'])->whereNumber('plan')->can('view', 'plan')->name('plans.approve');
-        Route::post('/plans/{plan}/reject', [PlanController::class, 'reject'])->whereNumber('plan')->can('view', 'plan')->name('plans.reject');
-        Route::post('/plans/{plan}/cancel', [PlanController::class, 'cancel'])->whereNumber('plan')->can('view', 'plan')->name('plans.cancel');
+        Route::prefix('/plans/{plan}')->whereNumber('plan')->can('view', 'plan')->name('plans.')
+            ->controller(PlanController::class)->group(function () {
+                Route::get('/', 'show')->name('show');
+                Route::get('/events', 'events')->name('events');
+                Route::post('/approve', 'approve')->name('approve');
+                Route::post('/reject', 'reject')->name('reject');
+                Route::post('/cancel', 'cancel')->name('cancel');
+            });
     });
 });

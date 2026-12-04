@@ -6,7 +6,7 @@ x-php: &php
   working_dir: /app
   volumes:
     - .:/app
-  environment:
+  environment: &php-env
     REDIS_HOST: redis
     DB_HOST: pgsql
   depends_on:
@@ -21,7 +21,12 @@ services:
     ports:
       # Solo en localhost por defecto; APP_BIND=0.0.0.0 lo abre a la red. Postman usa el 9292.
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-9292}:8000"
-    command: php artisan serve --host=0.0.0.0 --port=8000
+    # Con un solo proceso, "detener" espera a que termine la respuesta que quiere cortar. Laravel solo
+    # usa varios con --no-reload; por eso un cambio en .env pide reiniciar el contenedor.
+    environment:
+      <<: *php-env
+      PHP_CLI_SERVER_WORKERS: 4
+    command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
 
   # Los workers que corren las etapas en paralelo (config/horizon.php dice cuántos). No recarga el
   # código: después de cambiar un job, `docker compose exec horizon php artisan horizon:terminate`.

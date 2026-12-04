@@ -29,9 +29,9 @@ class MemoryTest extends TestCase
 
     public function test_the_user_sees_only_their_memories_general_ones_first(): void
     {
-        $repo = $this->memoryOf($this->user, 'En web usamos tabs.', 'web');
-        $general = $this->memoryOf($this->user, 'Respuestas cortas.');
-        $this->memoryOf(User::factory()->create(), 'De otro usuario.');
+        $repo = Memory::factory()->for($this->user)->create(['contenido' => 'En web usamos tabs.', 'repositorio' => 'web']);
+        $general = Memory::factory()->for($this->user)->create(['contenido' => 'Respuestas cortas.']);
+        Memory::factory()->create(['contenido' => 'De otro usuario.']);
         Passport::actingAs($this->user);
 
         $this->getJson('/api/me/memories')
@@ -48,7 +48,7 @@ class MemoryTest extends TestCase
 
     public function test_the_user_deletes_their_memory(): void
     {
-        $memory = $this->memoryOf($this->user, 'Algo que ya no aplica.');
+        $memory = Memory::factory()->for($this->user)->create(['contenido' => 'Algo que ya no aplica.']);
         Passport::actingAs($this->user);
 
         $this->deleteJson("/api/me/memories/{$memory->id}")->assertNoContent();
@@ -58,10 +58,10 @@ class MemoryTest extends TestCase
 
     public function test_the_memory_of_another_user_or_tenant_does_not_exist(): void
     {
-        $other = $this->memoryOf(User::factory()->create(), 'De otro usuario.');
+        $other = Memory::factory()->create(['contenido' => 'De otro usuario.']);
         // Tres, para que el id de la última no exista en esta empresa.
         $tenant = $this->createTenant('otro');
-        $foreign = $tenant->run(fn () => Collection::times(3, fn () => $this->memoryOf(User::factory()->create(), 'De otro tenant.'))->last());
+        $foreign = $tenant->run(fn () => Collection::times(3, fn () => Memory::factory()->create(['contenido' => 'De otro tenant.']))->last());
         Passport::actingAs($this->user);
 
         $this->deleteJson("/api/me/memories/{$other->id}")->assertNotFound()->assertJsonPath('error.code', 'NOT_FOUND');
@@ -75,8 +75,4 @@ class MemoryTest extends TestCase
         $this->getJson('/api/me/memories')->assertUnauthorized();
     }
 
-    private function memoryOf(User $user, string $content, ?string $repository = null): Memory
-    {
-        return Memory::forceCreate(['user_id' => $user->id, 'contenido' => $content, 'repositorio' => $repository]);
-    }
 }

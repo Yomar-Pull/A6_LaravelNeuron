@@ -7,7 +7,6 @@ use App\Models\Repository;
 use App\Models\User;
 use App\Neuron\Exceptions\StageError;
 use App\Permissions\UserCatalog;
-use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use Illuminate\Support\Facades\Log;
 use NeuronAI\Tools\Tool;
@@ -98,18 +97,21 @@ abstract class StageTool extends Tool
     /**
      * La ruta real (relativa a la raíz) que pide el modelo, o el rechazo. Con los enlaces resueltos tiene
      * que quedar dentro de las rutas de la etapa y no estar protegida, ni por su nombre ni por su destino.
+     *
+     * @param  string|null  $request  lo que queda en el registro si se rechaza; sin él, el nombre de la herramienta
      */
-    protected function readable(string $root, string $path): string|ToolOutput
+    protected function readable(string $root, string $path, ?string $request = null): string|ToolOutput
     {
+        $request ??= $this->name;
         $resolved = RepositoryPaths::inside($root, $path, $this->stage->rutas);
         if ($resolved === null && RepositoryPaths::isMissing($root, $path, $this->stage->rutas)) {
-            return $this->refuse($this->name, 'RUTA_NO_EXISTE', 'Esa ruta no existe.', ['ruta' => $path]);
+            return $this->refuse($request, 'RUTA_NO_EXISTE', 'Esa ruta no existe.', ['ruta' => $path]);
         }
         if ($resolved === null) {
-            return $this->refuse($this->name, 'RUTA_NO_AUTORIZADA', 'La ruta tiene que existir y estar dentro de las rutas de la etapa.', ['ruta' => $path, 'rutas' => $this->stage->rutas]);
+            return $this->refuse($request, 'RUTA_NO_AUTORIZADA', 'La ruta tiene que existir y estar dentro de las rutas de la etapa.', ['ruta' => $path, 'rutas' => $this->stage->rutas]);
         }
-        if (ProtectedFiles::covers($path) || ProtectedFiles::hides($root, $resolved)) {
-            return $this->refuse($this->name, 'ARCHIVO_PROTEGIDO', self::PROTECTED, ['ruta' => $path]);
+        if (RepositoryPaths::isProtected($path) || RepositoryPaths::hides($root, $resolved)) {
+            return $this->refuse($request, 'ARCHIVO_PROTEGIDO', self::PROTECTED, ['ruta' => $path]);
         }
 
         return $resolved;

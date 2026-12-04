@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -34,7 +35,7 @@ class ConversationController extends Controller
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        $pageSize = min(max((int) $request->query('pageSize', 30), 1), 100);
+        $pageSize = Number::clamp($request->integer('pageSize', 30), 1, 100);
 
         return ConversationResource::collection(
             $request->user()->conversations()->orderByDesc('updated_at')->orderByDesc('id')->paginate($pageSize)

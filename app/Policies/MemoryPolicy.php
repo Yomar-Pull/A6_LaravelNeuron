@@ -14,6 +14,6 @@ final class MemoryPolicy
 {
     public function delete(User $user, Memory $memory): Response
     {
-        return $memory->user_id === $user->id ? Response::allow() : Response::denyAsNotFound();
+        return $memory->user()->is($user) ? Response::allow() : Response::denyAsNotFound();
     }
 }

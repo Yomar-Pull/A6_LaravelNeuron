@@ -10,6 +10,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Support\Number;
 use Illuminate\Validation\Rule;
 
 /**
@@ -21,7 +22,7 @@ class ApiKeyController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $pageSize = min(max((int) $request->query('pageSize', 20), 1), 100);
+        $pageSize = Number::clamp($request->integer('pageSize', 20), 1, 100);
 
         return ApiKeyResource::collection(
             AiKey::query()->where('user_id', $request->user()->id)->orderBy('id')->paginate($pageSize)
@@ -48,7 +49,7 @@ class ApiKeyController extends Controller
 
         $key = new AiKey([
             'proveedor' => $validated['provider'],
-            'etiqueta' => $validated['label'] ?? 'Personal',
+            'etiqueta' => $validated['label'] ?? AiKey::DEFAULT_LABEL,
             'clave' => $validated['key'] ?? '',
             'url' => $validated['url'] ?? null,
             'modelo' => $validated['model'] ?? null,

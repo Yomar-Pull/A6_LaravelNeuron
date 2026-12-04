@@ -156,9 +156,9 @@ class MemoryToolsTest extends TestCase
 
     public function test_search_finds_only_the_memories_of_the_user_and_read_returns_one_whole(): void
     {
-        $tabs = $this->memoryOf($this->luis, 'En web usamos tabs para indentar.', 'web');
-        $this->memoryOf($this->luis, 'Los commits van en español.');
-        $demo = $this->memoryOf(User::query()->where('email', 'demo@example.com')->firstOrFail(), 'Demo también usa tabs.');
+        $tabs = Memory::factory()->for($this->luis)->create(['contenido' => 'En web usamos tabs para indentar.', 'repositorio' => 'web']);
+        Memory::factory()->for($this->luis)->create(['contenido' => 'Los commits van en español.']);
+        $demo = Memory::factory()->for(User::query()->where('email', 'demo@example.com')->firstOrFail())->create(['contenido' => 'Demo también usa tabs.']);
         $model = $this->fakeModel(
             $this->calls('buscar_memoria', ['consulta' => 'tabs']),
             $this->calls('leer_memoria', ['id' => $tabs->id]),
@@ -175,10 +175,10 @@ class MemoryToolsTest extends TestCase
 
     public function test_the_memory_of_another_user_or_tenant_does_not_exist(): void
     {
-        $demo = $this->memoryOf(User::query()->where('email', 'demo@example.com')->firstOrFail(), 'Lo de demo.');
+        $demo = Memory::factory()->for(User::query()->where('email', 'demo@example.com')->firstOrFail())->create(['contenido' => 'Lo de demo.']);
         // Tres, para que el id de la última no exista en esta empresa.
         $foreign = Tenant::query()->findOrFail('otro-tenant')->run(
-            fn () => Collection::times(3, fn () => $this->memoryOf(User::query()->firstOrFail(), 'Lo de otra empresa.'))->last()
+            fn () => Collection::times(3, fn () => Memory::factory()->for(User::query()->firstOrFail())->create(['contenido' => 'Lo de otra empresa.']))->last()
         );
         $model = $this->fakeModel(
             $this->calls('leer_memoria', ['id' => $demo->id]),
@@ -191,11 +191,6 @@ class MemoryToolsTest extends TestCase
         $results = $this->toolResultsSentTo($model);
         $this->assertStringContainsString('MEMORIA_NO_EXISTE', $results[0]);
         $this->assertStringContainsString('MEMORIA_NO_EXISTE', $results[1]);
-    }
-
-    private function memoryOf(User $user, string $content, ?string $repository = null): Memory
-    {
-        return Memory::forceCreate(['user_id' => $user->id, 'contenido' => $content, 'repositorio' => $repository]);
     }
 
     /** @param  array<string, mixed>  $inputs */

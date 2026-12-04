@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Enums\PlanProposalStatus;
 use App\Enums\PlanStatus;
 use App\Enums\StageStatus;
+use App\Jobs\RunStageJob;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\PlanProposal;
@@ -26,9 +27,6 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class PlanResource extends JsonResource
 {
-    /** Los de RunStageJob::$maxExceptions. */
-    private const MAX_ATTEMPTS = 3;
-
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
@@ -98,7 +96,7 @@ class PlanResource extends JsonResource
             },
             'phase' => $stage?->estado === StageStatus::Running ? 'working' : null,
             'attempts' => $stage?->intentos ?? 0,
-            'maxAttempts' => self::MAX_ATTEMPTS,
+            'maxAttempts' => RunStageJob::MAX_EXCEPTIONS,
             'nextRetryAt' => $stage?->proximo_reintento_en?->toIso8601String(),
             'branch' => null,
             'pullRequestUrl' => null,

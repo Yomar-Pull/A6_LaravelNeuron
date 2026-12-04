@@ -6,7 +6,6 @@ use App\Models\ExecutionStage;
 use App\Neuron\Exceptions\StageError;
 use App\Neuron\StopSignal;
 use App\Permissions\UserCatalog;
-use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use FilesystemIterator;
 use Illuminate\Contracts\Process\ProcessResult;
@@ -116,15 +115,9 @@ final class StageCommandTool extends StageTool
             if (! is_string($argument) || str_starts_with($argument, '-') || ! ($command['paths'] ?? false)) {
                 return $this->refuse($comando, 'ARGUMENTO_NO_AUTORIZADO', 'Ese argumento no está permitido para este comando.', ['argumento' => $argument]);
             }
-            $path = RepositoryPaths::inside($root, $argument, $this->stage->rutas);
-            if ($path === null && RepositoryPaths::isMissing($root, $argument, $this->stage->rutas)) {
-                return $this->refuse($comando, 'RUTA_NO_EXISTE', 'Esa ruta no existe.', ['ruta' => $argument]);
-            }
-            if ($path === null) {
-                return $this->refuse($comando, 'RUTA_NO_AUTORIZADA', 'La ruta tiene que existir y estar dentro de las rutas de la etapa.', ['ruta' => $argument, 'rutas' => $this->stage->rutas]);
-            }
-            if (ProtectedFiles::covers($argument) || ProtectedFiles::hides($root, $path)) {
-                return $this->refuse($comando, 'ARCHIVO_PROTEGIDO', self::PROTECTED, ['ruta' => $argument]);
+            $path = $this->readable($root, $argument, $comando);
+            if ($path instanceof ToolOutput) {
+                return $path;
             }
             $paths[] = $path;
         }
@@ -169,7 +162,7 @@ final class StageCommandTool extends StageTool
         }
         // Git repite el nombre de un archivo con conflictos.
         $changed = array_values(array_unique(array_filter(explode("\0", $listing->output()), fn (string $file) => $file !== '')));
-        $visible = array_values(array_filter($changed, fn (string $file) => ! ProtectedFiles::hides($root, $file)));
+        $visible = array_values(array_filter($changed, fn (string $file) => ! RepositoryPaths::hides($root, $file)));
         $omitted = count($changed) - count($visible);
         // Sin archivos visibles no se corre: sin rutas, mostraría todo el repositorio.
         if ($visible === []) {

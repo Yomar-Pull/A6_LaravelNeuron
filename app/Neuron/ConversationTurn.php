@@ -50,6 +50,9 @@ use Throwable;
  */
 final readonly class ConversationTurn
 {
+    /** La columna del motivo admite 1000 caracteres; el mensaje completo queda en el historial. */
+    private const REASON_LENGTH = 990;
+
     public function __construct(private OrchestratorAgent $agents, private PlanProposals $proposals, private int $lockSeconds) {}
     /** El lock de la conversación: quien lo tiene es el único que trabaja en ella. */
     public static function lock(Conversation $conversation, int $seconds): Lock
@@ -83,8 +86,7 @@ final readonly class ConversationTurn
                 return yield from $this->answered($agent, $pending, $prompt);
             } finally {
                 $this->settle($conversation, $agent, array_map(
-                    // La columna admite 1000 caracteres; el mensaje completo queda en el historial.
-                    fn (Action $action) => ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, 990)],
+                    fn (Action $action) => ['id' => $action->id, 'decision' => 'rechazar', 'motivo' => Str::limit($prompt, self::REASON_LENGTH)],
                     $pending,
                 ));
             }
@@ -192,7 +194,7 @@ final readonly class ConversationTurn
                         yield ['thinking', ['text' => $event->content]];
                     } elseif ($event instanceof KeySwitchChunk) {
                         yield ['step', ['type' => 'key_switch']];
-                    } elseif ($event instanceof ToolResultChunk && $event->tool->getName() === 'registrar_plan' && $event->tool->getApprovalState() !== ApprovalState::Rejected) {
+                    } elseif ($event instanceof ToolResultChunk && $event->tool->getName() === PlanProposals::TOOL && $event->tool->getApprovalState() !== ApprovalState::Rejected) {
                         // El plan que descartó el usuario no es un paso fallido del agente.
                         $result = $event->tool->getResult();
                         $failed = $result instanceof ToolOutput && $result->isError();
@@ -258,7 +260,7 @@ final readonly class ConversationTurn
                     $decisions[] = [
                         'id' => (string) $call->getCallId(),
                         'decision' => $state === ApprovalState::Approved ? 'aprobar' : 'rechazar',
-                        'motivo' => $call->getRejectReason() === null ? null : Str::limit($call->getRejectReason(), 990),
+                        'motivo' => $call->getRejectReason() === null ? null : Str::limit($call->getRejectReason(), self::REASON_LENGTH),
                     ];
                 }
             }

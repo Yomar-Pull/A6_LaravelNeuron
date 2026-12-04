@@ -6,7 +6,6 @@ use App\Permissions\Catalog;
 use App\Permissions\PermissionCatalog;
 use App\Plans\Exceptions\PlanRejected;
 use App\Plans\Paths\PathRules;
-use App\Plans\Paths\PromptPaths;
 use Opis\JsonSchema\Errors\ErrorFormatter;
 use Opis\JsonSchema\Validator;
 
@@ -135,7 +134,7 @@ final class PlanValidator
             }
         }
 
-        foreach (PromptPaths::forbidden($stage['prompt']) as $path) {
+        foreach (PathRules::forbiddenIn($stage['prompt']) as $path) {
             $reasons[] = ['codigo' => 'INSTRUCCION_NO_AUTORIZADA', 'mensaje' => 'Las instrucciones de la etapa piden una ruta fuera del repositorio.', 'ruta' => $path];
         }
 
