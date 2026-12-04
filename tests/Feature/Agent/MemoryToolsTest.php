@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\Memory;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Neuron\Tools\SaveMemoryTool;
 use Illuminate\Support\Collection;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -103,6 +104,54 @@ class MemoryToolsTest extends TestCase
         $this->assertStringContainsString('MEMORIA_INVALIDA', $this->toolResultSentTo($model));
 
         $this->assertSame(0, Memory::query()->count());
+    }
+
+    public function test_a_memory_at_the_length_limit_is_saved_and_a_longer_one_goes_back_to_the_model(): void
+    {
+        $model = $this->fakeModel(
+            $this->calls('guardar_memoria', ['contenido' => str_repeat('a', SaveMemoryTool::MAX_LENGTH + 1)]),
+            new AssistantMessage('Es muy larga.'),
+            $this->calls('guardar_memoria', ['contenido' => str_repeat('a', SaveMemoryTool::MAX_LENGTH)]),
+            new AssistantMessage('Guardada.'),
+        );
+
+        $this->chat($this->conversation, 'Recuerda esto tan largo');
+        $this->assertStringContainsString('MEMORIA_INVALIDA', $this->toolResultSentTo($model));
+        $this->assertSame(0, Memory::query()->count());
+
+        $this->chat($this->conversation, 'Recuerda esto que sí cabe');
+        $this->assertSame(SaveMemoryTool::MAX_LENGTH, mb_strlen((string) Memory::query()->sole()->contenido));
+    }
+
+    public function test_a_memory_id_that_is_missing_or_not_a_number_goes_back_to_the_model(): void
+    {
+        $model = $this->fakeModel(
+            $this->calls('leer_memoria', []),
+            new AssistantMessage('Falta el id.'),
+            $this->calls('leer_memoria', ['id' => 'la primera']),
+            new AssistantMessage('Ese id no sirve.'),
+        );
+
+        $this->chat($this->conversation, 'Lee la memoria');
+        $this->assertSame('Parameter "id" is required.', $this->toolResultSentTo($model));
+        $this->chat($this->conversation, 'Lee la primera');
+        $this->assertSame('Parameter "id" must be of type integer, string given.', $this->toolResultSentTo($model));
+    }
+
+    public function test_after_an_invalid_memory_the_corrected_one_is_saved_in_the_same_turn(): void
+    {
+        $model = $this->fakeModel(
+            $this->calls('guardar_memoria', ['contenido' => '   ']),
+            $this->calls('guardar_memoria', ['contenido' => 'Los commits van en español.']),
+            new AssistantMessage('Guardado.'),
+        );
+
+        $this->chat($this->conversation, 'Recuerda que los commits van en español');
+
+        $results = $this->toolResultsSentTo($model);
+        $this->assertStringContainsString('MEMORIA_INVALIDA', $results[0]);
+        $this->assertTrue(json_decode($results[1], true)['guardada']);
+        $this->assertSame('Los commits van en español.', Memory::query()->sole()->contenido);
     }
 
     public function test_search_finds_only_the_memories_of_the_user_and_read_returns_one_whole(): void

@@ -122,6 +122,55 @@ class StageReadToolsTest extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('buscame', json_encode(self::results($model)));
     }
 
+    /** @return array<string, array{string, array<string, mixed>, string}> */
+    public static function invalid(): array
+    {
+        return [
+            'texto de una letra' => ['buscar_texto', ['texto' => 'b'], 'TEXTO_INVALIDO'],
+            'texto de más de 200 letras' => ['buscar_texto', ['texto' => str_repeat('b', 201)], 'TEXTO_INVALIDO'],
+            'un archivo donde va una carpeta' => ['listar_archivos', ['ruta' => 'src/app.php'], 'NO_ES_CARPETA'],
+        ];
+    }
+
+    /** @param  array<string, mixed>  $inputs */
+    #[DataProvider('invalid')]
+    public function test_a_request_with_invalid_data_is_refused_and_the_stage_goes_on(string $tool, array $inputs, string $code): void
+    {
+        $model = $this->runStage([[$tool, $inputs]]);
+
+        $this->assertSame($code, self::results($model)[0]['error']['code']);
+        $this->assertSame(StageStatus::Completed, ExecutionStage::query()->sole()->estado);
+    }
+
+    /** @param  array<string, mixed>  $inputs */
+    #[TestWith(['leer_archivo', [], 'Parameter "ruta" is required.'])]
+    #[TestWith(['leer_archivo', ['ruta' => 'src/app.php', 'desde' => 'dos'], 'Parameter "desde" must be of type integer, string given.'])]
+    #[TestWith(['buscar_texto', ['texto' => ['buscame']], 'Parameter "texto" must be of type string, array given.'])]
+    public function test_a_missing_or_mistyped_input_goes_back_to_the_model_and_the_stage_goes_on(string $tool, array $inputs, string $message): void
+    {
+        $model = $this->runStage([[$tool, $inputs]]);
+
+        $this->assertSame($message, self::resultTexts($model)[0]);
+        $this->assertSame(StageStatus::Completed, ExecutionStage::query()->sole()->estado);
+    }
+
+    public function test_a_first_line_before_the_file_reads_from_the_start_and_one_after_it_reads_nothing(): void
+    {
+        $results = self::results($this->runStage([['leer_archivo', ['ruta' => 'src/app.php', 'desde' => 0]], ['leer_archivo', ['ruta' => 'src/app.php', 'desde' => 9]]]));
+
+        $this->assertSame([1, "uno\nBUSCAME aquí\ntres"], [$results[0]['desde'], $results[0]['contenido']]);
+        $this->assertSame([0, 3, null, ''], [$results[1]['lineas'], $results[1]['total'], $results[1]['siguiente'], $results[1]['contenido']]);
+    }
+
+    public function test_after_a_refused_path_the_corrected_one_is_read(): void
+    {
+        $model = $this->runStage([['leer_archivo', ['ruta' => 'docs/leeme.md']], ['leer_archivo', ['ruta' => 'src/app.php']]]);
+
+        $results = self::results($model);
+        $this->assertSame(['RUTA_NO_AUTORIZADA', "uno\nBUSCAME aquí\ntres"], [$results[0]['error']['code'], $results[1]['contenido']]);
+        $this->assertSame(StageStatus::Completed, ExecutionStage::query()->sole()->estado);
+    }
+
     public function test_a_long_file_is_read_in_parts_and_a_huge_one_is_refused(): void
     {
         config(['agent.read.file' => ['fileBytes' => 40, 'outputBytes' => 30_000, 'lines' => 2]]);
@@ -237,8 +286,14 @@ class StageReadToolsTest extends TestCase
     /** @return list<array<string, mixed>> */
     private static function results(FakeAIProvider $model): array
     {
+        return array_map(fn (string $text) => json_decode($text, true, flags: JSON_THROW_ON_ERROR), self::resultTexts($model));
+    }
+
+    /** @return list<string> el texto que recibió el modelo de cada llamada a la herramienta, en orden */
+    private static function resultTexts(FakeAIProvider $model): array
+    {
         $messages = array_filter($model->getRecorded()[array_key_last($model->getRecorded())]->messages, fn ($message) => $message instanceof ToolResultMessage);
 
-        return array_values(array_map(fn (ToolResultMessage $message) => json_decode((string) $message->getToolCalls()[0]->getResult(), true, flags: JSON_THROW_ON_ERROR), $messages));
+        return array_values(array_map(fn (ToolResultMessage $message) => (string) $message->getToolCalls()[0]->getResult(), $messages));
     }
 }
