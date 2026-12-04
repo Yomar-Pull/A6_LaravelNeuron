@@ -6,12 +6,16 @@ use App\Models\AgentMessage;
 use App\Models\Conversation;
 use App\Models\Tenant;
 use App\Models\User;
+use Generator;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ContentBlocks\ReasoningContent;
 use NeuronAI\Chat\Messages\ContentBlocks\TextContent;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\Usage;
+use NeuronAI\Exceptions\ProviderException;
+use NeuronAI\Providers\ProviderResponse;
+use NeuronAI\Testing\FakeAIProvider;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\Concerns\ReadsServerEvents;
 use Tests\TestCase;
@@ -19,7 +23,7 @@ use Tests\TestCase;
 /**
  * Cada conversación es un hilo del agente: su historial queda en `mensajes_agente`, en la base de su
  * empresa. Lo demás del chat (continuar, ocupada, errores, sin clave) lo prueba Api\ChatTest. Una
- * conversación larga se resume antes de responder.
+ * conversación larga se resume antes de responder, y un error al resumir o al responder no pierde nada.
  */
 class ConversationMemoryTest extends TestCase
 {
@@ -131,5 +135,119 @@ class ConversationMemoryTest extends TestCase
             array_slice(array_map(fn (Message $message) => $message->getContent(), $answer->messages), 1),
         );
         $this->assertSame(0, AgentMessage::query()->where('content', 'like', '%"reasoning"%')->count());
+    }
+
+    /** Resumir solo ahorra tokens: si el modelo falla al resumir, NeuronAI deja el historial como estaba. */
+    public function test_if_the_summary_fails_the_answer_arrives_and_no_message_is_lost(): void
+    {
+        $model = $this->failsOnce('chat',
+            new AssistantMessage('Anotado A'),
+            new AssistantMessage('Anotado B'),
+            (new AssistantMessage('Anotado C'))->setUsage(new Usage(60000, 100)),
+            (new AssistantMessage('Anotado D'))->setUsage(new Usage(60000, 100)),
+            new AssistantMessage('Pediste A, B, C y D.'),
+            new AssistantMessage('Anotado E'),
+        );
+
+        foreach (['Haz A', 'Haz B', 'Haz C', 'Haz D'] as $message) {
+            $this->chat($this->conversation, $message);
+        }
+
+        $this->assertSame(
+            ['Haz A', 'Anotado A', 'Haz B', 'Anotado B', 'Haz C', 'Anotado C', 'Haz D', 'Anotado D'],
+            array_column($this->messages(), 'content'),
+        );
+
+        // El turno siguiente vuelve a intentarlo, y esta vez resume.
+        $this->chat($this->conversation, 'Haz E');
+
+        $this->assertSame(['summary', 'Pediste A, B, C y D.'], [$this->messages()[0]['role'], $this->messages()[0]['content']]);
+        $this->assertSame('Anotado E', array_column($this->messages(), 'content')[array_key_last($this->messages())]);
+        // El resumen que falló no llega a registrarse: solo queda el que salió bien.
+        $this->assertCount(1, array_filter($model->getRecorded(), fn ($request) => $request->method === 'chat'));
+    }
+
+    public function test_an_answer_cut_after_the_summary_continues_without_summarizing_or_repeating_again(): void
+    {
+        // Como el modelo real: cada respuesta mide lo que había antes, así NeuronAI descuenta lo resumido.
+        $model = $this->failsOnce('stream',
+            (new AssistantMessage('Anotado A'))->setUsage(new Usage(20000, 100)),
+            (new AssistantMessage('Anotado B'))->setUsage(new Usage(40000, 100)),
+            (new AssistantMessage('Anotado C'))->setUsage(new Usage(60000, 100)),
+            new AssistantMessage('Pediste A, B y C.'),
+            new AssistantMessage('Anotado D'),
+        );
+        foreach (['Haz A', 'Haz B', 'Haz C'] as $message) {
+            $this->chat($this->conversation, $message);
+        }
+
+        // Se resume y, al responder, el modelo falla: la respuesta queda cortada.
+        $model->failNext();
+        $cut = self::events($this->postJson('/api/chat', ['message' => 'Haz D', 'conversationId' => $this->conversation->id])->assertOk());
+        $this->assertSame('error', end($cut)[0]);
+
+        $resumed = self::events($this->postJson("/api/conversations/{$this->conversation->id}/resume")->assertOk());
+
+        $this->assertSame('Anotado D', self::answer($resumed));
+        $this->assertSame(
+            [['summary', 'Pediste A, B y C.'], ['assistant', 'Anotado A'], ['user', 'Haz B'], ['assistant', 'Anotado B'], ['user', 'Haz C'], ['assistant', 'Anotado C'], ['user', 'Haz D'], ['assistant', 'Anotado D']],
+            array_map(fn (array $message) => [$message['role'], $message['content']], $this->messages()),
+        );
+        $this->assertCount(1, array_filter($model->getRecorded(), fn ($request) => $request->method === 'chat'));
+    }
+
+    /** @return list<array<string, mixed>> lo que el chat muestra de la conversación */
+    private function messages(): array
+    {
+        return $this->getJson("/api/conversations/{$this->conversation->id}/messages")->json('data');
+    }
+
+    /**
+     * Un modelo falso que falla una vez en `chat` (el resumen) o en `stream` (la respuesta). En `chat` falla
+     * a la primera; en `stream`, cuando el test llama a failNext().
+     */
+    private function failsOnce(string $method, Message ...$responses): FakeAIProvider
+    {
+        $model = new class($method, ...$responses) extends FakeAIProvider
+        {
+            private bool $failing;
+
+            public function __construct(private readonly string $failingMethod, Message ...$responses)
+            {
+                parent::__construct(...$responses);
+                $this->failing = $failingMethod === 'chat';
+            }
+
+            public function failNext(): void
+            {
+                $this->failing = true;
+            }
+
+            public function chat(Message ...$messages): ProviderResponse
+            {
+                $this->failIfAsked('chat');
+
+                return parent::chat(...$messages);
+            }
+
+            public function stream(Message ...$messages): Generator
+            {
+                $this->failIfAsked('stream');
+
+                return yield from parent::stream(...$messages);
+            }
+
+            private function failIfAsked(string $method): void
+            {
+                if ($this->failing && $method === $this->failingMethod) {
+                    $this->failing = false;
+
+                    throw new ProviderException('El proveedor no respondió.');
+                }
+            }
+        };
+        $this->fakeProviders(fn () => $model);
+
+        return $model;
     }
 }
