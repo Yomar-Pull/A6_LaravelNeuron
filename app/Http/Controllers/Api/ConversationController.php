@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Message;
@@ -28,6 +29,9 @@ use NeuronAI\Tools\ToolCall;
  */
 class ConversationController extends Controller
 {
+    /** El encabezado con que Summarization de NeuronAI guarda el resumen, como un mensaje del usuario. */
+    private const SUMMARY = "## Previous conversation summary:\n\n";
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $pageSize = min(max((int) $request->query('pageSize', 30), 1), 100);
@@ -40,7 +44,8 @@ class ConversationController extends Controller
     /**
      * Lo que se ve en el chat: los mensajes del usuario y el texto del agente, en orden. De las
      * herramientas solo se ven los planes propuestos y lo que el usuario respondió al descartarlos. Una
-     * respuesta que quedó a medias va al final como `FAILED`: se continúa con `resume`.
+     * respuesta que quedó a medias va al final como `FAILED`: se continúa con `resume`. Si la conversación
+     * se resumió, empieza con el resumen como un aviso (`role: summary`): los mensajes resumidos ya no existen.
      */
     public function messages(Conversation $conversation): JsonResponse
     {
@@ -56,7 +61,11 @@ class ConversationController extends Controller
             $plan = $message instanceof ToolCallMessage ? self::plans($message, $plans)->first() : null;
             $visible[] = [
                 'id' => $message->getId(),
-                'role' => $message instanceof UserMessage ? 'user' : 'assistant',
+                'role' => match (true) {
+                    self::isSummary($message) => 'summary',
+                    $message instanceof UserMessage => 'user',
+                    default => 'assistant',
+                },
                 'content' => $content,
                 'status' => 'COMPLETED',
                 'createdAt' => ($plan->created_at ?? $createdAt->get($message->getId()))?->toIso8601String(),
@@ -90,11 +99,17 @@ class ConversationController extends Controller
     private static function content(Message $message, Collection $plans): ?string
     {
         return match (true) {
+            self::isSummary($message) => Str::after($message->getContent(), self::SUMMARY),
             $message instanceof ToolResultMessage => self::text(collect($message->getToolCalls())->map->getRejectReason()->unique()),
             $message instanceof ToolCallMessage => self::text(self::plans($message, $plans)->map->text()->prepend($message->getContent())),
             $message instanceof UserMessage, $message instanceof AssistantMessage => $message->getContent(),
             default => null,
         };
+    }
+
+    private static function isSummary(Message $message): bool
+    {
+        return $message instanceof UserMessage && str_starts_with((string) $message->getContent(), self::SUMMARY);
     }
 
     /** @return Collection<int, PlanProposal> los planes propuestos en ese mensaje */

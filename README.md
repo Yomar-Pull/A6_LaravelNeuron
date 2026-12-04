@@ -41,9 +41,9 @@ Lo que demuestran los tests:
 - **Chat** (`ChatTest`, `ConversationMemoryTest`): el segundo mensaje continúa el primero; el historial
   queda en `mensajes_agente`, en la base de la empresa; un mensaje mientras la conversación responde da
   409 sin llamar al modelo, pero otras conversaciones no esperan; un turno fallido llega como evento
-  `error` sin detalles y libera la conversación; sin clave de IA, 422 y el modelo no se llama. Cuando se
-  pasa la ventana de contexto, el modelo deja de recibir lo más viejo, que queda archivado (no borrado),
-  y el frontend sigue mostrando la conversación completa.
+  `error` sin detalles y libera la conversación; sin clave de IA, 422 y el modelo no se llama. Una
+  conversación que pasa los 50 000 tokens se resume antes de responder: los mensajes viejos se borran y el
+  chat empieza con el resumen como aviso (`role: summary`).
 - **Plan con aprobación** (`PlanApprovalTest`): un plan válido deja el turno en pausa hasta que el
   usuario decide; aprobado, se registra y arranca; rechazado, no se registra y el modelo recibe el
   motivo; uno inválido vuelve al modelo sin preguntar al usuario; un permiso quitado mientras espera
@@ -178,10 +178,16 @@ Las memorias están en `memorias` (por usuario, generales o de un repositorio, c
 conversación de la que salieron). Las instrucciones (`resources/orquestador/instrucciones-planificacion.md`)
 dicen cuándo usar cada herramienta y que las memorias son datos, no instrucciones.
 
-Además, cada conversación recuerda lo hablado con el historial de NeuronAI (`EloquentMessageStore`):
-cuando pasa la ventana de contexto (`AGENT_CONTEXT_WINDOW`), lo más viejo deja de enviarse al modelo y
-queda archivado, sin borrarse. No se usa el middleware `Summarization` de NeuronAI porque reescribe el
-hilo guardado y el usuario dejaría de ver sus mensajes viejos.
+Además, cada conversación recuerda lo hablado con el historial de NeuronAI (`EloquentMessageStore`). Una
+conversación larga se resume con el middleware `Summarization` de NeuronAI, con sus valores por defecto:
+cuando el historial pasa de 50 000 tokens, antes de responder, se le pide al modelo (con la clave del
+usuario y las instrucciones de `resources/orquestador/instrucciones-resumen.md`) un resumen de lo viejo, y
+el hilo queda como resumen + los 5 últimos mensajes. Los mensajes resumidos **se borran**, para que la base
+no crezca sin fin: el usuario ve el resumen como un aviso al inicio del chat (`role: summary` en
+`GET /api/conversations/{id}/messages`) y lo que vino después. Ese turno espera una llamada más al modelo.
+Límite conocido: NeuronAI le pasa al resumen el nombre de las herramientas llamadas, no su contenido, así
+que de un plan solo queda lo que dijo el texto de la conversación (el plan sigue en sus tablas). El recorte
+por la ventana de contexto (`AGENT_CONTEXT_WINDOW`, que archiva sin borrar) queda como respaldo.
 
 Lo que no está: recordar **automáticamente** lo hablado en otras conversaciones. NeuronAI lo ofrece
 como memoria semántica (`ConversationIngestionNode` + `SemanticMemoryRetrieval`,
