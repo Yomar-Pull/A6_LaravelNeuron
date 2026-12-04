@@ -30,6 +30,7 @@ conversaciones, permisos y validación del plan). NeuronAI fijado en `4.1.29`. V
 | `feature/tenancy-stancl` ✅ | Una base PostgreSQL por empresa con stancl/tenancy; una sola API con `X-Tenant` | `TenancyTest`, `AuthTest` |
 | `ayana/t17-comandos` (T17, T11, T08) | Las etapas ejecutan los comandos de su agente: programa, argumentos y carpeta los decide Laravel | `StageCommandToolTest`, `StageActivityTest`, `FrontendChatProgressTest`, `AgentLimitsTest`, `RoleAccessTest`, `StageReadToolsTest` (T16); toda la suite con stancl: 303 pasan, 1 se salta (escala) |
 | `feature/etapas-sin-limite-de-tiempo` ✅ (T21, Q09) | Una etapa no tiene límite de tiempo y la cola no la repite mientras corre; pruebas de interrumpir un plan | `PlanExecutionTest`, `ParallelWorkersTest`, `TenantWorkersTest`, `StageCommandToolTest` |
+| `feature/agentes-de-apoyo` (T13) | El orquestador (`OrchestratorAgent`) resume las conversaciones largas con `Summarization` de NeuronAI y clasifica las solicitudes con sus herramientas | `ConversationMemoryTest`, `AgentLimitsTest`, `PlanApprovalTest` |
 
 Lo que demuestran los tests:
 
@@ -194,6 +195,40 @@ como memoria semántica (`ConversationIngestionNode` + `SemanticMemoryRetrieval`
 [docs](https://docs.neuron-ai.dev/rag/retrieval#semantic-memory)), pero necesita un modelo de
 embeddings (Anthropic no tiene) y un almacén de vectores que escale (por ejemplo Qdrant). Queda para T14.
 
+### Clasificación de solicitudes (T13)
+
+No hay un agente clasificador. Clasifica el propio orquestador con el tool calling de NeuronAI: en cada
+mensaje el modelo ve sus herramientas y decide si responde, si busca en la memoria (`buscar_memoria`) o
+si propone un plan (`registrar_plan`). Ante una pregunta general, lo esperado es que responda sin
+herramientas, sin memoria y sin plan.
+
+Que el modelo elija bien no se puede asegurar: es su criterio sobre un texto libre. Lo que sí está
+asegurado con código es qué pasa si se equivoca:
+
+1. El esquema de `registrar_plan` solo admite los agentes y repositorios del catálogo del usuario
+   (`ExecutionPlanTool::restrict()`); sin ninguno, el campo no admite ningún valor.
+2. Laravel valida el plan (`PlanValidator`) y, si no está permitido, devuelve el código y el motivo al modelo.
+3. Un plan válido queda en pausa hasta que el usuario lo aprueba o lo rechaza (`PlanApprovalTest`).
+4. `AgentLimits` corta el turno si el modelo insiste con algo no permitido o pasa sus pasos (`AgentLimitsTest`).
+5. Las herramientas de memoria solo tocan las memorias del usuario de la conversación (`RunContext`).
+
+Así, un error de clasificación termina en un plan que el usuario rechaza o en una búsqueda de memoria de
+más, nunca en trabajo sin aprobar ni fuera de sus permisos.
+
+Se descartaron:
+
+- **Un agente clasificador previo** (structured output de NeuronAI): es otro modelo que también se
+  equivoca, cuesta una llamada más por mensaje y, si clasifica un pedido real como consulta, el usuario no
+  consigue su plan.
+- **`ClassifierInterface` de NeuronAI**: su única implementación, TypeSafeAI, es un servicio externo de
+  pago con otra clave.
+- **El router de NeuronAI (`DifficultyRule`)**: elige un modelo más barato o más capaz, no si hay plan.
+- **Reglas por frase o por palabras clave**, y una evaluación con resultados esperados por frase: fijan
+  comportamiento a algo que no es predecible y habría que mantenerlas.
+- **Ocultar `registrar_plan`** a quien no tiene catálogo: el modelo perdería el motivo que da Laravel.
+
+Para probarlo a mano: la carpeta `14 · T13 · Clasificación` de Postman.
+
 ### Permisos y planes
 
 Los roles de A5: un rol tiene permisos (`permission_role`), agentes (`agent_role`) y repositorios
@@ -289,7 +324,7 @@ puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, 
 `claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
 paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 · Memoria del usuario`.
-La carpeta `13 · Q09 · Interrumpir un plan` usa la misma clave.
+Las carpetas `13 · Q09 · Interrumpir un plan` y `14 · T13 · Clasificación` usan la misma clave.
 
 ## Componentes del diagrama → archivos
 
