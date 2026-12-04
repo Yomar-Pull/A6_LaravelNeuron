@@ -332,7 +332,9 @@ puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, 
 `claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
 paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 · Memoria del usuario`.
-Las carpetas `13 · Q09 · Interrumpir un plan` y `14 · T13 · Clasificación` usan la misma clave.
+Las carpetas `13 · Q09 · Interrumpir un plan`, `14 · T13 · Clasificación` y `15 · Q02 · Herramientas` usan la
+misma clave. La 15 aprueba un plan de demo sobre `api` y muestra qué leyó y qué corrió la etapa; necesita el
+repositorio de prueba en `storage/app/repos/yomar/api` (ver "Cómo correrlo").
 
 ## Componentes del diagrama → archivos
 
