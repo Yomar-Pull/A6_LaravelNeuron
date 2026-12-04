@@ -18,10 +18,10 @@ use App\Plans\PlanValidator;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
- * El agente de una conversación: propone planes (`registrar_plan`) y usa la memoria del usuario. El hilo
+ * El orquestador: conversa con el usuario, propone planes (`registrar_plan`) y usa la memoria del usuario. El hilo
  * es la conversación. Sus herramientas reciben el usuario de la conversación, no el que diga el modelo.
  */
-final class ConversationAgent extends BaseAgent
+final class OrchestratorAgent extends BaseAgent
 {
     private Conversation $conversation;
 

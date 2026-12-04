@@ -164,7 +164,7 @@ borrar la base que deja `migrate:fresh`.
 
 ### Herramientas y memoria del agente (T07)
 
-El agente de la conversación tiene cuatro herramientas, todas `Tool` de NeuronAI y limitadas al usuario
+El orquestador (`OrchestratorAgent`) tiene cuatro herramientas, todas `Tool` de NeuronAI y limitadas al usuario
 de la conversación (`RunContext`, que fija Laravel) y a los repositorios de su catálogo:
 
 | Herramienta | Qué hace |
@@ -289,7 +289,7 @@ La carpeta `13 · Q09 · Interrumpir un plan` usa la misma clave.
 
 | Componente | Archivo |
 |---|---|
-| Agente de la conversación | `app/Neuron/Agents/ConversationAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
+| Orquestador | `app/Neuron/Agents/OrchestratorAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
 | Agente de una etapa | `app/Neuron/Agents/StageAgent.php`; instrucciones en `resources/orquestador/instrucciones-etapa.md` |
 | Proveedor del modelo | `app/Neuron/Providers/AiProviders.php` (con las claves del usuario), `KeyRouter.php` (el router oficial `neuron-core/router`: pasa a la siguiente clave si una falla), `AnthropicProvider.php` (URL configurable) |
 | Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
@@ -327,7 +327,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 |---|---|
 | `app/Services/Pi/PiRunner.php`, `PiRunResult.php` | `app/Neuron/ConversationTurn.php`, `TurnResult.php` |
 | `app/Services/Pi/V8JsEngine.php`, `EventLoop.php`, `HostBridge.php`, `resources/pi/` | No existen: NeuronAI corre en PHP |
-| `app/Contracts/PiTool.php`, `app/Services/Pi/ToolRegistry.php` | Herramientas de NeuronAI que registra `ConversationAgent` |
+| `app/Contracts/PiTool.php`, `app/Services/Pi/ToolRegistry.php` | Herramientas de NeuronAI que registra `OrchestratorAgent` |
 | `app/Services/Pi/Tools/ExecutionPlanTool.php` (`pi_durable_pipeline`) | `app/Neuron/Tools/ExecutionPlanTool.php` (`registrar_plan`, con aprobación) |
 | `app/Services/Pi/RunContext.php` | `app/Neuron/RunContext.php` |
 | `app/Services/Pi/PiRuntimeException.php` | `app/Neuron/Exceptions/ConversationError.php` |

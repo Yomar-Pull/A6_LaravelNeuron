@@ -3,7 +3,7 @@
 namespace App\Neuron;
 
 use App\Models\Conversation;
-use App\Neuron\Agents\ConversationAgent;
+use App\Neuron\Agents\OrchestratorAgent;
 use App\Neuron\Exceptions\ConversationError;
 use App\Neuron\Exceptions\MissingAiKey;
 use App\Neuron\Exceptions\NoPendingApproval;
@@ -50,7 +50,7 @@ use Throwable;
  */
 final readonly class ConversationTurn
 {
-    public function __construct(private ConversationAgent $agents, private PlanProposals $proposals, private int $lockSeconds) {}
+    public function __construct(private OrchestratorAgent $agents, private PlanProposals $proposals, private int $lockSeconds) {}
     /** El lock de la conversación: quien lo tiene es el único que trabaja en ella. */
     public static function lock(Conversation $conversation, int $seconds): Lock
     {
