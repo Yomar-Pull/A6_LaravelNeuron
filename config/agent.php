@@ -81,8 +81,6 @@ return [
     */
 
     'model' => [
-        // El proveedor de la clave que gestiona /api/me/ai-key (la clave 'Personal' del usuario).
-        'provider' => env('AGENT_PROVIDER', 'anthropic'),
         // El modelo con que la migración crea el proveedor `anthropic` del catálogo. Después, el modelo
         // de cada proveedor se cambia con `php artisan ia:proveedores` (tabla proveedores_ia).
         'name' => env('AGENT_MODEL', 'claude-opus-5-5'),

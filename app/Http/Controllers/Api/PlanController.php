@@ -10,13 +10,11 @@ use App\Models\Conversation;
 use App\Models\PlanProposal;
 use App\Models\StageEvent;
 use App\Neuron\ConversationTurn;
-use App\Neuron\Exceptions\NoPendingApproval;
 use App\Plans\Exceptions\PlanError;
 use App\Plans\PlanExecution;
 use App\Plans\PlanProposals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Los planes del contrato del frontend: verlos, aprobarlos, rechazarlos e interrumpirlos. Solo los del dueño de la
@@ -65,7 +63,7 @@ class PlanController extends Controller
         if (($blocker = $proposals->blocker($plan)) !== null) {
             throw PlanError::notApprovable($blocker);
         }
-        self::decide($turn, $plan, ['id' => $plan->accion_id, 'decision' => 'aprobar']);
+        $turn->decide($plan->conversation, [['id' => $plan->accion_id, 'decision' => 'aprobar']]);
 
         return new PlanResource($plan->refresh());
     }
@@ -75,7 +73,7 @@ class PlanController extends Controller
     {
         $validated = $request->validate(['reason' => ['nullable', 'string', 'max:1000']]);
         self::ensurePending($plan);
-        self::decide($turn, $plan, ['id' => $plan->accion_id, 'decision' => 'rechazar', 'motivo' => $validated['reason'] ?? null]);
+        $turn->decide($plan->conversation, [['id' => $plan->accion_id, 'decision' => 'rechazar', 'motivo' => $validated['reason'] ?? null]]);
 
         return new PlanResource($plan->refresh());
     }
@@ -95,21 +93,6 @@ class PlanController extends Controller
     private static function ensurePending(PlanProposal $plan): void
     {
         if ($plan->estado !== PlanProposalStatus::Pending) {
-            throw PlanError::notPending();
-        }
-    }
-
-    /**
-     * Si la ejecución en pausa ya no espera esta decisión (otra petición la tomó primero), es lo mismo
-     * que un plan ya decidido.
-     *
-     * @param  array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}  $decision
-     */
-    private static function decide(ConversationTurn $turn, PlanProposal $plan, array $decision): void
-    {
-        try {
-            $turn->decide($plan->conversation, [$decision]);
-        } catch (NoPendingApproval|ValidationException) {
             throw PlanError::notPending();
         }
     }

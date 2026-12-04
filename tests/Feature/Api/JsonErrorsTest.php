@@ -6,7 +6,6 @@ use App\Models\User;
 use App\Neuron\Exceptions\AgentLimitReached;
 use App\Neuron\Exceptions\ConversationError;
 use App\Neuron\Exceptions\MissingAiKey;
-use App\Neuron\Exceptions\NoPendingApproval;
 use App\Plans\Exceptions\PlanError;
 use App\Plans\Exceptions\PlanRejected;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -87,7 +86,6 @@ class JsonErrorsTest extends TestCase
             'nada que continuar' => [ConversationError::nothingToResume()],
             'respuesta detenida' => [ConversationError::stopped()],
             'el proveedor de IA falló' => [ConversationError::failed(new RuntimeException('503'))],
-            'sin aprobación pendiente' => [NoPendingApproval::make()],
             'sin clave de IA' => [MissingAiKey::make()],
             'límite del agente' => [AgentLimitReached::steps(3)],
             'plan ya decidido' => [PlanError::notPending()],
