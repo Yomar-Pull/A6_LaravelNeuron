@@ -5,6 +5,7 @@ namespace Tests\Feature\Agent;
 use App\Models\AiKey;
 use App\Models\AiProvider;
 use App\Models\Conversation;
+use App\Models\PlanProposal;
 use App\Models\User;
 use App\Neuron\ConversationTurn;
 use App\Neuron\StopSignal;
@@ -66,10 +67,11 @@ class ProviderSwitchTest extends TestCase
         $this->key('openai_compatible', 'sk-openai-clave-de-luis-0000', "http://127.0.0.1:{$this->port}/v1");
 
         // Anthropic propone el plan y el turno queda esperando la decisión.
-        $this->assertSame('toolu_01fake', $this->send('Actualiza la web')->pendingApprovals[0]['id']);
+        $this->send('Actualiza la web');
+        $this->assertSame('toolu_01fake', PlanProposal::query()->sole()->accion_id);
         // Al rechazarlo, el modelo debe recibir el motivo: Anthropic responde 503 y contesta OpenAI.
-        $answer = app(ConversationTurn::class)->decide($this->conversation, [['id' => 'toolu_01fake', 'decision' => 'rechazar', 'motivo' => 'Solo el formulario de contacto']]);
-        $this->assertSame('Respuesta de OpenAI', $answer->answer);
+        app(ConversationTurn::class)->decide($this->conversation, [['id' => 'toolu_01fake', 'decision' => 'rechazar', 'motivo' => 'Solo el formulario de contacto']]);
+        $this->assertSame('Respuesta de OpenAI', collect($this->getJson("/api/conversations/{$this->conversation->id}/messages")->json('data'))->last()['content']);
 
         $messages = $this->openAiRequests()[0]['messages'];
         $call = collect($messages)->first(fn (array $message) => ($message['tool_calls'] ?? []) !== []);
@@ -90,8 +92,8 @@ class ProviderSwitchTest extends TestCase
         $this->startServer(openAiMode: 'plan');
         $this->key('openai_compatible', 'sk-openai-clave-de-luis-0000', "http://127.0.0.1:{$this->port}/v1");
 
-        $pending = $this->send('Actualiza la web')->pendingApprovals[0];
-        $this->assertSame(['registrar_plan', self::PLAN], [$pending['herramienta'], $pending['argumentos']]);
+        $plans = $this->send('Actualiza la web')->plans;
+        $this->assertSame(self::PLAN, $plans[0]->plan);
 
         $tools = collect($this->openAiRequests()[0]['tools'] ?? []);
         $tool = $tools->first(fn (array $tool) => ($tool['function']['name'] ?? null) === 'registrar_plan');
@@ -114,7 +116,7 @@ class ProviderSwitchTest extends TestCase
             StopSignal::request($this->conversation->id);
         }
 
-        $this->assertSame(['Uno ', 'Uno '], [$seen, $events->getReturn()->answer]);
+        $this->assertSame('Uno ', $seen);
         $this->assertSame('Uno ', $this->getJson("/api/conversations/{$this->conversation->id}/messages")->json('data.1.content'));
     }
 

@@ -6,17 +6,16 @@ use App\Models\Conversation;
 use App\Neuron\Agents\OrchestratorAgent;
 use App\Neuron\Exceptions\ConversationError;
 use App\Neuron\Exceptions\MissingAiKey;
-use App\Neuron\Exceptions\NoPendingApproval;
 use App\Neuron\Providers\KeyRouter;
 use App\Neuron\Providers\KeySwitchChunk;
 use App\Neuron\Providers\ThinkingTags;
+use App\Plans\Exceptions\PlanError;
 use App\Plans\PlanProposals;
 use Closure;
 use Generator;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\AgentState;
 use NeuronAI\Agent\Interrupt\Action;
@@ -128,20 +127,20 @@ final readonly class ConversationTurn
     /**
      * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
      *
-     * @throws NoPendingApproval
-     * @throws ValidationException si una decisión no corresponde a nada pendiente
+     * @throws PlanError si no hay nada pendiente o la decisión no corresponde a lo pendiente (otra petición
+     *                   ya lo decidió)
      */
     public function decide(Conversation $conversation, array $decisions): TurnResult
     {
         return $this->locked($conversation, function (Agent $agent) use ($conversation, $decisions) {
             $pending = array_map(fn (Action $action) => $action->id, $agent->pendingApprovals());
             if ($pending === []) {
-                throw NoPendingApproval::make();
+                throw PlanError::notPending();
             }
             $payload = [];
             foreach ($decisions as $decision) {
                 if (! in_array($decision['id'], $pending, true)) {
-                    throw ValidationException::withMessages(['decisiones' => 'Esa aprobación no existe o ya se decidió.']);
+                    throw PlanError::notPending();
                 }
                 // NeuronAI acepta 'reject' o ['reject', motivo], pero no un motivo null.
                 $reason = $decision['motivo'] ?? null;
@@ -312,7 +311,7 @@ final readonly class ConversationTurn
 
         return $exception;
     }
-    /** Si el turno quedó en pausa, sus planes quedan anotados y cada aprobación lleva el id del suyo. */
+    /** Si el turno quedó en pausa, sus planes quedan anotados y el chat los muestra. */
     private function result(Conversation $conversation, Agent $agent, AgentState $state): TurnResult
     {
         $conversation->touch();
@@ -321,15 +320,7 @@ final readonly class ConversationTurn
         $this->decidedInHistory($conversation, $agent);
 
         return new TurnResult(
-            answer: (string) $state->getMessage()?->getContent(),
-            pendingApprovals: array_map(fn (Action $action) => [
-                'id' => $action->id,
-                'herramienta' => $action->name,
-                'motivo' => $action->reason,
-                'argumentos' => $action->inputs,
-                'planId' => ($plans[$action->id] ?? null)?->id,
-                'texto' => ($plans[$action->id] ?? null)?->text(),
-            ], $pending),
+            plans: array_values($plans),
             model: $agent->getProvider()->getModel(),
             fromBackup: $agent->getProvider() instanceof KeyRouter && $agent->getProvider()->answeredByBackup(),
         );

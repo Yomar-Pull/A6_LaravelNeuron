@@ -121,13 +121,11 @@ class ChatController extends Controller
                 self::event($name, $data);
             }
             $result = $answer->getReturn();
-            foreach ($result->pendingApprovals as $approval) {
-                if ($approval['planId'] !== null) {
-                    // El plan entero también va en texto: se ve aunque el frontend no tenga tarjetas de plan.
-                    self::event('delta', ['text' => ($hasText ? "\n\n" : '').$approval['texto']]);
-                    $hasText = true;
-                    self::event('plan', ['id' => $approval['planId']]);
-                }
+            foreach ($result->plans as $plan) {
+                // El plan entero también va en texto: se ve aunque el frontend no tenga tarjetas de plan.
+                self::event('delta', ['text' => ($hasText ? "\n\n" : '').$plan->text()]);
+                $hasText = true;
+                self::event('plan', ['id' => $plan->id]);
             }
             // `model` y `fallback` se agregan al contrato de A5: qué modelo respondió y si fue una clave de
             // respaldo porque la primera falló.

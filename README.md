@@ -118,8 +118,8 @@ desde `storage/app/repos` (fuera de git). Para probar, basta un repositorio git 
 ```bash
 TOKEN=$(curl -s -H 'X-Tenant: yomar' -H 'Content-Type: application/json' -X POST http://127.0.0.1:9292/api/auth/login \
   -d '{"email":"luis@example.com","password":"password","deviceName":"cli"}' | jq -r .token)
-curl -s -X PUT -H 'X-Tenant: yomar' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  http://127.0.0.1:9292/api/me/ai-key -d '{"key":"sk-ant-..."}'
+curl -s -X POST -H 'X-Tenant: yomar' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  http://127.0.0.1:9292/api/me/api-keys -d '{"provider":"anthropic","key":"sk-ant-..."}'
 ```
 
 Es el contrato del frontend compartido con A5 (`frontend_laravel_ai_sdk_orquestador`): la empresa va en
@@ -133,7 +133,7 @@ el header `X-Tenant` y los errores son `{"error": {"code", "message", "details?"
 | `POST /api/conversations/{id}/resume` | Continúa la respuesta que cortó un error, desde su último paso guardado: no repite el mensaje ni las herramientas que ya corrieron. Los mismos eventos que el chat; el texto cortado llega otra vez, entero. `409`: `NOTHING_TO_RESUME`, `AWAITING_APPROVAL` o `CONVERSATION_BUSY` (si el proceso murió, hasta que vence el lock) |
 | `GET /api/conversations`, `GET …/{id}/messages`, `DELETE …/{id}` | Historial del usuario (paginado), sus mensajes visibles y el borrado. Si está trabajando, primero se detiene; si no se detiene a tiempo, responde 409 `CONVERSATION_BUSY` y no la borra (lo que ya se detuvo queda detenido) |
 | `GET …/conversations/{id}/plans`, `GET /api/plans/{id}`, `POST /api/plans/{id}/approve\|reject\|cancel` | Planes: verlos, decidirlos e interrumpir uno que está corriendo |
-| `GET/PUT/DELETE /api/me/ai-key` | Clave de IA del usuario: `{key}` al guardar; la respuesta solo dice `{provider, configured, updatedAt}` |
+| `GET/POST /api/me/api-keys`, `PATCH/DELETE …/{id}`, `GET /api/providers` | Las claves de IA del usuario, solo suyas: nadie más las ve ni las usa. `{provider, label?, key, url?, model?}` al crear; la respuesta solo trae `maskedKey`. Si una falla, el agente prueba la siguiente |
 | `GET /api/me/catalog` | Lo que el usuario puede delegar ahora: `{data: {agents, repositories}}` |
 | `POST /api/broadcasting/auth` | Autoriza el canal privado del usuario |
 | `GET /api/me/memories`, `DELETE /api/me/memories/{id}` | Lo que el agente recuerda del usuario: `{data: [{id, content, repository, source, conversationId, planId, createdAt, updatedAt}]}`, los mismos campos que Laravel AI SDK |
@@ -343,7 +343,7 @@ repositorio de prueba en `storage/app/repos/yomar/api` (ver "Cómo correrlo").
 | Orquestador | `app/Neuron/Agents/OrchestratorAgent.php` (hilo, historial, herramientas); `ConversationTurn.php` (un turno con lock, aprobaciones); `TurnResult.php` |
 | Agente de una etapa | `app/Neuron/Agents/StageAgent.php`; instrucciones en `resources/orquestador/instrucciones-etapa.md` |
 | Proveedor del modelo | `app/Neuron/Providers/AiProviders.php` (con las claves del usuario), `KeyRouter.php` (el router oficial `neuron-core/router`: pasa a la siguiente clave si una falla), `AnthropicProvider.php` (URL configurable) |
-| Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php` |
+| Clave de IA por usuario | `app/Models/AiKey.php`, `app/Http/Controllers/Api/ApiKeyController.php` |
 | Registro en el contenedor | `app/Providers/AgentServiceProvider.php`; configuración en `config/agent.php` |
 | Herramientas de Laravel | `app/Neuron/Tools/ExecutionPlanTool.php` (`registrar_plan`); `MemoryTool.php` (base) con `SaveMemoryTool.php`, `SearchMemoryTool.php`, `ReadMemoryTool.php`; `StageCommandTool.php` (`ejecutar_comando`, lista en `config/agent.php`); rutas reales en `app/Plans/Paths/RepositoryPaths.php` |
 | Memoria del usuario | `app/Models/Memory.php` (`memorias`); para el frontend `app/Http/Controllers/Api/MemoryController.php`, `app/Http/Resources/MemoryResource.php`, `app/Policies/MemoryPolicy.php` |
@@ -442,7 +442,7 @@ que reemplazó el tenancy y la API `/api/v1` que aquí aparecen.
 - **Agente:** `app/Neuron/` (14 archivos: agentes, turno, proveedores, `RunContext`, excepciones, `Tools/`), `app/Providers/AgentServiceProvider.php`, `config/agent.php`
 - **Ejecución del plan:** `app/Plans/PlanExecution.php`, `app/Jobs/RunStageJob.php`, `app/Models/ExecutionStage.php`, `app/Enums/PlanStatus.php`, `StageStatus.php`, `resources/orquestador/instrucciones-etapa.md`
 - **Historial de NeuronAI:** `app/Models/AgentMessage.php`, `AgentRun.php`, `app/Observers/ConversationObserver.php`
-- **Clave de IA:** `app/Models/AiKey.php`, `app/Http/Controllers/Api/AiKeyController.php`
+- **Clave de IA:** `app/Models/AiKey.php`, `app/Http/Controllers/Api/ApiKeyController.php`
 - **API:** `ConversationApprovalController.php`, `ConversationPlanController.php`, `app/Http/Resources/ExecutionPlanResource.php`, `ExecutionStageResource.php`
 - **Migraciones:** `…_create_agente_tables.php` (`mensajes_agente`, `ejecuciones_agente`), `…_create_etapas_ejecucion_table.php`, `…_create_claves_ia_table.php`
 - **Tests:** `tests/Feature/Agent/` (2), `Api/AiKeyTest.php`, `Plans/ParallelWorkersTest.php`, `PlanExecutionTest.php`, `tests/Support/fake-anthropic.php`
@@ -476,7 +476,7 @@ En `feature/tenancy-stancl`:
   columna `tenant_id` y las claves compuestas. Lo hace stancl/tenancy, con una base por empresa.
 - **Se quitó `/api/v1`** con sus controladores y recursos. `Controllers/Frontend` y `Resources/Frontend`
   pasaron a `Controllers/Api` y `Resources`; `FrontendError` a `ApiError`. La clave de IA y el catálogo
-  pasaron a `/api/me/ai-key` y `/api/me/catalog`.
+  pasaron a `/api/me/api-keys` y `/api/me/catalog`.
 - **PostgreSQL** en lugar de SQLite, también en los tests.
 
 ## Pendiente
@@ -484,6 +484,5 @@ En `feature/tenancy-stancl`:
 | Tema | Qué falta |
 |---|---|
 | Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Horizon monta los repos en `/repos`, solo para leer (Q02); falta probarlo con repos reales de la empresa (Q05). Un comando en curso se corta al interrumpir el plan |
-| Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |
 | Memoria entre conversaciones automática (T14) | Memoria semántica de NeuronAI: elegir modelo de embeddings y almacén de vectores (Qdrant) |

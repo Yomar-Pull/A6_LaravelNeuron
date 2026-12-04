@@ -15,13 +15,12 @@ use App\Models\Repository;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\ConversationTurn;
-use App\Neuron\Exceptions\NoPendingApproval;
+use App\Plans\Exceptions\PlanError;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
-use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\ToolCallMessage;
@@ -381,17 +380,17 @@ class PlanApprovalTest extends TestCase
         $this->fakeModel(new AssistantMessage('Hola'));
         $this->chat($this->conversation, 'Hola');
 
-        $this->expectException(NoPendingApproval::class);
+        $this->expectExceptionObject(PlanError::notPending());
 
         app(ConversationTurn::class)->decide($this->conversation, [['id' => 'call-1', 'decision' => 'aprobar']]);
     }
 
-    public function test_a_decision_for_something_that_is_not_pending_is_invalid(): void
+    public function test_a_decision_for_something_that_is_not_pending_is_rejected(): void
     {
         $this->fakeModel($this->proposes($this->plan()));
         $this->chat($this->conversation, 'Actualiza la web');
 
-        $this->expectException(ValidationException::class);
+        $this->expectExceptionObject(PlanError::notPending());
 
         app(ConversationTurn::class)->decide($this->conversation, [['id' => 'otra', 'decision' => 'aprobar']]);
     }

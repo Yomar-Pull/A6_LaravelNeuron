@@ -390,8 +390,45 @@
         },
         {
           "name": "Configurar mi clave de IA",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Cada usuario tiene sus propias claves. Si ya tiene la 'Personal' de Anthropic, se reemplaza su clave (PATCH);",
+                  "// si no, se crea (POST). Así la carpeta se puede correr varias veces.",
+                  "pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/me/api-keys?pageSize=100'),",
+                  "    method: 'GET',",
+                  "    header: { Accept: 'application/json', 'X-Tenant': pm.variables.replaceIn('{{tenant}}'), Authorization: pm.variables.replaceIn('Bearer {{token}}') },",
+                  "}, (error, response) => {",
+                  "    const personal = (response.json().data || []).find((key) => key.provider === 'anthropic' && key.label === 'Personal');",
+                  "    if (personal) {",
+                  "        pm.request.method = 'PATCH';",
+                  "        pm.request.url = pm.variables.replaceIn(`{{baseUrl}}/me/api-keys/${personal.id}`);",
+                  "        pm.request.body.update(JSON.stringify({ key: pm.variables.get('claveIa'), isEnabled: true }));",
+                  "    }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('guardada (201 nueva o 200 reemplazada)', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "pm.test('la respuesta no trae la clave, solo su máscara', () => {",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.variables.get('claveIa'));",
+                  "    pm.expect(pm.response.json().data.maskedKey).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
-            "method": "PUT",
+            "method": "POST",
             "header": [
               {
                 "key": "Accept",
@@ -411,25 +448,28 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/me/ai-key",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "me",
-                "ai-key"
+                "api-keys"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"key\": \"{{claveIa}}\"\n}",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"Personal\",\n  \"key\": \"{{claveIa}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
-          },
+          }
+        },
+        {
+          "name": "¿Tengo clave de IA?",
           "event": [
             {
               "listen": "test",
@@ -437,17 +477,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('configurada y la respuesta no la trae', () => {",
-                  "    pm.expect(pm.response.json().configured).to.eql(true);",
-                  "    pm.expect(pm.response.json()).to.not.have.property('key');",
-                  "});"
+                  "pm.test('tiene al menos una clave encendida', () => pm.expect(pm.response.json().data.some((key) => key.isEnabled)).to.eql(true));"
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "¿Tengo clave de IA?",
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -465,28 +499,16 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/me/ai-key",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "me",
-                "ai-key"
+                "api-keys"
               ]
             }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('sí', () => pm.expect(pm.response.json().configured).to.eql(true));"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "Mi catálogo",
@@ -1243,8 +1265,45 @@
         },
         {
           "name": "Demo configura su clave de IA",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Cada usuario tiene sus propias claves. Si ya tiene la 'Personal' de Anthropic, se reemplaza su clave (PATCH);",
+                  "// si no, se crea (POST). Así la carpeta se puede correr varias veces.",
+                  "pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/me/api-keys?pageSize=100'),",
+                  "    method: 'GET',",
+                  "    header: { Accept: 'application/json', 'X-Tenant': pm.variables.replaceIn('{{tenant}}'), Authorization: pm.variables.replaceIn('Bearer {{tokenDemo}}') },",
+                  "}, (error, response) => {",
+                  "    const personal = (response.json().data || []).find((key) => key.provider === 'anthropic' && key.label === 'Personal');",
+                  "    if (personal) {",
+                  "        pm.request.method = 'PATCH';",
+                  "        pm.request.url = pm.variables.replaceIn(`{{baseUrl}}/me/api-keys/${personal.id}`);",
+                  "        pm.request.body.update(JSON.stringify({ key: pm.variables.get('claveIa'), isEnabled: true }));",
+                  "    }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('guardada (201 nueva o 200 reemplazada)', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "pm.test('la respuesta no trae la clave, solo su máscara', () => {",
+                  "    pm.expect(pm.response.text()).to.not.include(pm.variables.get('claveIa'));",
+                  "    pm.expect(pm.response.json().data.maskedKey).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
-            "method": "PUT",
+            "method": "POST",
             "header": [
               {
                 "key": "Accept",
@@ -1264,36 +1323,25 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/me/ai-key",
+              "raw": "{{baseUrl}}/me/api-keys",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "me",
-                "ai-key"
+                "api-keys"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"key\": \"{{claveIa}}\"\n}",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"Personal\",\n  \"key\": \"{{claveIa}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "Pedir un plan en web",
@@ -3845,7 +3893,7 @@
     },
     {
       "name": "10 · Clave cifrada (T03)",
-      "description": "T03: la clave de IA se guarda cifrada y nunca sale por la API. Cada corrida inventa un secreto nuevo y lo busca en todas las respuestas: al crearla, en la lista, al reemplazarla, en `/me/ai-key` y como otro usuario. Solo debe aparecer enmascarado (los primeros 7 caracteres y los últimos 4).\n\nPostman no ve la base. Para ver que está cifrada ahí, después de \"Guardar una clave con un secreto conocido\" (antes de borrarla), en el Mac:\n\n```\nsqlite3 database/database.sqlite \"select id, etiqueta, substr(clave, 1, 60) from claves_ia\"\n```\n\nLa clave aparece como `eyJpdiI6…` (el cifrado de Laravel con la APP_KEY), nunca como `sk-ant-cifrado-…`.",
+      "description": "T03: la clave de IA se guarda cifrada y nunca sale por la API. Cada corrida inventa un secreto nuevo y lo busca en todas las respuestas: al crearla, en la lista, al reemplazarla y como otro usuario. Solo debe aparecer enmascarado (los primeros 7 caracteres y los últimos 4).\n\nPostman no ve la base. Para ver que está cifrada ahí, después de \"Guardar una clave con un secreto conocido\" (antes de borrarla), en el Mac:\n\n```\ndocker compose exec pgsql psql -U laravel -d tenant_yomar -c \"select id, etiqueta, substr(clave, 1, 60) from claves_ia\"\n```\n\nLa clave aparece como `eyJpdiI6…` (el cifrado de Laravel con la APP_KEY), nunca como `sk-ant-cifrado-…`.",
       "item": [
         {
           "name": "Login demo",
@@ -4079,50 +4127,6 @@
                   "const mask = s => s.slice(0, 7) + '…' + s.slice(-4);",
                   "pm.test('tampoco la anterior', () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('secretoCifradoAnterior')));",
                   "pm.test('la máscara es la de la nueva', () => pm.expect(pm.response.json().data.maskedKey).to.eql(mask(secret)));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "La API de una sola clave tampoco la devuelve",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenCifrado}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/me/ai-key",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "me",
-                "ai-key"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "const secret = pm.collectionVariables.get('secretoCifrado');",
-                  "pm.test('la clave nunca aparece en la respuesta', () => pm.expect(pm.response.text()).to.not.include(secret));",
-                  "pm.test('solo dice si hay clave', () => pm.expect(pm.response.json()).to.have.keys('provider', 'configured', 'updatedAt'));"
                 ]
               }
             }

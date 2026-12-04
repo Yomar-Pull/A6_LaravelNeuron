@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Api\AiKeyController;
 use App\Http\Controllers\Api\ApiKeyController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogController;
@@ -27,9 +26,6 @@ Route::middleware(InitializeTenancyByRequestData::class)->name('api.')->group(fu
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::get('/me', [AuthController::class, 'me'])->name('me');
         Route::get('/me/catalog', CatalogController::class)->name('catalog');
-        Route::get('/me/ai-key', [AiKeyController::class, 'show'])->name('ai-key.show');
-        Route::put('/me/ai-key', [AiKeyController::class, 'update'])->name('ai-key.update');
-        Route::delete('/me/ai-key', [AiKeyController::class, 'destroy'])->name('ai-key.destroy');
         Route::get('/providers', ProviderController::class)->name('providers');
         Route::get('/me/api-keys', [ApiKeyController::class, 'index'])->name('me.api-keys.index');
         Route::post('/me/api-keys', [ApiKeyController::class, 'store'])->name('me.api-keys.store');
