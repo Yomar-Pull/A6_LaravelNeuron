@@ -15,7 +15,7 @@ final class ConversationPolicy
 {
     public function view(User $user, Conversation $conversation): Response
     {
-        return $conversation->belongsToUser($user) ? Response::allow() : Response::denyAsNotFound();
+        return $conversation->user()->is($user) ? Response::allow() : Response::denyAsNotFound();
     }
 
     public function sendMessage(User $user, Conversation $conversation): Response

@@ -275,12 +275,12 @@ códigos de rechazo y huella). Cambia la herramienta:
   al modelo para que corrija, pero se corta a los 3 por mensaje (4 por etapa), a los 2 si pide algo no
   permitido, o a los 10 pasos (20 por etapa). Se cuenta en el historial, así un reintento no lo reinicia;
   una etapa cortada no se reintenta.
-- **Instrucciones de la etapa** (`app/Plans/Paths/PromptPaths.php`): un plan cuyas instrucciones nombran
+- **Instrucciones de la etapa** (`PathRules::forbiddenIn`): un plan cuyas instrucciones nombran
   una ruta claramente prohibida (`../otro`, `/etc/passwd`) vuelve al modelo antes de pedir aprobación. Es un
   aviso temprano: la protección es la de la herramienta al ejecutar.
 - **Lectura de la etapa** (T16, `ReadFileTool`, `ListFilesTool`, `SearchFilesTool`, sobre `StageTool`): `leer_archivo`,
   `listar_archivos` y `buscar_texto`, con la misma autorización en cada llamada y solo dentro de las rutas de la
-  etapa con los enlaces resueltos. No lee contraseñas, claves ni `.git` (`ProtectedFiles`, por nombre), binarios ni
+  etapa con los enlaces resueltos. No lee contraseñas, claves ni `.git` (`RepositoryPaths::isProtected`, por nombre), binarios ni
   archivos enormes. El contenido nunca va al log ni a `eventos_etapa`.
 - **Comandos de la etapa** (T17, `app/Neuron/Tools/StageCommandTool.php`): el modelo elige un
   comando de la lista de su agente (`config/agent.php`, `commands.allowed`) y Laravel pone el programa y

@@ -39,7 +39,9 @@ class RunStageJob implements ShouldQueue
     public int $timeout = 0;
     /** Sin límite de entregas: si la etapa sigue corriendo, la entrega repetida solo espera. */
     public int $tries = 0;
-    public int $maxExceptions = 3;
+    /** Los fallos con excepción que se reintentan; el frontend los muestra como intentos de la etapa. */
+    public const MAX_EXCEPTIONS = 3;
+    public int $maxExceptions = self::MAX_EXCEPTIONS;
     /** Una etapa que una y otra vez tumba a su worker no lanza excepciones: se deja de retomar. */
     private const MAX_ATTEMPTS = 10;
     /** @var list<int> */

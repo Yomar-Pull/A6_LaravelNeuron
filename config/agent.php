@@ -81,7 +81,7 @@ return [
     */
 
     'model' => [
-        // El proveedor de la clave que gestiona /api/v1/…/clave-ia (la clave 'Personal' del usuario).
+        // El proveedor de la clave que gestiona /api/me/ai-key (la clave 'Personal' del usuario).
         'provider' => env('AGENT_PROVIDER', 'anthropic'),
         // El modelo con que la migración crea el proveedor `anthropic` del catálogo. Después, el modelo
         // de cada proveedor se cambia con `php artisan ia:proveedores` (tabla proveedores_ia).
@@ -95,16 +95,6 @@ return [
         // Si un modelo de Gemini rechaza `includeThoughts`, se apaga aquí.
         'gemini_thoughts' => (bool) env('AGENT_GEMINI_THOUGHTS', true),
     ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Lease de ejecución
-    |--------------------------------------------------------------------------
-    |
-    | Mientras una ejecución corre, NeuronAI la marca como tomada y renueva la marca en cada paso. Si el
-    | proceso muere, otro worker la retoma cuando vence. Debe ser mayor que el paso más largo.
-    |
-    */
 
     /*
     |--------------------------------------------------------------------------
@@ -139,6 +129,16 @@ return [
     // siguiente. Hoy todas las llamadas son en streaming; una sin streaming no recibe nada hasta el final,
     // así que tendría que durar menos que esto.
     'silence_seconds' => (int) env('AGENT_SILENCE_SECONDS', 30),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Lease de ejecución
+    |--------------------------------------------------------------------------
+    |
+    | Mientras una ejecución corre, NeuronAI la marca como tomada y renueva la marca en cada paso. Si el
+    | proceso muere, otro worker la retoma cuando vence. Debe ser mayor que el paso más largo.
+    |
+    */
 
     'lease_seconds' => (int) env('AGENT_LEASE_SECONDS', 600),
 

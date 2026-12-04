@@ -14,6 +14,6 @@ final class PlanProposalPolicy
 {
     public function view(User $user, PlanProposal $plan): Response
     {
-        return $plan->conversation?->belongsToUser($user) ? Response::allow() : Response::denyAsNotFound();
+        return $plan->conversation?->user()->is($user) ? Response::allow() : Response::denyAsNotFound();
     }
 }

@@ -15,8 +15,6 @@ use Illuminate\Http\Response;
  */
 class AiKeyController extends Controller
 {
-    private const LABEL = 'Personal';
-
     public function show(Request $request): JsonResponse
     {
         return self::respond($this->keyOf($request));
@@ -26,7 +24,7 @@ class AiKeyController extends Controller
         $validated = $request->validate([
             'key' => ['required', 'string', 'min:20', 'max:500'],
         ]);
-        $key = $this->keyOf($request) ?? new AiKey(['proveedor' => config('agent.model.provider'), 'etiqueta' => self::LABEL]);
+        $key = $this->keyOf($request) ?? new AiKey(['proveedor' => config('agent.model.provider'), 'etiqueta' => AiKey::DEFAULT_LABEL]);
         $key->user_id = $request->user()->id;
         $key->clave = $validated['key'];
         // Una clave nueva vuelve a probarse aunque el proveedor haya rechazado la anterior.
@@ -46,7 +44,7 @@ class AiKeyController extends Controller
         return AiKey::query()
             ->where('user_id', $request->user()->id)
             ->where('proveedor', config('agent.model.provider'))
-            ->where('etiqueta', self::LABEL)
+            ->where('etiqueta', AiKey::DEFAULT_LABEL)
             ->first();
     }
     private static function respond(?AiKey $key): JsonResponse

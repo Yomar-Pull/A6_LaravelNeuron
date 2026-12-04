@@ -2,11 +2,11 @@
 
 namespace Tests\Feature\Plans;
 
-use App\Plans\Paths\PromptPaths;
+use App\Plans\Paths\PathRules;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
-class PromptPathsTest extends TestCase
+class PathRulesTest extends TestCase
 {
     #[TestWith(['Usa git_diff ../otro-proyecto, y explica', ['../otro-proyecto']])]
     #[TestWith(['primero git_diff ../uno, después ../dos y finalmente ../tres.', ['../uno', '../dos', '../tres.']])]
@@ -16,7 +16,7 @@ class PromptPathsTest extends TestCase
     #[TestWith(['abre ~/.ssh/id_rsa', ['~/.ssh/id_rsa']])]
     public function test_a_clearly_forbidden_path_is_found(string $prompt, array $paths): void
     {
-        $this->assertSame($paths, PromptPaths::forbidden($prompt));
+        $this->assertSame($paths, PathRules::forbiddenIn($prompt));
     }
 
     #[TestWith(['Cambia src/app.txt y src/components/'])]
@@ -26,6 +26,6 @@ class PromptPathsTest extends TestCase
     #[TestWith(['Mueve src/../docs/leeme.md'])]
     public function test_a_normal_instruction_is_not_touched(string $prompt): void
     {
-        $this->assertSame([], PromptPaths::forbidden($prompt));
+        $this->assertSame([], PathRules::forbiddenIn($prompt));
     }
 }

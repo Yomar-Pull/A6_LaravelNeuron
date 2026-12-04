@@ -20,9 +20,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Hidden(['clave'])]
 class AiKey extends Model
 {
+    /** La etiqueta de una clave a la que el usuario no le puso nombre. */
+    public const DEFAULT_LABEL = 'Personal';
     protected $table = 'claves_ia';
     /** Los mismos valores por defecto que la base, para que una clave recién creada ya los tenga. */
-    protected $attributes = ['etiqueta' => 'Personal', 'habilitada' => true, 'invalida' => false];
+    protected $attributes = ['etiqueta' => self::DEFAULT_LABEL, 'habilitada' => true, 'invalida' => false];
     protected function casts(): array
     {
         return ['clave' => 'encrypted', 'habilitada' => 'boolean', 'invalida' => 'boolean'];

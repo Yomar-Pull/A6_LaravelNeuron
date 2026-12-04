@@ -4,7 +4,6 @@ namespace App\Neuron\Tools;
 
 use App\Models\ExecutionStage;
 use App\Permissions\UserCatalog;
-use App\Plans\Paths\ProtectedFiles;
 use App\Plans\Paths\RepositoryPaths;
 use FilesystemIterator;
 use Generator;
@@ -63,7 +62,7 @@ final class SearchFilesTool extends StageTool
         } else {
             foreach ($this->stage->rutas as $allowed) {
                 $path = RepositoryPaths::inside($root, $allowed, $this->stage->rutas);
-                if ($path !== null && ! ProtectedFiles::hides($root, $path)) {
+                if ($path !== null && ! RepositoryPaths::hides($root, $path)) {
                     $paths[] = $path;
                 }
             }
@@ -113,8 +112,8 @@ final class SearchFilesTool extends StageTool
     private function filesIn(string $root, array $paths): Generator
     {
         $wanted = fn (SplFileInfo $file) => ! $file->isLink()
-            && ! ProtectedFiles::covers($file->getFilename())
-            && ! ProtectedFiles::hasOtherName($file->getPathname())
+            && ! RepositoryPaths::isProtected($file->getFilename())
+            && ! RepositoryPaths::hasOtherName($file->getPathname())
             && ! ($file->isDir() && in_array($file->getFilename(), ['vendor', 'node_modules'], true));
         foreach ($paths as $path) {
             if (is_file("{$root}/{$path}")) {
