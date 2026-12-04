@@ -8,6 +8,9 @@ use App\Models\Tenant;
 use App\Models\User;
 use Laravel\Passport\Passport;
 use NeuronAI\Chat\Messages\AssistantMessage;
+use NeuronAI\Chat\Messages\ContentBlocks\ReasoningContent;
+use NeuronAI\Chat\Messages\ContentBlocks\TextContent;
+use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\Usage;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\Concerns\ReadsServerEvents;
@@ -98,5 +101,35 @@ class ConversationMemoryTest extends TestCase
                 $this->getJson("/api/conversations/{$this->conversation->id}/messages")->json('data'),
             ),
         );
+    }
+
+    /**
+     * Claude firma cada bloque de pensamiento contra lo que había antes. El resumen cambia ese principio:
+     * si los mensajes conservados llevaran su pensamiento, Claude rechazaría el pedido siguiente.
+     */
+    public function test_the_messages_kept_after_a_summary_lose_the_reasoning_of_the_model_and_keep_their_text(): void
+    {
+        $thinking = fn (string $text): AssistantMessage => new AssistantMessage([new ReasoningContent('Pienso.', 'firma'), new TextContent($text)]);
+        $model = $this->fakeModel(
+            $thinking('Anotado A'),
+            $thinking('Anotado B'),
+            $thinking('Anotado C')->setUsage(new Usage(60000, 100)),
+            new AssistantMessage('Pediste A, B y C.'),
+            new AssistantMessage('Anotado D'),
+        );
+
+        $this->chat($this->conversation, 'Haz A');
+        $this->chat($this->conversation, 'Haz B');
+        $this->chat($this->conversation, 'Haz C');
+        $this->chat($this->conversation, 'Haz D');
+
+        $answer = $model->getRecorded()[4];
+        $blocks = array_merge(...array_map(fn (Message $message) => $message->getContentBlocks(), $answer->messages));
+        $this->assertSame([], array_filter($blocks, fn ($block) => $block instanceof ReasoningContent));
+        $this->assertSame(
+            ['Anotado A', 'Haz B', 'Anotado B', 'Haz C', 'Anotado C', 'Haz D'],
+            array_slice(array_map(fn (Message $message) => $message->getContent(), $answer->messages), 1),
+        );
+        $this->assertSame(0, AgentMessage::query()->where('content', 'like', '%"reasoning"%')->count());
     }
 }

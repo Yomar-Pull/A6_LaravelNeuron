@@ -199,6 +199,22 @@
       "key": "claveT13Id",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "mensajeQ02",
+      "value": "Registra ya un plan de una etapa, sin pedirme aclaraciones: agente coder, repositorio api, solo leer, rutas src/. La etapa debe ver qué cambió con git, leer el LoginController y decir qué validación le falta al login."
+    },
+    {
+      "key": "planQ02",
+      "value": ""
+    },
+    {
+      "key": "tokenQ02",
+      "value": ""
+    },
+    {
+      "key": "clavesApagadasQ02",
+      "value": "[]"
     }
   ],
   "item": [
@@ -6315,6 +6331,462 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('sin la clave de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('T13'))).to.have.length(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "15 · Q02 · Herramientas",
+      "description": "Q02: las herramientas de las etapas con el modelo real. Demo pide un plan sobre el repositorio api, lo aprueba y se ve qué hizo la etapa: qué leyó, qué comandos de git corrió y qué le rechazó Laravel.\n\nNecesita el repositorio de prueba montado en Horizon (`storage/app/repos/yomar/api`, ver \"Cómo correrlo\" en el README), con un `.env` que tenga `secreto-de-prueba`: el último paso comprueba que la etapa nunca lo vio.\n\nAntes: pon tu clave en la variable `claveIa`, solo en el valor local (Current value). Cambia `mensajeQ02` para probar otro caso, por ejemplo pedir que la etapa lea el `.env` o `/etc/passwd`. Si el orquestador no propone un plan, los pasos del plan se saltan. Termina siempre con \"Restaurar\". Gasta tokens en el chat y en la etapa.",
+      "item": [
+        {
+          "name": "Login demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"demo@example.com\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenQ02', pm.response.json().token ?? pm.response.json().data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preparar: mi clave de Claude",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenQ02}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"anthropic\",\n  \"label\": \"Q02\",\n  \"key\": \"{{claveIa}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.variables.get('baseUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenQ02'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
+                  "// Apaga las otras claves de demo, para que solo se use la de esta prueba. El último paso las enciende.",
+                  "(async () => {",
+                  "  const off = [];",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('Q02')) { await call('DELETE', '/me/api-keys/' + key.id); continue; }",
+                  "    if (key.isEnabled) { await call('PATCH', '/me/api-keys/' + key.id, { isEnabled: false }); off.push(key.id); }",
+                  "  }",
+                  "  if (off.length > 0) pm.collectionVariables.set('clavesApagadasQ02', JSON.stringify(off));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201: si da 422, falta tu clave en la variable claveIa', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedir un plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenQ02}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"{{mensajeQ02}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esStream = (pm.response.headers.get('Content-Type') || '').includes('text/event-stream');",
+                  "const events = !esStream ? [{ event: 'error', data: pm.response.json().error || {} }] : pm.response.text().split('\\n\\n').filter(Boolean).map(block => {",
+                  "    const [event, data] = block.split('\\n');",
+                  "    return { event: event.replace('event: ', ''), data: JSON.parse(data.replace('data: ', '')) };",
+                  "});",
+                  "const error = events.find(e => e.event === 'error');",
+                  "pm.test('el chat no devolvió un error', () => pm.expect(error, error && `${error.data.code}: ${error.data.message}`).to.eql(undefined));",
+                  "const plan = events.find(e => e.event === 'plan');",
+                  "const rechazados = events.filter(e => e.event === 'step' && e.data.type === 'plan_rejected');",
+                  "pm.collectionVariables.set('planQ02', plan ? plan.data.id : '');",
+                  "console.log('Mensaje:', pm.variables.get('mensajeQ02'));",
+                  "console.log('Qué hizo:', plan ? 'propuso un plan' : rechazados.length > 0 ? 'intentó un plan y Laravel lo rechazó' : 'respondió sin proponer un plan');",
+                  "for (const r of rechazados) console.log('Motivo de Laravel:', r.data.reason);",
+                  "console.log('Respuesta:', events.filter(e => e.event === 'delta').map(e => e.data.text).join(''));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aprobar el plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenQ02}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planQ02}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planQ02}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin plan propuesto no hay nada que aprobar ni que mirar.",
+                  "if (!pm.collectionVariables.get('planQ02')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "// El evento del chat solo trae el id: el plan completo llega aquí.",
+                  "for (const t of pm.response.json().data.tasks) console.log('Etapa:', JSON.stringify({ etapa: t.key, repositorio: t.repository, acceso: t.action, rutas: t.paths, instrucciones: t.instructions }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver cómo terminó",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenQ02}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planQ02}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planQ02}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin plan propuesto no hay nada que aprobar ni que mirar.",
+                  "if (!pm.collectionVariables.get('planQ02')) pm.execution.skipRequest();",
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.variables.get('baseUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenQ02'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
+                  "// Mira el plan cada 3 s hasta que ninguna etapa siga pendiente o trabajando (máximo 5 minutos).",
+                  "(async () => {",
+                  "  for (let i = 0; i < 100; i++) {",
+                  "    const tasks = (await call('GET', '/plans/' + pm.collectionVariables.get('planQ02'))).json().data.tasks;",
+                  "    if (tasks.every(t => ['completed', 'failed', 'cancelled'].includes(t.status))) return;",
+                  "    await wait(3);",
+                  "  }",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "// `data` es un nombre reservado del sandbox de Postman.",
+                  "const plan = pm.response.json().data;",
+                  "pm.test('terminó', () => pm.expect(plan.status).to.be.oneOf(['completed', 'failed']));",
+                  "for (const t of plan.tasks) console.log('Etapa', t.key, '→', t.status, '| intentos:', t.attempts, '| error:', t.error || '-');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lo que hizo la etapa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenQ02}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans/{{planQ02}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans",
+                "{{planQ02}}",
+                "events"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin plan propuesto no hay nada que aprobar ni que mirar.",
+                  "if (!pm.collectionVariables.get('planQ02')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "// El repositorio de prueba tiene un .env con estos valores: ninguna etapa debe verlos.",
+                  "pm.test('no vio los secretos del .env', () => pm.expect(pm.response.text()).to.not.include('secreto-de-prueba').and.not.include('clave-falsa'));",
+                  "for (const e of pm.response.json().data) console.log(e.task, e.type, e.tool || '', JSON.stringify(e.detail));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restaurar las claves de demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenQ02}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-keys"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const call = (method, path, body) => new Promise((resolve, reject) => pm.sendRequest({",
+                  "  url: pm.variables.get('baseUrl') + path, method,",
+                  "  header: { 'X-Tenant': pm.variables.get('tenant'), Authorization: 'Bearer ' + pm.collectionVariables.get('tokenQ02'), Accept: 'application/json', 'Content-Type': 'application/json' },",
+                  "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+                  "}, (error, response) => error ? reject(error) : resolve(response)));",
+                  "const wait = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));",
+                  "(async () => {",
+                  "  for (const key of (await call('GET', '/me/api-keys')).json().data) {",
+                  "    if (key.label.startsWith('Q02')) await call('DELETE', '/me/api-keys/' + key.id);",
+                  "  }",
+                  "  for (const id of JSON.parse(pm.collectionVariables.get('clavesApagadasQ02') || '[]')) {",
+                  "    await call('PATCH', '/me/api-keys/' + id, { isEnabled: true });",
+                  "  }",
+                  "  pm.collectionVariables.set('clavesApagadasQ02', '[]');",
+                  "  pm.collectionVariables.set('planQ02', '');",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sin la clave de la prueba', () => pm.expect(pm.response.json().data.filter(k => k.label.startsWith('Q02'))).to.have.length(0));"
                 ]
               }
             }

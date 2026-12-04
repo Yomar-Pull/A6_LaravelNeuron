@@ -48,10 +48,10 @@ Lo que demuestran los tests:
 - **Plan con aprobación** (`PlanApprovalTest`): un plan válido deja el turno en pausa hasta que el
   usuario decide; aprobado, se registra y arranca; rechazado, no se registra y el modelo recibe el
   motivo; uno inválido vuelve al modelo sin preguntar al usuario; un permiso quitado mientras espera
-  hace fallar la aprobación (`DESTINO_NO_AUTORIZADO`); un mensaje nuevo mientras espera da 409; una
-  decisión sin nada pendiente se rechaza; una herramienta inventada vuelve al modelo como error y el turno
-  sigue; un fallo interno se reporta y el modelo no ve detalles. El modelo solo ve sus agentes y
-  repositorios.
+  hace fallar la aprobación (`DESTINO_NO_AUTORIZADO`); un mensaje nuevo mientras espera lo descarta y
+  llega al modelo como motivo (el frontend bloquea la caja de texto hasta decidir); una decisión sin
+  nada pendiente se rechaza; una herramienta inventada vuelve al modelo como error y el turno sigue; un
+  fallo interno se reporta y el modelo no ve detalles. El modelo solo ve sus agentes y repositorios.
 - **Ejecución del plan** (`PlanExecutionTest`): las etapas independientes se encolan juntas y la que
   depende de ellas espera a ambas y recibe sus respuestas; una etapa se encola una sola vez aunque
   sus dependencias terminen dos veces; una etapa fallida cancela las que esperaban y falla el plan;
@@ -107,6 +107,11 @@ docker compose run --rm app php artisan test               # usa la base `testin
 
 El panel de Horizon está en http://127.0.0.1:9292/horizon (solo en local). Horizon no recarga el
 código: después de cambiar un job, `docker compose exec horizon php artisan horizon:terminate`.
+
+Las etapas trabajan en la carpeta de cada repositorio (`ruta_raiz`, por ejemplo `/repos/yomar/api` en el
+seeder). Horizon monta `/repos` solo para leer, desde la carpeta `A6_REPOS` de la máquina o, sin ella,
+desde `storage/app/repos` (fuera de git). Para probar, basta un repositorio git en
+`storage/app/repos/yomar/api`; después de cambiar la carpeta, `docker compose up -d horizon`.
 
 ## API (tokens de Passport)
 
@@ -186,6 +191,9 @@ usuario y las instrucciones de `resources/orquestador/instrucciones-resumen.md`)
 el hilo queda como resumen + los 5 últimos mensajes. Los mensajes resumidos **se borran**, para que la base
 no crezca sin fin: el usuario ve el resumen como un aviso al inicio del chat (`role: summary` en
 `GET /api/conversations/{id}/messages`) y lo que vino después. Ese turno espera una llamada más al modelo.
+Los 5 mensajes que quedan se guardan sin el pensamiento del modelo (`SummarizationWithoutReasoning`, que
+hereda del middleware y solo cambia eso): Claude firma cada bloque de pensamiento contra lo que había antes
+y, con el principio reemplazado por el resumen, rechazaría el mensaje siguiente con un 400.
 Límite conocido: NeuronAI le pasa al resumen el nombre de las herramientas llamadas, no su contenido, así
 que de un plan solo queda lo que dijo el texto de la conversación (el plan sigue en sus tablas). El recorte
 por la ventana de contexto (`AGENT_CONTEXT_WINDOW`, que archiva sin borrar) queda como respaldo.
@@ -324,7 +332,9 @@ puerto 9292 y Horizon corriendo, con `docker compose up -d`). Antes de empezar, 
 `claveIa`. Carpetas en orden: `00 · Sesión`, `01 · Conversación con memoria`, `02 · Plan con
 aprobación y etapas en paralelo`, `03 · Rechazar un plan`, `04 · Plan no permitido`, `05 · Tareas en
 paralelo`, `06 · Aislamiento`, `07 · Q01 · Chat en tiempo real`, `08 · T07 · Memoria del usuario`.
-Las carpetas `13 · Q09 · Interrumpir un plan` y `14 · T13 · Clasificación` usan la misma clave.
+Las carpetas `13 · Q09 · Interrumpir un plan`, `14 · T13 · Clasificación` y `15 · Q02 · Herramientas` usan la
+misma clave. La 15 aprueba un plan de demo sobre `api` y muestra qué leyó y qué corrió la etapa; necesita el
+repositorio de prueba en `storage/app/repos/yomar/api` (ver "Cómo correrlo").
 
 ## Componentes del diagrama → archivos
 
@@ -473,7 +483,7 @@ En `feature/tenancy-stancl`:
 
 | Tema | Qué falta |
 |---|---|
-| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Falta montar los repos en `ruta_raiz` dentro de Horizon para probar con repos reales (Q05). Un comando en curso se corta al interrumpir el plan |
+| Etapas que trabajan en el repositorio | Ya ejecutan comandos que solo miran el código (T17). y leen archivos (T16). Horizon monta los repos en `/repos`, solo para leer (Q02); falta probarlo con repos reales de la empresa (Q05). Un comando en curso se corta al interrumpir el plan |
 | Otros proveedores | `AgentServiceProvider` solo construye Anthropic, aunque `AGENT_PROVIDER` exista |
 | Tiempo real (T05, T11) | Elegir el transporte (Reverb o SSE) y publicar la respuesta y el avance en `UserChannel::name($user)` |
 | Memoria entre conversaciones automática (T14) | Memoria semántica de NeuronAI: elegir modelo de embeddings y almacén de vectores (Qdrant) |

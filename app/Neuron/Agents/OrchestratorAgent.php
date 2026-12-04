@@ -4,6 +4,7 @@ namespace App\Neuron\Agents;
 
 use App\Models\Conversation;
 use App\Neuron\Exceptions\MissingAiKey;
+use App\Neuron\Middleware\SummarizationWithoutReasoning;
 use App\Neuron\Providers\AiProviders;
 use App\Neuron\RunContext;
 use App\Neuron\StopSignal;
@@ -15,7 +16,6 @@ use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
-use NeuronAI\Agent\Middleware\Summarization;
 use NeuronAI\Agent\Nodes\InferenceNode;
 use NeuronAI\Providers\AIProviderInterface;
 
@@ -25,7 +25,8 @@ use NeuronAI\Providers\AIProviderInterface;
  *
  * Una conversación larga se resume con Summarization de NeuronAI, con sus valores por defecto: cuando el
  * historial pasa de 50 000 tokens, antes de responder, los mensajes viejos se reemplazan por un resumen
- * y quedan los 5 últimos. Los mensajes resumidos se borran.
+ * y quedan los 5 últimos, sin el pensamiento del modelo (ver SummarizationWithoutReasoning). Los mensajes
+ * resumidos se borran.
  */
 final class OrchestratorAgent extends BaseAgent
 {
@@ -85,7 +86,7 @@ final class OrchestratorAgent extends BaseAgent
     protected function middleware(): array
     {
         $middleware = parent::middleware();
-        $middleware[InferenceNode::class] = [new Summarization(
+        $middleware[InferenceNode::class] = [new SummarizationWithoutReasoning(
             summaryPrompt: (string) file_get_contents(resource_path('orquestador/instrucciones-resumen.md')),
         )];
 

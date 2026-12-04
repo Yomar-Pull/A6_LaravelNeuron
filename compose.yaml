@@ -27,6 +27,11 @@ services:
   # código: después de cambiar un job, `docker compose exec horizon php artisan horizon:terminate`.
   horizon:
     <<: *php
+    volumes:
+      - .:/app
+      # Los repositorios donde trabajan las etapas (`ruta_raiz`, por ejemplo /repos/yomar/api), solo para
+      # leer: las etapas no escriben. A6_REPOS es la carpeta de la máquina; sin ella, storage/app/repos.
+      - ${A6_REPOS:-./storage/app/repos}:/repos:ro
     command: php artisan horizon
     restart: unless-stopped
     # Al detenerse, Horizon espera hasta 600 s a las etapas en curso (`timeout` en config/horizon.php).
