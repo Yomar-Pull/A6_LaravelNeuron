@@ -16,6 +16,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Repositorios
+    |--------------------------------------------------------------------------
+    |
+    | La carpeta con los repositorios de todas las empresas, uno por empresa: `/repos/<empresa>/<repo>`.
+    | Horizon las ve todas, así que una etapa solo usa un `ruta_raiz` que, con sus enlaces resueltos,
+    | quede dentro de la carpeta de su empresa (RepositoryPaths::root).
+    |
+    */
+
+    'repositories' => env('AGENT_REPOSITORIES', '/repos'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Comandos de las etapas
     |--------------------------------------------------------------------------
     |

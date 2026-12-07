@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Una conversación con el agente: la unidad que persiste entre turnos. Es de un
@@ -28,5 +29,17 @@ class Conversation extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return HasMany<PlanProposal, $this> */
+    public function planProposals(): HasMany
+    {
+        return $this->hasMany(PlanProposal::class, 'conversacion_id');
+    }
+
+    /** @return HasMany<ExecutionPlan, $this> */
+    public function executionPlans(): HasMany
+    {
+        return $this->hasMany(ExecutionPlan::class, 'conversacion_id');
     }
 }

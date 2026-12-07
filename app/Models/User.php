@@ -43,7 +43,17 @@ class User extends Authenticatable implements OAuthenticatable
     /** Puede usar la app: su cuenta y su empresa están activas (stancl lee la empresa al empezar cada petición y cada job). */
     public function isActive(): bool
     {
-        return $this->estado === UserStatus::Active && tenant('estado') === TenantStatus::Active;
+        return $this->blockedReason() === null;
+    }
+
+    /** Por qué no puede usar la app (su cuenta o su empresa está suspendida), o null si puede. */
+    public function blockedReason(): ?string
+    {
+        return match (true) {
+            $this->estado !== UserStatus::Active => 'Tu cuenta está suspendida.',
+            tenant('estado') !== TenantStatus::Active => 'Esta empresa está suspendida.',
+            default => null,
+        };
     }
 
     /**

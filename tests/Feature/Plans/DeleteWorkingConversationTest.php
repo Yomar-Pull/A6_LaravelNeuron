@@ -23,9 +23,11 @@ use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use NeuronAI\Agent\Events\AgentStartEvent;
+use NeuronAI\Chat\History\EloquentMessageStore;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
+use RuntimeException;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
@@ -106,6 +108,18 @@ class DeleteWorkingConversationTest extends TestCase
 
         $this->assertModelExists($this->conversation);
         $this->assertSame(PlanStatus::Cancelled, ExecutionPlan::query()->sole()->estado);
+    }
+
+    public function test_a_deletion_that_fails_halfway_keeps_the_conversation_and_its_history(): void
+    {
+        (new EloquentMessageStore(AgentMessage::class))->append($this->conversation->id, new UserMessage('Hola'));
+        // La base falla después de que el observer borró el historial y de borrar la conversación.
+        Conversation::deleted(fn () => throw new RuntimeException('La base dejó de responder.'));
+
+        $this->deleteConversation()->assertServerError();
+
+        $this->assertModelExists($this->conversation);
+        $this->assertSame(1, AgentMessage::query()->count());
     }
 
     private function deleteConversation(): TestResponse

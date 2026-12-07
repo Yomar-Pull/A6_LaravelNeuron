@@ -15,12 +15,17 @@ final class RepositoryPaths
 {
     private const PROTECTED_NAMES = '/^(\.env(\..+)?|\.git|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|auth\.json|credentials(\..+)?|id_(rsa|dsa|ecdsa|ed25519)(\..+)?|.+\.(pem|key|p12|pfx|jks|keystore|kdbx|sqlite3?))$/';
 
-    /** La carpeta real del repositorio (`ruta_raiz` con sus enlaces resueltos), o null si no está en este servidor. */
+    /**
+     * La carpeta real del repositorio (`ruta_raiz` con sus enlaces resueltos), o null si no está en este
+     * servidor o no está dentro de la carpeta de la empresa actual: los workers ven los repositorios de
+     * todas, y un `ruta_raiz` de otra empresa no se lee.
+     */
     public static function root(string $configuredRoot): ?string
     {
         $real = $configuredRoot === '' ? false : realpath($configuredRoot);
+        $company = tenant('id') === null ? false : realpath(config('agent.repositories').'/'.tenant('id'));
 
-        return $real !== false && is_dir($real) ? $real : null;
+        return $real !== false && $company !== false && is_dir($real) && str_starts_with($real, $company.'/') ? $real : null;
     }
 
     /**

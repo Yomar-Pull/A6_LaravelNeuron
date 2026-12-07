@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\TenantStatus;
+use App\Enums\UserStatus;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -28,22 +30,15 @@ class AuthTest extends TestCase
         $this->user = User::factory()->create(['email' => 'ana@example.com']);
     }
 
-    public function test_status_confirms_the_tenant_of_the_header(): void
-    {
-        $this->getJson('/api/status')
-            ->assertOk()
-            ->assertExactJson(['status' => 'ok', 'tenant' => ['id' => 'yomar']]);
-    }
-
     public function test_a_missing_or_unknown_tenant_is_tenant_not_found(): void
     {
         $this->postJson('/api/auth/login', ['email' => 'ana@example.com', 'password' => 'password'], ['X-Tenant' => 'nadie'])
             ->assertNotFound()
             ->assertExactJson(['error' => ['code' => 'TENANT_NOT_FOUND', 'message' => 'Esa empresa no existe.']]);
 
-        $this->withoutHeader('X-Tenant')->getJson('/api/status')->assertNotFound()->assertJsonPath('error.code', 'TENANT_NOT_FOUND');
+        $this->withoutHeader('X-Tenant')->postJson('/api/auth/login', ['email' => 'ana@example.com', 'password' => 'password'])->assertNotFound()->assertJsonPath('error.code', 'TENANT_NOT_FOUND');
         // Ni en la dirección: solo cuenta el header.
-        $this->getJson('/api/status?tenant=yomar')->assertNotFound();
+        $this->postJson('/api/auth/login?tenant=yomar', ['email' => 'ana@example.com', 'password' => 'password'])->assertNotFound();
     }
 
     public function test_logging_in_returns_a_bearer_token_that_opens_the_session(): void
@@ -54,7 +49,7 @@ class AuthTest extends TestCase
             ->assertJsonPath('user', ['id' => $this->user->id, 'name' => $this->user->name, 'email' => 'ana@example.com', 'createdAt' => $this->user->created_at->toIso8601String()]);
 
         $this->assertSame('Web', $this->user->tokens()->sole()->name);
-        $this->withToken($response->json('token'))->getJson('/api/me')->assertOk()->assertJsonPath('data.email', 'ana@example.com');
+        $this->withToken($response->json('token'))->getJson('/api/conversations')->assertOk();
     }
 
     public function test_a_password_token_lasts_eight_hours(): void
@@ -82,6 +77,24 @@ class AuthTest extends TestCase
         $this->assertSame(0, $this->user->tokens()->count());
     }
 
+    public function test_a_suspended_account_does_not_get_a_token(): void
+    {
+        $this->user->forceFill(['estado' => UserStatus::Suspended])->save();
+
+        $this->login()->assertForbidden()
+            ->assertExactJson(['error' => ['code' => 'FORBIDDEN', 'message' => 'Tu cuenta está suspendida.']]);
+        $this->assertSame(0, $this->user->tokens()->count());
+    }
+
+    public function test_the_users_of_a_suspended_tenant_do_not_get_a_token(): void
+    {
+        $this->tenant->update(['estado' => TenantStatus::Suspended]);
+
+        $this->login()->assertForbidden()
+            ->assertExactJson(['error' => ['code' => 'FORBIDDEN', 'message' => 'Esta empresa está suspendida.']]);
+        $this->assertSame(0, $this->user->tokens()->count());
+    }
+
     public function test_an_email_sent_as_a_list_is_a_validation_error(): void
     {
         $this->postJson('/api/auth/login', ['email' => ['ana@example.com'], 'password' => 'password'])
@@ -96,7 +109,9 @@ class AuthTest extends TestCase
             $this->login(['password' => 'otra'])->assertUnprocessable();
         }
 
-        $this->login()->assertTooManyRequests()->assertJsonPath('error.code', 'TOO_MANY_REQUESTS');
+        // Retry-After: cuántos segundos esperar antes de volver a intentarlo.
+        $this->login()->assertTooManyRequests()->assertJsonPath('error.code', 'TOO_MANY_REQUESTS')
+            ->assertHeader('Retry-After');
     }
 
     public function test_a_real_token_only_works_with_the_tenant_that_issued_it(): void
@@ -106,9 +121,9 @@ class AuthTest extends TestCase
         $this->createTenant('otro')->run(fn () => User::factory()->create(['id' => $this->user->id, 'email' => 'ana@example.com']));
         $this->forgetSession();
 
-        $this->withToken($token)->getJson('/api/me', ['X-Tenant' => 'otro'])->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
+        $this->withToken($token)->getJson('/api/conversations', ['X-Tenant' => 'otro'])->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
         $this->forgetSession();
-        $this->withToken($token)->getJson('/api/me')->assertOk();
+        $this->withToken($token)->getJson('/api/conversations')->assertOk();
     }
 
     public function test_logging_out_revokes_that_token_and_leaves_the_other_sessions(): void
@@ -119,9 +134,9 @@ class AuthTest extends TestCase
         $this->withToken($web)->postJson('/api/auth/logout')->assertNoContent();
         $this->forgetSession();
 
-        $this->withToken($web)->getJson('/api/me')->assertUnauthorized();
+        $this->withToken($web)->getJson('/api/conversations')->assertUnauthorized();
         $this->forgetSession();
-        $this->withToken($cli)->getJson('/api/me')->assertOk();
+        $this->withToken($cli)->getJson('/api/conversations')->assertOk();
     }
 
     public function test_logging_out_of_one_tenant_does_not_touch_the_other(): void
@@ -133,14 +148,13 @@ class AuthTest extends TestCase
         $this->withToken($here)->postJson('/api/auth/logout')->assertNoContent();
         $this->forgetSession();
 
-        $this->withToken($there)->getJson('/api/me', ['X-Tenant' => 'otro'])->assertOk();
+        $this->withToken($there)->getJson('/api/conversations', ['X-Tenant' => 'otro'])->assertOk();
     }
 
     public function test_the_api_requires_a_token(): void
     {
-        $this->getJson('/api/me')->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
+        $this->getJson('/api/conversations')->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
         $this->postJson('/api/auth/logout')->assertUnauthorized();
-        $this->getJson('/api/conversations')->assertUnauthorized();
         $this->postJson('/api/chat', ['message' => 'Hola'])->assertUnauthorized();
     }
 
@@ -148,7 +162,7 @@ class AuthTest extends TestCase
     {
         $this->actingAs($this->user, 'web');
 
-        $this->getJson('/api/me')->assertUnauthorized();
+        $this->getJson('/api/conversations')->assertUnauthorized();
     }
 
     public function test_laravel_serves_no_login_page_nor_oauth_flow(): void

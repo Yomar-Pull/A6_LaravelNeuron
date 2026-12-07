@@ -11,7 +11,6 @@ use App\Permissions\Catalog;
 use App\Permissions\PermissionCatalog;
 use App\Permissions\UserCatalog;
 use Illuminate\Support\Facades\DB;
-use Laravel\Passport\Passport;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
@@ -96,19 +95,6 @@ class UserCatalogTest extends TestCase
 
         $this->assertCount(6, $catalog->agentSlugs());
         $this->assertCount(2, DB::getQueryLog());
-    }
-
-    public function test_the_api_shows_the_catalog_without_private_data(): void
-    {
-        Passport::actingAs(User::query()->where('email', 'luis@example.com')->firstOrFail());
-
-        $response = $this->getJson('/api/me/catalog')
-            ->assertOk()
-            ->assertJsonPath('data.agents.0.id', 'coder')
-            ->assertJsonPath('data.repositories', [['id' => 'api'], ['id' => 'web']]);
-
-        $this->assertStringNotContainsString('/repos/', $response->getContent());
-        $this->assertStringNotContainsString('yomar/api', $response->getContent());
     }
 
     private function catalogOf(string $email): Catalog

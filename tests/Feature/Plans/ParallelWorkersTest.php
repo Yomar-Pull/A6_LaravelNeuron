@@ -75,9 +75,6 @@ class ParallelWorkersTest extends TestCase
         }
         Redis::connection()->flushdb();
         unlink($this->log);
-        if ($this->folder !== null) {
-            File::deleteDirectory($this->folder);
-        }
         parent::tearDown();
     }
     public function test_a_second_plan_runs_while_the_first_one_is_still_running(): void
@@ -211,7 +208,7 @@ class ParallelWorkersTest extends TestCase
      */
     public function test_a_plan_survives_its_workers_dying_midway_with_the_main_provider_down(): void
     {
-        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => base_path('docker')]);
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $this->repositoriesFolder()]);
         $calls = (string) tempnam(sys_get_temp_dir(), 'a6-claves-');
         $env = ['FAKE_ANTHROPIC_KEY_LOG' => $calls, 'AGENT_LEASE_SECONDS' => '4', 'REDIS_QUEUE_RETRY_AFTER' => '2', 'AGENT_COMMAND_TIMEOUT' => '1'];
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
@@ -340,7 +337,7 @@ class ParallelWorkersTest extends TestCase
     /** Una etapa cuyo modelo usa herramientas: el repositorio tiene que estar en el disco. */
     private function startStageWithTools(): ExecutionStage
     {
-        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => base_path('docker')]);
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $this->repositoriesFolder()]);
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
 
@@ -349,8 +346,8 @@ class ParallelWorkersTest extends TestCase
     /** Un `git` que tarda 6 s y deja su pid y una marca al terminar, y los repositorios donde corre. */
     private function slowGitAndItsRepositories(): string
     {
-        $this->folder = sys_get_temp_dir().'/a6-git-'.Str::lower(Str::random(8));
-        File::makeDirectory("{$this->folder}/bin", recursive: true);
+        $this->folder = $this->repositoriesFolder();
+        File::makeDirectory("{$this->folder}/bin");
         foreach (['api', 'web'] as $repository) {
             File::makeDirectory("{$this->folder}/{$repository}/.git", recursive: true);
             File::makeDirectory("{$this->folder}/{$repository}/src");

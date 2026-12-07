@@ -2,11 +2,16 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\PlanProposalStatus;
+use App\Enums\StageStatus;
+use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\Permission;
 use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\User;
+use App\Plans\PlanRegistry;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -150,6 +155,17 @@ class PlanTest extends TestCase
             ->assertJsonPath('data.*.id', [$second, $first])
             ->assertJsonPath('data.*.status', ['pending_approval', 'rejected']);
     }
+    public function test_listing_the_plans_of_a_conversation_does_not_query_once_per_plan(): void
+    {
+        $conversation = Conversation::factory()->for($this->luis)->create();
+        $this->approvedPlan($conversation);
+        $withOne = $this->queriesToList($conversation, 1);
+
+        $this->approvedPlan($conversation);
+        $this->approvedPlan($conversation);
+
+        $this->assertSame($withOne, $this->queriesToList($conversation, 3));
+    }
     public function test_a_plan_waiting_for_approval_has_no_activity(): void
     {
         $this->fakeModel($this->proposes());
@@ -200,6 +216,30 @@ class PlanTest extends TestCase
         $this->assertSame('pendiente', PlanProposal::query()->sole()->estado->value);
     }
     /** Pide un cambio por el chat y devuelve el id del evento `plan`. */
+    /** Un plan aprobado y registrado, con su etapa terminada. */
+    private function approvedPlan(Conversation $conversation): void
+    {
+        $proposal = PlanProposal::factory()->for($conversation)->create();
+        $proposal->forceFill(['estado' => PlanProposalStatus::Approved])->save();
+        $execution = ExecutionPlan::query()->create([
+            'conversacion_id' => $conversation->id, 'pipeline_id' => $proposal->pipeline_id,
+            'huella' => PlanRegistry::fingerprint($proposal->plan), 'plan' => $proposal->plan, 'validacion' => [],
+        ]);
+        $execution->stages()->create(['etapa_id' => 'web', 'agente' => 'coder', 'repositorio' => 'web', 'prompt' => 'Actualiza el formulario', 'rutas' => ['src/'], 'depende_de' => []])
+            ->forceFill(['estado' => StageStatus::Completed])->save();
+    }
+    /** Las consultas que hace GET /api/conversations/{id}/plans. */
+    private function queriesToList(Conversation $conversation, int $plans): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson("/api/conversations/{$conversation->id}/plans")->assertOk()
+            ->assertJsonCount($plans, 'data')
+            ->assertJsonPath('data.0.tasks.0.status', 'completed');
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    }
     private function propose(?string $conversationId = null): int
     {
         $events = self::events($this->postJson('/api/chat', ['message' => 'Actualiza la web', 'conversationId' => $conversationId]));

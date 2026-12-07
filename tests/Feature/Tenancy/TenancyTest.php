@@ -76,6 +76,13 @@ class TenancyTest extends TestCase
         $this->assertFalse(Schema::hasTable('conversaciones'));
     }
 
+    /** PostgreSQL no crea índice para una clave foránea: sin él, borrar la fila referida recorre la tabla. */
+    public function test_every_foreign_key_has_an_index(): void
+    {
+        $this->assertSame([], self::foreignKeysWithoutIndex(), 'La base central');
+        $this->createTenant('yomar')->run(fn () => $this->assertSame([], self::foreignKeysWithoutIndex(), 'La base de una empresa'));
+    }
+
     public function test_each_tenant_only_sees_its_own_data(): void
     {
         $yomar = $this->createTenant('yomar');
@@ -132,7 +139,7 @@ class TenancyTest extends TestCase
             });
         }
 
-        Artisan::call($this->scheduledPurge());
+        Artisan::call($this->scheduled('passport:purge'));
 
         foreach ($tenants as $tenant) {
             $left = $tenant->run(fn () => DB::table('oauth_access_tokens')->orderBy('id')->pluck('id')->map(fn (string $id) => trim($id))->all());
@@ -140,11 +147,23 @@ class TenancyTest extends TestCase
         }
     }
 
+    /** Los jobs fallidos se guardan en la base central, la misma semana que Horizon los muestra. */
+    public function test_the_daily_cleanup_deletes_the_failed_jobs_older_than_a_week(): void
+    {
+        foreach (['viejo' => now()->subDays(8), 'reciente' => now()->subDays(6)] as $uuid => $failedAt) {
+            DB::table('failed_jobs')->insert(['uuid' => $uuid, 'connection' => 'redis', 'queue' => 'default', 'payload' => '{}', 'exception' => 'Error', 'failed_at' => $failedAt]);
+        }
+
+        Artisan::call($this->scheduled('queue:prune-failed'));
+
+        $this->assertSame(['reciente'], DB::table('failed_jobs')->pluck('uuid')->all());
+    }
+
     /** El comando tal como está programado en routes/console.php. */
-    private function scheduledPurge(): string
+    private function scheduled(string $command): string
     {
         $event = collect(app(Schedule::class)->events())
-            ->sole(fn (Event $event) => str_contains((string) $event->command, 'passport:purge'));
+            ->sole(fn (Event $event) => str_contains((string) $event->command, $command));
 
         return Str::after($event->command, "'artisan' ");
     }
@@ -169,5 +188,21 @@ class TenancyTest extends TestCase
         app('redis')->purge('default');
         app('redis')->purge('cache');
         $this->usesRedis = true;
+    }
+
+    /** @return list<string> `tabla.columna` de cada clave foránea sin un índice que empiece por ella */
+    private static function foreignKeysWithoutIndex(): array
+    {
+        $missing = [];
+        foreach (array_column(Schema::getTables(), 'name') as $table) {
+            $leading = array_map(fn (array $index) => $index['columns'][0], Schema::getIndexes($table));
+            foreach (Schema::getForeignKeys($table) as $key) {
+                if (! in_array($key['columns'][0], $leading, true)) {
+                    $missing[] = "{$table}.{$key['columns'][0]}";
+                }
+            }
+        }
+
+        return $missing;
     }
 }

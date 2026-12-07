@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Lleva un plan aprobado de principio a fin: crea sus etapas, encola las que no esperan a nadie y,
  * cada vez que una termina, encola las que ya tienen todas sus dependencias completas. Las etapas
- * encoladas a la vez corren a la vez, cada una en su worker. No conoce NeuronAI.
+ * encoladas a la vez corren a la vez, cada una en su worker. No usa NeuronAI: solo registra el avance
+ * (StageActivity) y avisa a las etapas que deben detenerse (StopSignal).
  *
  * Todo es repetible sin efectos dobles: crear las etapas de nuevo no las duplica, y una etapa pasa a
  * `encolada` con un UPDATE condicionado, así que se encola una sola vez aunque dos dependencias
@@ -87,15 +88,22 @@ final class PlanExecution
     {
         ExecutionStage::query()->whereKey($stage->id)->where('intentos', '>', 0)->decrement('intentos');
     }
-    /** El intento falló y la cola lo repetirá en `$seconds` segundos. */
-    public function retrying(ExecutionStage $stage, int $seconds, int $maxAttempts): void
+    /**
+     * El intento falló. Si le quedan intentos, la etapa espera el siguiente, que la cola correrá en
+     * `$seconds` segundos, y devuelve true; false si era el último.
+     */
+    public function retrying(ExecutionStage $stage, int $seconds, int $maxAttempts): bool
     {
+        if ($stage->intentos >= $maxAttempts) {
+            return false;
+        }
         $retrying = ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Running)
             ->update(['estado' => StageStatus::Retrying, 'proximo_reintento_en' => now()->addSeconds($seconds)]);
-        if ($retrying === 0) {
-            return;
+        if ($retrying === 1) {
+            $this->activity->record($stage, 'retry', ['next' => $stage->intentos + 1, 'of' => $maxAttempts, 'seconds' => $seconds]);
         }
-        $this->activity->record($stage, 'retry', ['next' => $stage->intentos + 1, 'of' => $maxAttempts, 'seconds' => $seconds]);
+
+        return true;
     }
     public function complete(ExecutionStage $stage, string $answer): void
     {
@@ -126,6 +134,16 @@ final class PlanExecution
         });
         if ($failed === 1) {
             $this->activity->record($stage->refresh(), 'error', ['message' => $reason]);
+        }
+    }
+    /**
+     * Despacha otra vez el job de cada etapa encolada. RunStageJob es único por etapa (ShouldBeUnique): si
+     * su job sigue en la cola, no se despacha otro; solo sale el de las que lo perdieron.
+     */
+    public function requeueLost(): void
+    {
+        foreach (ExecutionStage::query()->where('estado', StageStatus::Queued)->pluck('id') as $id) {
+            RunStageJob::dispatch($id);
         }
     }
     private function enqueueReady(ExecutionPlan $plan): void
