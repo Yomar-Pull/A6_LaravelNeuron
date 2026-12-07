@@ -118,6 +118,21 @@ class StageActivityTest extends TestCase
         $this->assertFalse($event->broadcastWhen());
     }
 
+    /** La etapa tiene a su dueño cargado desde que empezó: igual ve que lo suspendieron a mitad de camino. */
+    public function test_a_suspended_owner_receives_no_more_activity(): void
+    {
+        Event::fake([PlanActivity::class]);
+        $this->fakeModel(new AssistantMessage('Listo.'));
+        $this->startPlan();
+        config(['broadcasting.default' => 'reverb']);
+        $stored = StageEvent::query()->firstOrFail();
+        $stored->setRelation('stage', ExecutionStage::query()->with('plan.conversation.user')->findOrFail($stored->etapa_ejecucion_id));
+
+        User::query()->whereKey($this->luis->id)->update(['estado' => 'suspendido']);
+
+        $this->assertFalse((new PlanActivity($stored))->broadcastWhen());
+    }
+
     public function test_a_failed_attempt_is_retried_counted_and_then_completes(): void
     {
         config(['queue.default' => 'database']);

@@ -19,7 +19,8 @@ use Throwable;
  *
  * - 401 o 403: la clave está mal. Se marca inválida (no se usa hasta reemplazarla) y sigue la siguiente.
  * - También se cambia con 408, 409, 425 o un error del proveedor; el router ya lo hace con red caída, 429
- *   y 5xx. Otro 4xx no cambia: el pedido está mal y fallaría igual con otra clave.
+ *   y 5xx. Otro 4xx no cambia: el pedido está mal y fallaría igual con otra clave. Salvo el 400 de
+ *   Gemini por un historial que empezó con otro proveedor (sin `thought_signature`): otro sí lo acepta.
  * - Si el usuario detuvo la respuesta, no se llama a ninguna clave más.
  * - Una clave que falló queda en pausa un rato (`agent.key_pause_seconds`): se prueba última, así las
  *   llamadas siguientes no la esperan de nuevo. También si se cortó a mitad de respuesta: esa respuesta
@@ -97,6 +98,17 @@ final class KeyRouter extends RouterProvider
         $status = $e instanceof HttpException ? $e->response?->statusCode : null;
         if (in_array($status, [401, 403], true)) {
             ($this->rejected)((int) $this->keyId);
+        }
+        // Gemini exige la firma que él mismo pone en cada llamada a herramienta: rechaza con 400 un historial
+        // que empezó con otro proveedor. La clave está bien (no se pausa); otro proveedor sí lo acepta.
+        if ($status === 400 && str_contains((string) $e->response?->body, 'thought_signature')) {
+            Log::warning('El proveedor de IA no acepta el historial de otro proveedor; se prueba la siguiente clave del usuario.', [
+                'clave_id' => (int) $this->keyId,
+                'estado_http' => $status,
+                'error' => $e::class,
+            ]);
+
+            return true;
         }
         $next = in_array($status, [401, 403, 408, 409, 425], true)
             || $e instanceof ProviderException

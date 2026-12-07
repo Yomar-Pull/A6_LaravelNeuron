@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\AccountSuspended;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
@@ -32,6 +33,10 @@ class AuthController extends Controller
         $user = $guard->getLastAttempted();
         if (! $valid) {
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
+        }
+        // Solo con la contraseña correcta se dice que está suspendida: si no, se sabría qué cuentas existen.
+        if (! $user->isActive()) {
+            throw AccountSuspended::of($user);
         }
 
         $token = $user->createToken($validated['deviceName'] ?? 'Web');

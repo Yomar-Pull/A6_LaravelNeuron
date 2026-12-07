@@ -8,7 +8,9 @@ x-php: &php
     - .:/app
   environment: &php-env
     REDIS_HOST: redis
+    REDIS_PORT: 6379
     DB_HOST: pgsql
+    DB_PORT: 5432
   depends_on:
     redis:
       condition: service_started

@@ -11,6 +11,7 @@ use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
 use App\Models\Repository;
 use App\Models\Role;
+use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\RunContext;
@@ -168,14 +169,16 @@ class StageCommandToolTest extends TestCase
         $this->assertSame('Parameter "comando" must be one of "git_status", "git_diff", "git_log"; "solo_coder" given.', self::resultTexts($model)[0]);
         Process::assertNothingRan();
     }
-    public function test_a_permission_revoked_after_approval_stops_the_stage_without_running_the_command(): void
+    public function test_a_permission_revoked_once_the_stage_started_stops_it_without_running_the_command(): void
     {
         Process::fake();
 
-        $model = $this->runStage([['comando' => 'git_status']], afterApproval: function () {
-            // luis tiene el agente coder por su rol: se le quita al rol después de aprobar el plan.
-            Agent::query()->where('slug', 'coder')->sole()->roles()->detach();
-        });
+        // luis tiene el agente coder por su rol: se le quita al rol cuando la etapa ya empezó.
+        $model = $this->runStage([['comando' => 'git_status']], afterApproval: fn () => StageEvent::created(function (StageEvent $event) {
+            if ($event->tipo === 'phase') {
+                Agent::query()->where('slug', 'coder')->sole()->roles()->detach();
+            }
+        }));
 
         Process::assertNothingRan();
         $this->assertSame(StageStatus::Failed, ExecutionStage::query()->sole()->estado);

@@ -7,6 +7,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
@@ -55,6 +56,23 @@ class UserChannelTest extends TestCase
 
         $this->postJson('/api/broadcasting/auth', $channel)->assertUnauthorized();
         $this->postJson('/api/broadcasting/auth', $channel, ['X-Tenant' => 'nadie'])->assertNotFound();
+    }
+
+    /** Antes de llegar al canal: con cualquier driver (el `log` autoriza todo), y el token deja de servir. */
+    #[TestWith(['usuario'])]
+    #[TestWith(['empresa'])]
+    public function test_a_suspended_user_or_tenant_is_refused_by_the_authorization_endpoint_and_loses_the_token(string $suspended): void
+    {
+        $token = $this->luis->createToken('Web');
+        $channel = ['socket_id' => '1234.5678', 'channel_name' => 'private-'.UserChannel::name($this->luis)];
+        ($suspended === 'usuario' ? User::query()->whereKey($this->luis->id) : Tenant::query()->whereKey($this->tenant->id))
+            ->update(['estado' => 'suspendido']);
+        $this->tenant->refresh();
+
+        $this->withToken($token->accessToken)->postJson('/api/broadcasting/auth', $channel, ['X-Tenant' => 'yomar'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'ACCOUNT_SUSPENDED');
+        $this->assertTrue($token->getToken()->fresh()->revoked);
     }
     public function test_a_suspended_user_or_tenant_does_not_join(): void
     {

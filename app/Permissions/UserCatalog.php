@@ -2,6 +2,7 @@
 
 namespace App\Permissions;
 
+use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -12,12 +13,17 @@ use Illuminate\Support\Facades\DB;
  * 3. sus roles de la empresa que valen en todos (`roles.all_repositories`).
  *
  * Se lee en cada llamada, sin caché, así que quitar un permiso aplica en la llamada siguiente. Son
- * siempre dos consultas (permisos y agentes), tenga el usuario los roles que tenga.
+ * siempre tres consultas (el usuario, sus permisos y sus agentes), tenga los roles que tenga.
+ *
+ * Un usuario suspendido, o de una empresa suspendida, no tiene nada, tenga los roles que tenga.
  */
 final class UserCatalog
 {
     public function for(int $userId): Catalog
     {
+        if (! User::query()->find($userId)?->isActive()) {
+            return new Catalog([], []);
+        }
         $access = [];
         $permissions = DB::query()->fromSub($this->rolesByRepository($userId), 'acceso')
             ->join('repositorios', 'repositorios.id', '=', 'acceso.repository_id')

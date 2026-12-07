@@ -4,25 +4,35 @@ namespace Tests\Feature\Plans;
 
 use App\Enums\PlanStatus;
 use App\Enums\StageStatus;
+use App\Exceptions\AccountSuspended;
 use App\Jobs\RunStageJob;
+use App\Models\Agent;
 use App\Models\AgentMessage;
 use App\Models\AgentRun;
 use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
+use App\Models\Permission;
 use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\Agents\StageAgent;
+use App\Neuron\ConversationTurn;
 use App\Neuron\Exceptions\StageError;
 use App\Neuron\RunContext;
+use App\Neuron\StopSignal;
 use App\Permissions\UserCatalog;
 use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
+use ArrayObject;
+use Closure;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -37,6 +47,7 @@ use NeuronAI\Testing\RequestRecord;
 use NeuronAI\Tools\ToolCall;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
@@ -167,17 +178,135 @@ class PlanExecutionTest extends TestCase
     public function test_the_stages_of_a_suspended_requester_fail_without_calling_the_model(string $suspended): void
     {
         $model = $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'));
-        // Se suspende después de aprobar el plan y antes de que corran sus etapas (la cola de los tests es sync).
+        $refusals = $this->refusalsLogged();
         $owner = $suspended === 'user' ? $this->conversation->user : $this->tenant;
-        $owner->forceFill(['estado' => 'suspendido'])->save();
 
-        $plan = $this->startPlan();
+        // Se suspende después de aprobar el plan y antes de que corran sus etapas (la cola de los tests es sync).
+        $plan = $this->startPlan(afterApproval: fn () => $owner->forceFill(['estado' => 'suspendido'])->save());
 
         $this->assertSame(StageStatus::Failed, $this->stage('api')->estado);
         $this->assertSame(StageStatus::Failed, $this->stage('web')->estado);
         $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
         $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
         $model->assertCallCount(0);
+        $this->assertSame(['USUARIO_INACTIVO', 'USUARIO_INACTIVO'], $refusals->getArrayCopy());
+    }
+    /** Su plan corre y su chat responde: suspenderlo los detiene, sin esperar a que lo intenten. */
+    #[DataProvider('suspensions')]
+    public function test_suspending_the_requester_cancels_their_running_plans_and_stops_their_chat(string $suspended): void
+    {
+        // Las etapas quedan en la cola, como si un worker estuviera por tomarlas.
+        Queue::fake();
+        $plan = $this->startPlan();
+        $owner = $suspended === 'user' ? $this->conversation->user : $this->tenant;
+
+        $owner->forceFill(['estado' => 'suspendido'])->save();
+
+        $this->assertSame(PlanStatus::Cancelled, $plan->fresh()->estado);
+        $this->assertSame([StageStatus::Cancelled], $plan->stages()->pluck('estado')->unique()->values()->all());
+        $this->assertTrue(StopSignal::requested($this->conversation->id));
+        $this->assertTrue(StopSignal::requested($plan->id));
+    }
+
+    /** Suspendido directo en la base no corre ningún observer: lo cierra el scheduler al minuto siguiente. */
+    #[DataProvider('suspensions')]
+    public function test_a_suspension_made_in_the_database_is_cut_off_by_the_scheduled_command(string $suspended): void
+    {
+        Queue::fake();
+        $plan = $this->startPlan();
+        $session = $this->conversation->user->createToken('Web')->getToken();
+        $colleagueSession = User::factory()->create()->createToken('Web')->getToken();
+        // Un update masivo no dispara los eventos del modelo: es como hacerlo con SQL.
+        ($suspended === 'user' ? User::query()->whereKey($this->conversation->user_id) : Tenant::query()->whereKey($this->tenant->id))
+            ->update(['estado' => 'suspendido']);
+
+        $this->artisan('cuentas:cerrar-suspendidas')->assertSuccessful();
+
+        $this->assertSame(PlanStatus::Cancelled, $plan->fresh()->estado);
+        $this->assertTrue(StopSignal::requested($this->conversation->id));
+        $this->assertTrue($session->fresh()->revoked);
+        $this->assertSame($suspended === 'tenant', $colleagueSession->fresh()->revoked);
+    }
+
+    /**
+     * El chat o la aprobación pasó el control de la API justo antes de la suspensión: el turno vuelve a
+     * mirar la base al empezar, sin llamar al modelo y sin dejar la conversación tomada.
+     */
+    #[DataProvider('suspensions')]
+    public function test_a_turn_that_starts_just_after_the_requester_was_suspended_does_not_run(string $suspended): void
+    {
+        $model = $this->fakeModel(new AssistantMessage('Hola'));
+        // Sin observers, como si la suspensión llegara entre el control y el turno.
+        ($suspended === 'user' ? User::query()->whereKey($this->conversation->user_id) : Tenant::query()->whereKey($this->tenant->id))
+            ->update(['estado' => 'suspendido']);
+
+        foreach ([fn ($turn) => $turn->stream($this->conversation, 'Hola'), fn ($turn) => $turn->decide($this->conversation, [])] as $start) {
+            try {
+                $start(app(ConversationTurn::class));
+                $this->fail('El turno empezó');
+            } catch (AccountSuspended) {
+            }
+        }
+
+        $model->assertCallCount(0);
+        $this->assertTrue(ConversationTurn::lock($this->conversation, 1)->get());
+    }
+
+    /** Toda la empresa de una vez; un plan que falla al cancelarse no deja a los demás corriendo. */
+    public function test_suspending_a_company_cuts_everyone_off_even_if_one_plan_fails_to_cancel(): void
+    {
+        Queue::fake();
+        Exceptions::fake();
+        $first = $this->startPlan();
+        $this->conversation = Conversation::factory()->for($this->conversation->user)->create();
+        User::factory()->create();
+        $second = $this->startPlan();
+        $sessions = User::query()->get()->map(fn (User $user) => $user->createToken('Web')->getToken());
+        // La base falla una vez al cancelar el primero: su transacción se deshace y sigue corriendo.
+        $failures = 1;
+        DB::listen(function (QueryExecuted $query) use (&$failures, $first) {
+            if ($failures > 0 && str_starts_with($query->sql, 'update "planes_ejecucion"') && in_array($first->id, $query->bindings, true)) {
+                $failures--;
+                throw new RuntimeException('La base se cayó');
+            }
+        });
+
+        $this->tenant->forceFill(['estado' => 'suspendido'])->save();
+
+        $this->assertSame([PlanStatus::Running, PlanStatus::Cancelled], [$first->fresh()->estado, $second->fresh()->estado]);
+        Exceptions::assertReported(RuntimeException::class);
+        $this->assertSame([true], $sessions->map(fn ($session) => $session->fresh()->revoked)->unique()->values()->all());
+
+        $this->artisan('cuentas:cerrar-suspendidas')->assertSuccessful();
+        $this->assertSame([PlanStatus::Cancelled, PlanStatus::Cancelled], [$first->fresh()->estado, $second->fresh()->estado]);
+    }
+
+    /** @return array<string, array{Closure(): void}> lo que se le quita a luis después de aprobar el plan */
+    public static function revocations(): array
+    {
+        $permission = fn (string $name) => fn () => Permission::query()->where('name', $name)->sole()->roles()->detach();
+
+        return [
+            'el agente' => [fn () => Agent::query()->where('slug', 'coder')->sole()->roles()->detach()],
+            'la lectura' => [$permission('repository.read')],
+            'la escritura' => [$permission('repository.write')],
+        ];
+    }
+    /** El modelo solo iba a responder con texto: ninguna herramienta lo habría notado. */
+    #[DataProvider('revocations')]
+    public function test_the_stages_of_a_requester_who_lost_a_permission_fail_without_calling_the_model(Closure $revoke): void
+    {
+        $model = $this->fakeModel(new AssistantMessage('API lista'), new AssistantMessage('Web lista'));
+        $refusals = $this->refusalsLogged();
+        // Después de aprobar el plan y antes de que corran sus etapas (la cola de los tests es sync).
+        $plan = $this->startPlan(afterApproval: $revoke);
+
+        $this->assertSame([StageStatus::Failed, StageError::permissionRevoked()->getMessage()], [$this->stage('api')->estado, $this->stage('api')->error]);
+        $this->assertSame(StageError::permissionRevoked()->getMessage(), $this->stage('web')->error);
+        $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
+        $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+        $model->assertCallCount(0);
+        $this->assertSame(['PERMISO_REVOCADO', 'PERMISO_REVOCADO'], $refusals->getArrayCopy());
     }
     /** Una etapa de horas: la cola la entregó muchas veces mientras corría, y una entrega más la termina. */
     public function test_a_stage_has_no_time_limit_and_its_repeated_deliveries_do_not_make_it_fail(): void
@@ -490,7 +619,8 @@ class PlanExecutionTest extends TestCase
         $this->assertSame(0, ExecutionStage::query()->count());
         $this->assertSame(0, AgentMessage::query()->whereIn('thread_id', $threads)->count());
     }
-    private function startPlan(): ExecutionPlan
+    /** @param  (Closure(): void)|null  $afterApproval  lo que cambia entre aprobar el plan y que corran sus etapas */
+    private function startPlan(?Closure $afterApproval = null): ExecutionPlan
     {
         $plan = ['pipelineId' => 'web-api', 'stages' => [
             ['id' => 'api', 'prompt' => 'Expón el endpoint', 'agent' => 'coder', 'repository' => 'api', 'dependsOn' => [], 'paths' => ['src/']],
@@ -500,9 +630,24 @@ class PlanExecutionTest extends TestCase
         $context = RunContext::for($this->conversation);
         $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));
         $record = app(PlanRegistry::class)->register($plan, $validation, $context);
+        if ($afterApproval !== null) {
+            $afterApproval();
+        }
         app(PlanExecution::class)->start($record);
 
         return $record;
+    }
+    /** @return ArrayObject<int, string> el resultado de cada etapa rechazada al empezar, según se registra */
+    private function refusalsLogged(): ArrayObject
+    {
+        $refusals = new ArrayObject;
+        Log::listen(function (MessageLogged $log) use ($refusals) {
+            if ($log->message === 'Etapa rechazada al empezar') {
+                $refusals[] = $log->context['resultado'];
+            }
+        });
+
+        return $refusals;
     }
     /** @return list<string> las etapas encoladas, en el orden en que se encolaron */
     private function queuedStages(): array

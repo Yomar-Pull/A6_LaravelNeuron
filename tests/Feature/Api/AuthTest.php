@@ -6,6 +6,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
@@ -136,6 +137,96 @@ class AuthTest extends TestCase
         $this->withToken($there)->getJson('/api/me', ['X-Tenant' => 'otro'])->assertOk();
     }
 
+    #[TestWith(['usuario'])]
+    #[TestWith(['empresa'])]
+    public function test_a_suspended_user_or_company_cannot_log_in_and_gets_no_session(string $suspended): void
+    {
+        $this->suspend($suspended);
+
+        $this->login()
+            ->assertForbidden()
+            ->assertExactJson(['error' => ['code' => 'ACCOUNT_SUSPENDED', 'message' => $suspended === 'usuario' ? 'Tu cuenta está suspendida.' : 'Esta empresa está suspendida.']]);
+        $this->assertSame(0, $this->user->tokens()->count());
+        // Sin la contraseña correcta, el mismo error de siempre: no revela que la cuenta existe.
+        $this->login(['password' => 'otra'])->assertUnprocessable()->assertJsonPath('error.code', 'VALIDATION_ERROR');
+    }
+
+    #[TestWith(['usuario'])]
+    #[TestWith(['empresa'])]
+    public function test_suspending_closes_every_session_and_reactivating_does_not_reopen_them(string $suspended): void
+    {
+        $web = $this->login(['deviceName' => 'Web'])->json('token');
+        $cli = $this->login(['deviceName' => 'CLI'])->json('token');
+
+        $this->suspend($suspended);
+        $this->assertSame([true], $this->user->tokens()->pluck('revoked')->unique()->all());
+        // La sesión ya está cerrada, pero el frontend dice "suspendida" y no "tu sesión venció".
+        foreach ([$web, $cli] as $token) {
+            $this->forgetSession();
+            $this->withToken($token)->getJson('/api/me')->assertForbidden()->assertJsonPath('error.code', 'ACCOUNT_SUSPENDED');
+        }
+        $this->reactivate($suspended);
+
+        foreach ([$web, $cli] as $token) {
+            $this->forgetSession();
+            $this->withToken($token)->getJson('/api/me')->assertUnauthorized();
+        }
+        // Una sesión del mismo segundo que la suspensión cuenta como de antes (los tokens se guardan sin fracciones).
+        $this->travel(1)->seconds();
+        $this->forgetSession();
+        $this->withToken($this->login()->json('token'))->getJson('/api/me')->assertOk();
+    }
+
+    /** Una suspensión hecha directo en la base no pasa por AccountSuspension: el token cae al usarlo. */
+    public function test_a_session_used_after_a_suspension_made_in_the_database_stops_working(): void
+    {
+        $token = $this->login()->json('token');
+        User::query()->whereKey($this->user->id)->update(['estado' => 'suspendido']);
+
+        $this->withToken($token)->getJson('/api/conversations')->assertForbidden()->assertJsonPath('error.code', 'ACCOUNT_SUSPENDED');
+        User::query()->whereKey($this->user->id)->update(['estado' => 'activo']);
+        $this->forgetSession();
+
+        $this->withToken($token)->getJson('/api/me')->assertUnauthorized();
+    }
+
+    /**
+     * Suspendido y reactivado directo en la base, sin usar la sesión entretanto: la base guardó cuándo lo
+     * suspendieron y los tokens de antes ya no sirven. Iniciar sesión otra vez sí.
+     */
+    #[TestWith(['usuario'])]
+    #[TestWith(['empresa'])]
+    public function test_a_session_not_used_during_a_suspension_made_in_the_database_does_not_come_back(string $suspended): void
+    {
+        $token = $this->login()->json('token');
+        $owner = $suspended === 'usuario' ? User::query()->whereKey($this->user->id) : Tenant::query()->whereKey($this->tenant->id);
+
+        $owner->update(['estado' => 'suspendido']);
+        $owner->update(['estado' => 'activo']);
+        // En producción cada petición lee la empresa de la base.
+        $this->tenant->refresh();
+        $this->forgetSession();
+
+        $this->withToken($token)->getJson('/api/me')->assertUnauthorized();
+        $this->assertTrue($this->user->tokens()->sole()->revoked);
+        $this->travel(1)->seconds();
+        $this->forgetSession();
+        $this->withToken($this->login()->json('token'))->getJson('/api/me')->assertOk();
+    }
+
+    /** Solo se cree a un token con la firma de Passport: otra firma con el mismo id es un 401 común. */
+    public function test_a_closed_session_only_says_suspended_with_the_real_token(): void
+    {
+        $token = $this->login()->json('token');
+        $this->suspend('usuario');
+        [$header, $claims] = explode('.', $token);
+
+        $this->withToken("{$header}.{$claims}.".rtrim(strtr(base64_encode(random_bytes(256)), '+/', '-_'), '='))
+            ->getJson('/api/me')->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
+        $this->forgetSession();
+        $this->withToken($token)->getJson('/api/me')->assertForbidden()->assertJsonPath('error.code', 'ACCOUNT_SUSPENDED');
+    }
+
     public function test_the_api_requires_a_token(): void
     {
         $this->getJson('/api/me')->assertUnauthorized()->assertJsonPath('error.code', 'UNAUTHENTICATED');
@@ -163,6 +254,16 @@ class AuthTest extends TestCase
     private function login(array $data = []): TestResponse
     {
         return $this->postJson('/api/auth/login', ['email' => 'ana@example.com', 'password' => 'password', ...$data]);
+    }
+
+    private function suspend(string $who): void
+    {
+        ($who === 'usuario' ? $this->user->refresh() : $this->tenant)->forceFill(['estado' => 'suspendido'])->save();
+    }
+
+    private function reactivate(string $who): void
+    {
+        ($who === 'usuario' ? $this->user->refresh() : $this->tenant)->forceFill(['estado' => 'activo'])->save();
     }
 
     /** Entre peticiones del mismo test Laravel recuerda al usuario: en producción cada petición empieza de cero. */

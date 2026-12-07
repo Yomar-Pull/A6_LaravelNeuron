@@ -14,6 +14,7 @@ use App\Neuron\Tools\SearchFilesTool;
 use App\Neuron\Tools\StageCommandTool;
 use App\Neuron\Tools\StageNotCompletedTool;
 use App\Permissions\UserCatalog;
+use Illuminate\Support\Facades\Log;
 use NeuronAI\Providers\AIProviderInterface;
 
 /**
@@ -54,7 +55,7 @@ final class StageAgent extends BaseAgent
     {
         $agent = $this->for($stage->getKey());
         $agent->stage = $stage;
-        $agent->userId = self::userOf($stage);
+        $agent->userId = $this->userOf($stage);
         $agent->commands = StageCommandTool::make($stage, $agent->userId, $this->catalog);
         $agent->stageInstructions = self::instructionsFor($stage, $agent->commands->menu());
 
@@ -93,16 +94,35 @@ final class StageAgent extends BaseAgent
     }
 
     /**
-     * Quien pidió el plan: la etapa llama al modelo con su clave. Se comprueba en cada etapa, como al
-     * aprobar el plan (ExecutionPlanTool): un usuario o empresa suspendidos no sigue gastando su clave.
+     * Quien pidió el plan: la etapa llama al modelo con su clave. Antes de cada intento se comprueba, como
+     * al aprobar el plan, que siga activo y que conserve el repositorio, el acceso y el agente de la etapa:
+     * si no, no se gasta ni una llamada al modelo, aunque la etapa no fuera a usar herramientas. Las
+     * herramientas lo vuelven a comprobar en cada llamada (StageTool), por si se quita a mitad de la etapa.
      *
      * @throws StageError
      */
-    private static function userOf(ExecutionStage $stage): int
+    private function userOf(ExecutionStage $stage): int
     {
         $user = $stage->plan->conversation?->user;
-        if (! $user?->isActive()) {
-            throw StageError::inactiveRequester();
+        $catalog = $user === null ? null : $this->catalog->for($user->id);
+        $refusal = match (true) {
+            ! $user?->isActive() => 'USUARIO_INACTIVO',
+            ! $catalog->hasAgentIn($stage->repositorio, $stage->agente),
+            ! $catalog->allows($stage->repositorio, $stage->acceso) => 'PERMISO_REVOCADO',
+            default => null,
+        };
+        if ($refusal !== null) {
+            Log::info('Etapa rechazada al empezar', [
+                'etapa' => $stage->getKey(),
+                'tenant' => tenant('id'),
+                'usuario' => $user?->id,
+                'agente' => $stage->agente,
+                'repositorio' => $stage->repositorio,
+                'acceso' => $stage->acceso,
+                'resultado' => $refusal,
+            ]);
+
+            throw $refusal === 'USUARIO_INACTIVO' ? StageError::inactiveRequester() : StageError::permissionRevoked();
         }
 
         return $user->id;
