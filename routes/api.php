@@ -2,14 +2,12 @@
 
 use App\Http\Controllers\Api\ApiKeyController;
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\GithubController;
 use App\Http\Controllers\Api\MemoryController;
 use App\Http\Controllers\Api\PlanController;
 use App\Http\Controllers\Api\ProviderController;
-use App\Http\Controllers\Api\StatusController;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByRequestData;
 
@@ -19,13 +17,10 @@ use Stancl\Tenancy\Middleware\InitializeTenancyByRequestData;
  * `{"error": {"code", "message"}}` (ApiError).
  */
 Route::middleware(InitializeTenancyByRequestData::class)->name('api.')->group(function () {
-    Route::get('/status', StatusController::class)->name('status');
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('auth.login');
 
     Route::middleware(['auth:api', 'account.active'])->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
-        Route::get('/me', [AuthController::class, 'me'])->name('me');
-        Route::get('/me/catalog', CatalogController::class)->name('catalog');
         Route::get('/providers', ProviderController::class)->name('providers');
         Route::get('/me/api-keys', [ApiKeyController::class, 'index'])->name('me.api-keys.index');
         Route::post('/me/api-keys', [ApiKeyController::class, 'store'])->name('me.api-keys.store');

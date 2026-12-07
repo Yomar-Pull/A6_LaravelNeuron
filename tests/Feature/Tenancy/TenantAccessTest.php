@@ -37,7 +37,7 @@ class TenantAccessTest extends TestCase
     {
         Passport::actingAs(User::factory()->suspended()->create());
 
-        $this->getJson('/api/me')
+        $this->getJson('/api/conversations')
             ->assertForbidden()
             ->assertExactJson(['error' => ['code' => 'ACCOUNT_SUSPENDED', 'message' => 'Tu cuenta está suspendida.']]);
     }
@@ -47,7 +47,7 @@ class TenantAccessTest extends TestCase
         Passport::actingAs(User::factory()->create());
         $this->tenant->update(['estado' => TenantStatus::Suspended]);
 
-        $this->getJson('/api/me')
+        $this->getJson('/api/conversations')
             ->assertForbidden()
             ->assertExactJson(['error' => ['code' => 'ACCOUNT_SUSPENDED', 'message' => 'Esta empresa está suspendida.']]);
     }

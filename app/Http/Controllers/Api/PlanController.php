@@ -32,12 +32,15 @@ class PlanController extends Controller
         return new PlanResource($plan);
     }
 
-    /** Los planes de una conversación, del más reciente al más antiguo. */
+    /**
+     * Los planes de una conversación, del más reciente al más antiguo. Sus planes registrados y sus etapas
+     * se cargan de una vez, y cada plan recibe esta conversación (chaperone): no consulta por cada plan.
+     */
     public function forConversation(Conversation $conversation): AnonymousResourceCollection
     {
-        return PlanResource::collection(
-            PlanProposal::query()->where('conversacion_id', $conversation->id)->orderByDesc('id')->get()
-        );
+        $conversation->load('executionPlans.stages');
+
+        return PlanResource::collection($conversation->planProposals()->chaperone()->orderByDesc('id')->get());
     }
 
     /** Lo que hicieron los agentes del plan después del evento `after`, en orden y hasta 500 por vez. */

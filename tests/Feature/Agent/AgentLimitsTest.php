@@ -53,16 +53,10 @@ class AgentLimitsTest extends TestCase
         $this->giveAiKey($luis);
         $this->conversation = Conversation::factory()->for($luis)->create();
         Passport::actingAs($luis);
-        $this->root = sys_get_temp_dir().'/a6-limites-'.bin2hex(random_bytes(4));
-        File::makeDirectory("{$this->root}/src", recursive: true);
+        $this->root = $this->repositoriesFolder();
+        File::makeDirectory("{$this->root}/src");
         Process::path($this->root)->run(['git', 'init', '-q'])->throw();
         Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $this->root]);
-    }
-
-    protected function tearDown(): void
-    {
-        File::deleteDirectory($this->root);
-        parent::tearDown();
     }
 
     public function test_a_rejected_plan_is_corrected_and_waits_for_approval(): void

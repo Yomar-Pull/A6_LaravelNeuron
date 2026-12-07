@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Plans;
 
+use App\Enums\PlanProposalStatus;
 use App\Enums\StageStatus;
 use App\Models\Agent;
 use App\Models\AgentMessage;
@@ -10,6 +11,7 @@ use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
+use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\Role;
 use App\Models\Tenant;
@@ -22,6 +24,8 @@ use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -169,6 +173,71 @@ class TenantWorkersTest extends TestCase
         $this->assertSame(6, count($this->modelCalls()));
         $this->assertSame(['yomar' => true, 'otro-tenant' => false], $this->inEachTenant(fn () => StopSignal::requested($interrupted)));
     }
+    /**
+     * Cuatro personas de dos empresas con un plan cada una, corriendo a la vez. Mientras corren, cada una
+     * pide con su token, como el frontend, lo de las otras tres: su plan, la actividad de su etapa y su
+     * conversación. Solo llega a lo suyo. (El canal de tiempo real lo prueba UserChannelTest: sin servidor de
+     * websockets, /broadcasting/auth no evalúa la regla del canal.) Cada etapa lista solo los archivos del
+     * repositorio de su empresa y llama al modelo con la clave de su dueño.
+     */
+    public function test_four_users_of_two_tenants_running_plans_at_once_only_reach_what_is_theirs(): void
+    {
+        $people = ['luis@example.com' => 'yomar', 'demo@example.com' => 'yomar', 'otro@example.com' => 'otro-tenant', 'otra@example.com' => 'otro-tenant'];
+        $this->giveCoderOnApiInOtherTenant('otro@example.com', 'otra@example.com');
+        // El repositorio `api` de cada empresa tiene un archivo que solo existe en ella.
+        $this->inEachTenant(function (string $tenant) {
+            $repository = $this->repositoriesFolder($tenant);
+            File::makeDirectory("{$repository}/src");
+            File::put("{$repository}/src/solo-de-{$tenant}.txt", $tenant);
+            Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $repository]);
+        });
+        $plans = [];
+        foreach ($people as $email => $tenant) {
+            $id = $this->createPlan($tenant, $email, Str::before($email, '@'), 1);
+            // En la API, el plan es el que el agente propuso y el usuario aprobó.
+            $plans[$email] = Tenant::query()->findOrFail($tenant)->run(function () use ($id) {
+                $execution = ExecutionPlan::query()->with(['stages', 'conversation'])->findOrFail($id);
+                $proposal = PlanProposal::factory()->for($execution->conversation)->create(['pipeline_id' => $execution->pipeline_id, 'plan' => $execution->plan]);
+                $proposal->forceFill(['estado' => PlanProposalStatus::Approved, 'decidido_en' => now()])->save();
+
+                return [$proposal->id, $execution];
+            });
+        }
+        $this->startWorkers(4, toolSteps: 1, env: ['FAKE_ANTHROPIC_TOOL_INPUT' => '{"ruta":"src/"}']);
+        $api = $this->startApi();
+        $this->waitUntil(fn () => $this->countStages(StageStatus::Running) === 4);
+
+        $tokens = array_map(fn (string $tenant) => null, $people);
+        foreach ($people as $email => $tenant) {
+            $tokens[$email] = Http::withHeaders(['X-Tenant' => $tenant])->post("{$api}/auth/login", ['email' => $email, 'password' => 'password'])->throw()->json('token');
+        }
+        foreach ($people as $who => $tenant) {
+            foreach ($plans as $owner => [$proposal, $plan]) {
+                // Lo de la otra empresa se pide en ella: su token no vale ahí. En la suya, lo ajeno no existe.
+                $expected = match (true) {
+                    $owner === $who => [200, 200, 200],
+                    $people[$owner] === $tenant => [404, 404, 404],
+                    default => [401, 401, 401],
+                };
+                $request = Http::withHeaders(['X-Tenant' => $people[$owner]])->withToken($tokens[$who])->acceptJson();
+                $this->assertSame($expected, [
+                    $request->get("{$api}/plans/{$proposal}")->status(),
+                    $request->get("{$api}/plans/{$proposal}/events")->status(),
+                    $request->get("{$api}/conversations/{$plan->conversacion_id}/messages")->status(),
+                ], "{$who} pidiendo lo de {$owner}");
+            }
+        }
+        $this->waitUntil(fn () => $this->countStages(StageStatus::Completed) === 4);
+
+        foreach ($plans as $owner => [, $plan]) {
+            $listed = Tenant::query()->findOrFail($people[$owner])->run(fn () => json_encode(AgentMessage::query()->where('thread_id', $plan->stages->sole()->id)->pluck('meta')));
+            $other = $people[$owner] === 'yomar' ? 'otro-tenant' : 'yomar';
+            $this->assertStringContainsString("solo-de-{$people[$owner]}.txt", $listed, "La etapa de {$owner} no listó su repositorio.");
+            $this->assertStringNotContainsString("solo-de-{$other}.txt", $listed, "La etapa de {$owner} vio el repositorio de la otra empresa.");
+        }
+        $this->assertEachCallUsedTheKeyOfItsUser(stages: 4, users: 4);
+    }
+
     /** Sin la clave de IA de quien pidió el plan, el job falla en su empresa y se anota en la base central. */
     public function test_a_failed_job_fails_its_plan_in_its_tenant_and_is_recorded_in_the_central_database(): void
     {
@@ -187,19 +256,19 @@ class TenantWorkersTest extends TestCase
         DB::table('failed_jobs')->delete();
     }
     /** Cada llamada al modelo llegó con la clave de quien pidió el plan de esa etapa, nunca con otra. */
-    private function assertEachCallUsedTheKeyOfItsUser(): void
+    private function assertEachCallUsedTheKeyOfItsUser(int $stages = 24, int $users = 3): void
     {
         $calls = array_filter(explode("\n", (string) file_get_contents($this->keyLog)));
-        // 24 etapas: cada una prueba su clave caída y después la buena.
-        $this->assertGreaterThanOrEqual(48, count($calls));
+        // Cada etapa prueba su clave caída y después la buena.
+        $this->assertGreaterThanOrEqual(2 * $stages, count($calls));
         $broken = 0;
         foreach ($calls as $call) {
             [$prompt, $key] = explode("\t", $call);
             $broken += (int) ($key === "caida-{$this->keys[$prompt]}");
             $this->assertContains($key, [$this->keys[$prompt], "caida-{$this->keys[$prompt]}"], "La etapa \"{$prompt}\" llamó al modelo con la clave de otro usuario.");
         }
-        $this->assertGreaterThanOrEqual(24, $broken);
-        $this->assertCount(3, array_unique($this->keys));
+        $this->assertGreaterThanOrEqual($stages, $broken);
+        $this->assertCount($users, array_unique($this->keys));
     }
     /** Un plan de etapas independientes del usuario, que llama al modelo con su propia clave, ya aprobado y encolado. */
     private function createPlan(string $tenant, string $email, string $name, int $stages): string
@@ -227,14 +296,17 @@ class TenantWorkersTest extends TestCase
             return $plan->id;
         });
     }
-    /** El seeder no da permisos en "otro-tenant": su usuario recibe el agente coder y el repo api. */
-    private function giveCoderOnApiInOtherTenant(): void
+    /** El seeder no da permisos en "otro-tenant": sus usuarios (los que falten se crean) reciben el agente coder y el repo api. */
+    private function giveCoderOnApiInOtherTenant(string ...$emails): void
     {
-        Tenant::query()->findOrFail('otro-tenant')->run(function () {
-            $user = User::query()->where('email', 'otro@example.com')->firstOrFail();
+        Tenant::query()->findOrFail('otro-tenant')->run(function () use ($emails) {
             $role = Role::factory()->create()->allow(...array_keys(PermissionCatalog::PERMISSIONS));
             $role->agents()->attach(Agent::factory()->create(['slug' => 'coder']));
-            $user->repositories()->attach(Repository::factory()->create(['slug' => 'api']), ['role_id' => $role->id]);
+            $repository = Repository::factory()->create(['slug' => 'api']);
+            foreach ($emails ?: ['otro@example.com'] as $email) {
+                $user = User::query()->firstWhere('email', $email) ?? User::factory()->create(['email' => $email]);
+                $user->repositories()->attach($repository, ['role_id' => $role->id]);
+            }
         });
     }
     /**
@@ -255,9 +327,10 @@ class TenantWorkersTest extends TestCase
     /**
      * Workers como los de Horizon, cada uno con su servidor falso (`php -S` atiende una petición a la vez).
      *
+     * @param  array<string, string>  $env  más variables para el servidor falso
      * @return list<Process>
      */
-    private function startWorkers(int $count, bool $wordByWord = false): array
+    private function startWorkers(int $count, bool $wordByWord = false, int $toolSteps = 0, array $env = []): array
     {
         $workers = [];
         foreach (range(1, $count) as $ignored) {
@@ -267,6 +340,8 @@ class TenantWorkersTest extends TestCase
                 'FAKE_ANTHROPIC_LOG' => $this->log,
                 'FAKE_ANTHROPIC_KEY_LOG' => $this->keyLog,
                 ...($wordByWord ? ['FAKE_ANTHROPIC_WORDS' => '1'] : []),
+                ...($toolSteps > 0 ? ['FAKE_ANTHROPIC_TOOL_STEPS' => (string) $toolSteps] : []),
+                ...$env,
             ]);
             $workers[] = $this->start(['php', 'artisan', 'queue:work', 'redis', '--sleep=1', '--max-time=150', '--name=prueba-'.++$this->workers], [
                 ...$this->env,
@@ -276,6 +351,16 @@ class TenantWorkersTest extends TestCase
 
         return $workers;
     }
+    /** La API, como `php artisan serve`, para pedirle con tokens de verdad. @return string su URL */
+    private function startApi(): string
+    {
+        $port = self::freePort();
+        $this->start(['php', '-S', "127.0.0.1:{$port}", base_path('vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php')], $this->env, public_path());
+        $this->waitUntil(fn () => rescue(fn () => Http::withHeaders(['X-Tenant' => 'yomar'])->get("http://127.0.0.1:{$port}/api/conversations")->unauthorized(), false, false));
+
+        return "http://127.0.0.1:{$port}/api";
+    }
+
     /** El pedido de detener llega a los workers por el caché: el mismo Redis de prueba. */
     private function shareCacheWithWorkers(): void
     {
@@ -302,9 +387,9 @@ class TenantWorkersTest extends TestCase
         }
     }
     /** @param  array<string, string>  $env */
-    private function start(array $command, array $env): Process
+    private function start(array $command, array $env, ?string $directory = null): Process
     {
-        $process = new Process($command, base_path(), $env);
+        $process = new Process($command, $directory ?? base_path(), $env);
         $process->start();
         $this->processes[] = $process;
 

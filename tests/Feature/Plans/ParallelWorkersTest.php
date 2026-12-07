@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Plans;
 
+use App\Enums\PlanStatus;
 use App\Enums\StageStatus;
+use App\Models\AiKey;
 use App\Models\Conversation;
 use App\Models\ExecutionPlan;
 use App\Models\ExecutionStage;
@@ -73,9 +75,6 @@ class ParallelWorkersTest extends TestCase
         }
         Redis::connection()->flushdb();
         unlink($this->log);
-        if ($this->folder !== null) {
-            File::deleteDirectory($this->folder);
-        }
         parent::tearDown();
     }
     public function test_a_second_plan_runs_while_the_first_one_is_still_running(): void
@@ -164,6 +163,84 @@ class ParallelWorkersTest extends TestCase
         $this->assertSame(['phase', 'tool', 'tool', 'message'], StageEvent::query()->where('etapa_ejecucion_id', $stage->id)->orderBy('id')->pluck('tipo')->all());
         $this->assertStringNotContainsString('FAIL', $this->workersOutput());
     }
+    /**
+     * El worker muere (SIGKILL) mientras corre un comando: otro sigue la etapa sin lanzarlo de nuevo. NeuronAI
+     * no repite una herramienta que quedó a medias: le dice al modelo que no se sabe si se hizo.
+     */
+    public function test_a_worker_killed_in_the_middle_of_a_command_is_continued_by_another_without_running_it_again(): void
+    {
+        $folder = $this->slowGitAndItsRepositories();
+        $env = [
+            'PATH' => "{$folder}/bin:".getenv('PATH'),
+            'FAKE_ANTHROPIC_TOOL' => 'ejecutar_comando',
+            'FAKE_ANTHROPIC_TOOL_INPUT' => '{"comando":"git_status"}',
+            // El `git` lento tarda 6 s: el límite del comando y la reserva tienen que ser mayores.
+            'AGENT_LEASE_SECONDS' => '10',
+            'REDIS_QUEUE_RETRY_AFTER' => '2',
+            'AGENT_COMMAND_TIMEOUT' => '8',
+        ];
+        $this->startWorkers(1, modelSeconds: 1, toolSteps: 1, env: $env);
+        $killed = end($this->processes);
+        $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        $this->giveAiKey($luis);
+        $stage = $this->startPlan(Conversation::factory()->for($luis)->create(), 'plan-a', ['a1' => 'api'])->stages()->sole();
+        $this->waitUntil(fn () => file_exists("{$folder}/api.pid"));
+        $command = file_get_contents("{$folder}/api.pid");
+
+        $killed->signal(SIGKILL);
+        $this->startWorkers(1, modelSeconds: 1, toolSteps: 1, env: $env);
+
+        $this->waitUntil(fn () => $stage->refresh()->estado->isFinished());
+        $this->assertSame([StageStatus::Completed, 2, 'Hecho: Trabajo de a1'], [$stage->estado, $stage->intentos, $stage->respuesta]);
+        $this->assertSame(['paso 1', 'paso 2'], $this->modelCalls());
+        // El comando se lanzó una sola vez, y el modelo supo que se cortó.
+        $this->assertSame($command, file_get_contents("{$folder}/api.pid"));
+        $tool = StageEvent::query()->where('etapa_ejecucion_id', $stage->id)->where('tipo', 'tool')->sole();
+        $this->assertSame(['git_status', false], [$tool->detalle['message'], $tool->detalle['ok']]);
+        $this->assertStringContainsString('interrupted', $tool->detalle['error']);
+        $this->assertStringNotContainsString('FAIL', $this->workersOutput());
+    }
+
+    /**
+     * Se cae todo (los workers mueren con SIGKILL) a mitad de la segunda etapa de un plan, con el proveedor
+     * principal caído. Al volver: la etapa terminada no se repite, la otra sigue desde su último paso
+     * guardado con la clave de respaldo, y el plan termina.
+     */
+    public function test_a_plan_survives_its_workers_dying_midway_with_the_main_provider_down(): void
+    {
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $this->repositoriesFolder()]);
+        $calls = (string) tempnam(sys_get_temp_dir(), 'a6-claves-');
+        $env = ['FAKE_ANTHROPIC_KEY_LOG' => $calls, 'AGENT_LEASE_SECONDS' => '4', 'REDIS_QUEUE_RETRY_AFTER' => '2', 'AGENT_COMMAND_TIMEOUT' => '1'];
+        $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
+        // La primera clave es la principal: su proveedor está caído (503).
+        AiKey::forceCreate(['user_id' => $luis->id, 'proveedor' => 'anthropic', 'etiqueta' => 'Caida', 'clave' => 'caida-de-luis-0000']);
+        $this->giveAiKey($luis, 'respaldo-de-luis-0000');
+        $this->startWorkers(2, modelSeconds: 2, toolSteps: 2, env: $env);
+        $plan = $this->startPlan(Conversation::factory()->for($luis)->create(), 'plan-a', ['a1' => 'api', 'b1' => 'api'], ['b1' => ['a1']]);
+        $answered = fn (string $stage): int => count(array_filter(file($calls, FILE_IGNORE_NEW_LINES), fn (string $line) => $line === "Trabajo de {$stage}\trespaldo-de-luis-0000"));
+        // b1 ya hizo su primer paso y espera el segundo.
+        $this->waitUntil(fn () => $answered('b1') === 2);
+
+        foreach ($this->processes as $process) {
+            $process->signal(SIGKILL);
+        }
+        $this->startWorkers(2, modelSeconds: 2, toolSteps: 2, env: $env);
+
+        $this->waitUntil(fn () => $plan->refresh()->estado === PlanStatus::Completed);
+        [$first, $second] = [$plan->stages()->where('etapa_id', 'a1')->sole(), $plan->stages()->where('etapa_id', 'b1')->sole()];
+        $this->assertSame([StageStatus::Completed, 1], [$first->estado, $first->intentos]);
+        $this->assertSame([StageStatus::Completed, 2, 'Hecho: Trabajo de b1'], [$second->estado, $second->intentos, $second->respuesta]);
+        // a1 no se repitió (3 pasos); a b1 solo se le repitió el paso que se cortó (3 + 1).
+        $this->assertSame([3, 4], [$answered('a1'), $answered('b1')]);
+        // Sus dos herramientas corrieron una vez cada una, y el dueño ve que se usó la clave de respaldo.
+        $events = StageEvent::query()->where('etapa_ejecucion_id', $second->id)->orderBy('id')->pluck('tipo');
+        $this->assertSame(['phase', 'tool', 'tool', 'message'], $events->reject(fn (string $type) => $type === 'key_switch')->values()->all());
+        $this->assertContains('key_switch', $events);
+        // Cada llamada probó antes la principal caída y nunca respondió con otra clave que no fuera la de Luis.
+        $this->assertSame(['caida-de-luis-0000', 'respaldo-de-luis-0000'], array_values(array_unique(array_map(fn (string $line) => explode("\t", $line)[1], file($calls, FILE_IGNORE_NEW_LINES)))));
+        unlink($calls);
+    }
+
     /**
      * Dos planes ejecutan un comando a la vez, cada uno en su worker. Al interrumpir uno, su comando muere y el
      * del otro llega hasta el final. `git` es un programa lento: los comandos de verdad terminan al instante.
@@ -260,7 +337,7 @@ class ParallelWorkersTest extends TestCase
     /** Una etapa cuyo modelo usa herramientas: el repositorio tiene que estar en el disco. */
     private function startStageWithTools(): ExecutionStage
     {
-        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => base_path('docker')]);
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $this->repositoriesFolder()]);
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
         $this->giveAiKey($luis);
 
@@ -269,8 +346,8 @@ class ParallelWorkersTest extends TestCase
     /** Un `git` que tarda 6 s y deja su pid y una marca al terminar, y los repositorios donde corre. */
     private function slowGitAndItsRepositories(): string
     {
-        $this->folder = sys_get_temp_dir().'/a6-git-'.Str::lower(Str::random(8));
-        File::makeDirectory("{$this->folder}/bin", recursive: true);
+        $this->folder = $this->repositoriesFolder();
+        File::makeDirectory("{$this->folder}/bin");
         foreach (['api', 'web'] as $repository) {
             File::makeDirectory("{$this->folder}/{$repository}/.git", recursive: true);
             File::makeDirectory("{$this->folder}/{$repository}/src");
@@ -301,11 +378,14 @@ class ParallelWorkersTest extends TestCase
     {
         return implode('', array_map(fn (Process $process) => $process->getOutput(), $this->processes));
     }
-    /** @param  array<string, string>  $stages  etapa => repositorio, todas independientes */
-    private function startPlan(Conversation $conversation, string $pipelineId, array $stages): ExecutionPlan
+    /**
+     * @param  array<string, string>  $stages  etapa => repositorio
+     * @param  array<string, list<string>>  $dependsOn  etapa => las que espera; sin ella, independiente
+     */
+    private function startPlan(Conversation $conversation, string $pipelineId, array $stages, array $dependsOn = []): ExecutionPlan
     {
         $plan = ['pipelineId' => $pipelineId, 'stages' => array_map(fn (string $id, string $repository) => [
-            'id' => $id, 'prompt' => "Trabajo de {$id}", 'agent' => 'coder', 'repository' => $repository, 'dependsOn' => [], 'paths' => ['src/'],
+            'id' => $id, 'prompt' => "Trabajo de {$id}", 'agent' => 'coder', 'repository' => $repository, 'dependsOn' => $dependsOn[$id] ?? [], 'paths' => ['src/'],
         ], array_keys($stages), $stages)];
         $context = RunContext::for($conversation);
         $validation = app(PlanValidator::class)->validate($plan, app(UserCatalog::class)->for($context->userId));

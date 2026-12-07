@@ -25,7 +25,8 @@ final class ApiError
     {
         ['status' => $status, 'error' => $error] = self::describe($exception);
 
-        return response()->json(['error' => $error], $status);
+        // Las cabeceras de la excepción, como el Retry-After de un 429.
+        return response()->json(['error' => $error], $status, $exception instanceof HttpExceptionInterface ? $exception->getHeaders() : []);
     }
     /**
      * El estado HTTP y el cuerpo del error. Lo usa también el chat para los errores que ocurren

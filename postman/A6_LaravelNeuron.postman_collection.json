@@ -223,43 +223,6 @@
       "description": "La empresa va siempre en el header `X-Tenant`. Luis tiene el agente coder y los repos api (por rol) y web (directo).",
       "item": [
         {
-          "name": "La empresa existe",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "status"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('es yomar', () => pm.expect(pm.response.json().tenant.id).to.eql(pm.collectionVariables.get('tenant')));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Una empresa que no existe",
           "request": {
             "method": "GET",
@@ -274,12 +237,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/status",
+              "raw": "{{baseUrl}}/conversations",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "status"
+                "conversations"
               ]
             }
           },
@@ -342,47 +305,6 @@
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "pm.collectionVariables.set('token', pm.response.json().token);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Mi usuario",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "me"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('es luis', () => pm.expect(pm.response.json().data.email).to.eql('luis@example.com'));"
                 ]
               }
             }
@@ -509,51 +431,6 @@
               ]
             }
           }
-        },
-        {
-          "name": "Mi catálogo",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Tenant",
-                "value": "{{tenant}}"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/me/catalog",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "me",
-                "catalog"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('coder; api y web', () => {",
-                  "    pm.expect(pm.response.json().data.agents.map(a => a.id)).to.eql(['coder']);",
-                  "    pm.expect(pm.response.json().data.repositories.map(r => r.id)).to.eql(['api', 'web']);",
-                  "});"
-                ]
-              }
-            }
-          ]
         }
       ]
     },
@@ -1665,12 +1542,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/me",
+              "raw": "{{baseUrl}}/conversations",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "me"
+                "conversations"
               ]
             }
           },
@@ -1800,12 +1677,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/me",
+              "raw": "{{baseUrl}}/conversations",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "me"
+                "conversations"
               ]
             }
           },

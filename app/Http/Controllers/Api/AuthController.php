@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
  */
 class AuthController extends Controller
 {
-    /** Busca al usuario en la base de la empresa: uno de otra empresa no existe aquí. */
+    /** Busca al usuario en la base de la empresa: uno de otra empresa no existe aquí. Una cuenta suspendida recibe 403. */
     public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -34,7 +34,8 @@ class AuthController extends Controller
         if (! $valid) {
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
-        // Solo con la contraseña correcta se dice que está suspendida: si no, se sabría qué cuentas existen.
+        // Las mismas reglas que EnsureActiveAccount: con la cuenta o la empresa suspendida no hay token. Solo con
+        // la contraseña correcta se dice que está suspendida: si no, se sabría qué cuentas existen.
         if (! $user->isActive()) {
             throw AccountSuspended::of($user);
         }
@@ -55,10 +56,5 @@ class AuthController extends Controller
         $request->user()->currentAccessToken()->revoke();
 
         return response()->noContent();
-    }
-
-    public function me(Request $request): UserResource
-    {
-        return new UserResource($request->user());
     }
 }

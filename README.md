@@ -128,13 +128,12 @@ el header `X-Tenant` y los errores son `{"error": {"code", "message", "details?"
 
 | Ruta | Qué hace |
 |---|---|
-| `GET /api/status`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me` | Estado, sesión (`{email, password, deviceName}` → `{token, tokenType, expiresAt, user}`) y usuario |
+| `POST /api/auth/login`, `POST /api/auth/logout` | Sesión: `{email, password, deviceName}` → `{token, tokenType, expiresAt, user}`. Una cuenta o empresa suspendida recibe 403 |
 | `POST /api/chat` | `{message, conversationId?}` → server-sent events: `delta` (trozos de la respuesta), `plan` (id del plan propuesto), `done` (`conversationId`) o `error` (`code`, `message`, `conversationId`) |
 | `POST /api/conversations/{id}/resume` | Continúa la respuesta que cortó un error, desde su último paso guardado: no repite el mensaje ni las herramientas que ya corrieron. Los mismos eventos que el chat; el texto cortado llega otra vez, entero. `409`: `NOTHING_TO_RESUME`, `AWAITING_APPROVAL` o `CONVERSATION_BUSY` (si el proceso murió, hasta que vence el lock) |
 | `GET /api/conversations`, `GET …/{id}/messages`, `DELETE …/{id}` | Historial del usuario (paginado), sus mensajes visibles y el borrado. Si está trabajando, primero se detiene; si no se detiene a tiempo, responde 409 `CONVERSATION_BUSY` y no la borra (lo que ya se detuvo queda detenido) |
 | `GET …/conversations/{id}/plans`, `GET /api/plans/{id}`, `POST /api/plans/{id}/approve\|reject\|cancel` | Planes: verlos, decidirlos e interrumpir uno que está corriendo |
 | `GET/POST /api/me/api-keys`, `PATCH/DELETE …/{id}`, `GET /api/providers` | Las claves de IA del usuario, solo suyas: nadie más las ve ni las usa. `{provider, label?, key, url?, model?}` al crear; la respuesta solo trae `maskedKey`. Si una falla, el agente prueba la siguiente |
-| `GET /api/me/catalog` | Lo que el usuario puede delegar ahora: `{data: {agents, repositories}}` |
 | `POST /api/broadcasting/auth` | Autoriza el canal privado del usuario |
 | `GET /api/me/memories`, `DELETE /api/me/memories/{id}` | Lo que el agente recuerda del usuario: `{data: [{id, content, repository, source, conversationId, planId, createdAt, updatedAt}]}`, los mismos campos que Laravel AI SDK |
 
@@ -265,8 +264,8 @@ códigos de rechazo y huella). Cambia la herramienta:
   herramientas son las de lectura y `ejecutar_comando`.
 - **Estado, reintentos y avance** (T11): `etapas_ejecucion` guarda el estado (`reintentando` incluido),
   los intentos, el próximo reintento y el motivo del fallo; `eventos_etapa` guarda lo que pasó en orden
-  (`app/Neuron/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events`, que el
-  frontend pide cada 1,5 s. También se publica en su canal privado (`PlanActivity`), que empieza a
+  (`app/Neuron/StageActivity.php`). Solo el dueño lo lee en `GET /api/plans/{id}/events` (el
+  frontend todavía no lo muestra: cada 1,5 s pide `GET /api/plans/{id}`). También se publica en su canal privado (`PlanActivity`), que empieza a
   entregar al instalar un servidor de WebSockets (Reverb).
 - **Etapa no completada** (`StageNotCompletedTool`): el agente llama a `no_completada` con el motivo si no pudo
   hacer la tarea. La etapa queda fallida, sin reintentos, y las que dependen de ella se cancelan. Lo mismo si la
@@ -475,8 +474,8 @@ En `feature/tenancy-stancl`:
 - **Se quitó el tenancy propio de A1:** `app/Tenancy/`, `BelongsToTenant`, `EnsureTenantMember`, la
   columna `tenant_id` y las claves compuestas. Lo hace stancl/tenancy, con una base por empresa.
 - **Se quitó `/api/v1`** con sus controladores y recursos. `Controllers/Frontend` y `Resources/Frontend`
-  pasaron a `Controllers/Api` y `Resources`; `FrontendError` a `ApiError`. La clave de IA y el catálogo
-  pasaron a `/api/me/api-keys` y `/api/me/catalog`.
+  pasaron a `Controllers/Api` y `Resources`; `FrontendError` a `ApiError`. La clave de IA pasó a
+  `/api/me/api-keys`.
 - **PostgreSQL** en lugar de SQLite, también en los tests.
 
 ## Pendiente

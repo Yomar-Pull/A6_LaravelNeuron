@@ -49,7 +49,7 @@ class StageReadToolsTest extends TestCase
         $this->giveAiKey($this->luis);
         $this->conversation = Conversation::factory()->for($this->luis)->create();
 
-        $this->base = sys_get_temp_dir().'/a6-lectura-'.bin2hex(random_bytes(4));
+        $this->base = $this->repositoriesFolder();
         foreach (['repo/src/sub', 'repo/src/.git', 'repo/src/vendor', 'repo/docs', 'fuera'] as $directory) {
             File::makeDirectory("{$this->base}/{$directory}", recursive: true);
         }
@@ -73,12 +73,6 @@ class StageReadToolsTest extends TestCase
         link("{$this->base}/fuera/secreto.txt", "{$this->base}/repo/src/duro.txt");
         link("{$this->base}/repo/src/.env", "{$this->base}/repo/src/sub/duro.txt");
         Repository::query()->where('slug', 'api')->update(['ruta_raiz' => "{$this->base}/repo"]);
-    }
-
-    protected function tearDown(): void
-    {
-        File::deleteDirectory($this->base);
-        parent::tearDown();
     }
 
     #[TestWith(['src/app.php', 'src/app.php'])]
@@ -263,6 +257,31 @@ class StageReadToolsTest extends TestCase
 
         $stage = ExecutionStage::query()->sole();
         $this->assertSame([StageStatus::Failed, 'No se pudo hacer: la carpeta del repositorio no está en este servidor.'], [$stage->estado, $stage->error]);
+        $model->assertCallCount(1);
+    }
+
+    /** Horizon ve los repositorios de todas las empresas: el de la etapa tiene que estar en la carpeta de la suya. */
+    #[TestWith(['el repositorio de otra empresa'])]
+    #[TestWith(['un enlace en la carpeta de yomar que lleva a otra empresa'])]
+    #[TestWith(['una carpeta fuera de la de repositorios'])]
+    public function test_a_repository_folder_outside_the_one_of_its_company_is_not_read(string $case): void
+    {
+        $other = $this->repositoriesFolder('otro-tenant');
+        File::makeDirectory("{$other}/src");
+        File::put("{$other}/src/app.php", 'de-otra-empresa');
+        $root = match ($case) {
+            'el repositorio de otra empresa' => $other,
+            'un enlace en la carpeta de yomar que lleva a otra empresa' => "{$this->base}/ajeno",
+            'una carpeta fuera de la de repositorios' => base_path(),
+        };
+        symlink($other, "{$this->base}/ajeno");
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $root]);
+
+        $model = $this->runStage([['leer_archivo', ['ruta' => 'src/app.php']]]);
+
+        $stage = ExecutionStage::query()->sole();
+        $this->assertSame([StageStatus::Failed, 'No se pudo hacer: la carpeta del repositorio no está en este servidor.'], [$stage->estado, $stage->error]);
+        $this->assertStringNotContainsString('de-otra-empresa', StageEvent::query()->get()->toJson());
         $model->assertCallCount(1);
     }
 

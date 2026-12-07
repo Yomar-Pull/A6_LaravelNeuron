@@ -58,6 +58,20 @@ class ConversationMemoryTest extends TestCase
         );
     }
 
+    public function test_the_model_receives_what_was_said_before_in_the_same_conversation_and_not_in_another(): void
+    {
+        $model = $this->fakeModel(new AssistantMessage('Anotado: te llamas Ana'), new AssistantMessage('Te llamas Ana'), new AssistantMessage('No lo sé'));
+        $other = Conversation::factory()->for($this->conversation->user)->create();
+
+        $this->chat($this->conversation, 'Me llamo Ana');
+        $this->chat($this->conversation, '¿Cómo me llamo?');
+        $this->chat($other, '¿Cómo me llamo?');
+
+        $sent = fn (int $request) => array_map(fn (Message $message) => $message->getContent(), $model->getRecorded()[$request]->messages);
+        $this->assertSame(['Me llamo Ana', 'Anotado: te llamas Ana', '¿Cómo me llamo?'], $sent(1));
+        $this->assertSame(['¿Cómo me llamo?'], $sent(2));
+    }
+
     public function test_the_history_stays_in_the_database_of_its_tenant(): void
     {
         $this->fakeModel(new AssistantMessage('Hola'));

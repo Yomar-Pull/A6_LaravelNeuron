@@ -28,6 +28,8 @@ use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
 use ArrayObject;
 use Closure;
+use Illuminate\Bus\UniqueLock;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
@@ -84,6 +86,18 @@ class PlanExecutionTest extends TestCase
 
         $this->runStage('web');
         $this->assertSame(['api', 'web', 'integrar'], $this->queuedStages());
+    }
+    public function test_a_queued_stage_whose_job_was_lost_is_queued_again_and_one_still_waiting_is_not_duplicated(): void
+    {
+        Queue::fake();
+        $this->startPlan();
+        // Redis perdió el job de `api` (y con él su bloqueo): la etapa quedó encolada sin nadie que la corra.
+        (new UniqueLock(app(Repository::class)))->release($this->jobFor('api'));
+
+        $this->artisan('etapas:reencolar')->assertSuccessful();
+
+        $this->assertSame(['api', 'web', 'api'], $this->queuedStages());
+        $this->assertSame(StageStatus::Pending, $this->stage('integrar')->estado);
     }
     public function test_each_stage_is_tagged_with_its_tenant_for_horizon(): void
     {
@@ -344,6 +358,90 @@ class PlanExecutionTest extends TestCase
 
         $job->assertFailed();
         $model->assertCallCount(0);
+    }
+    /**
+     * Su worker murió una vez (sin error que la cola cuente) y otro intento falló: el tercero que falla es
+     * el último, aunque para la cola sea su segunda excepción. La etapa no queda en curso sin worker.
+     */
+    public function test_the_third_failed_attempt_fails_the_stage_even_if_an_earlier_one_ended_without_an_error(): void
+    {
+        Queue::fake();
+        // Sin respuestas, el proveedor falso falla como un proveedor caído.
+        $this->fakeModel();
+        $this->startPlan();
+        $this->stage('api')->forceFill(['estado' => StageStatus::Running, 'intentos' => 2])->save();
+
+        $job = $this->jobFor('api')->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+        $job->assertFailedWith(ProviderException::class);
+        $job->failed($job->job->failedWith);
+
+        $this->assertSame([StageStatus::Failed, 3], [$this->stage('api')->estado, $this->stage('api')->intentos]);
+        $job->assertNotReleased();
+        // No se va a retomar: no queda nada guardado para eso.
+        $this->assertSame(0, AgentRun::query()->count());
+    }
+    /** Interrumpieron el plan mientras la etapa esperaba su reintento: su entrega no deja nada guardado. */
+    public function test_a_stage_cancelled_while_waiting_for_its_retry_leaves_nothing_saved_to_resume_it(): void
+    {
+        Queue::fake();
+        // Sin respuestas, el proveedor falso falla como un proveedor caído.
+        $this->fakeModel();
+        $plan = $this->startPlan();
+        try {
+            app()->call([$this->jobFor('api')->withFakeQueueInteractions(), 'handle']);
+            $this->fail('La etapa debía fallar.');
+        } catch (ProviderException) {
+        }
+        $this->assertSame([StageStatus::Retrying, true], [$this->stage('api')->estado, AgentRun::query()->exists()]);
+        app(PlanExecution::class)->cancel($plan);
+
+        $this->runStage('api');
+
+        $this->assertSame(StageStatus::Cancelled, $this->stage('api')->estado);
+        $this->assertSame(0, AgentRun::query()->count());
+    }
+    /** El worker guardó la etapa como completada y murió antes de soltar el resultado: la entrega repetida lo suelta. */
+    public function test_a_repeated_delivery_of_a_completed_stage_releases_the_result_its_worker_did_not(): void
+    {
+        Queue::fake();
+        $model = $this->fakeModel(new AssistantMessage('API lista'));
+        $this->startPlan();
+        app(StageAgent::class)->forStage($this->stage('api'))->run(ExecutionRequest::start(
+            new AgentStartEvent([new UserMessage('Expón el endpoint')]),
+            runId: $this->stage('api')->id,
+        ));
+        $this->stage('api')->forceFill(['estado' => StageStatus::Completed, 'respuesta' => 'API lista'])->save();
+
+        $this->runStage('api');
+
+        $model->assertCallCount(1);
+        $this->assertSame(0, AgentRun::query()->count());
+    }
+    /** Borran la conversación mientras su etapa llama al modelo: el job termina sin error. */
+    public function test_deleting_the_conversation_while_its_stage_runs_ends_the_job_without_an_error(): void
+    {
+        Queue::fake();
+        $this->startPlan();
+        $conversation = $this->conversation;
+        $this->fakeProviders(fn () => new class($conversation) extends FakeAIProvider
+        {
+            public function __construct(private Conversation $conversation)
+            {
+                parent::__construct();
+            }
+
+            public function stream(Message ...$messages): \Generator
+            {
+                $this->conversation->delete();
+                throw HttpException::networkError(HttpRequest::post('http://modelo'), 'cortado');
+                yield;
+            }
+        });
+
+        $this->runStage('api');
+
+        $this->assertSame([0, 0], [ExecutionStage::query()->count(), AgentRun::query()->count()]);
     }
     public function test_a_stage_in_its_last_attempt_is_not_failed_while_another_worker_runs_it(): void
     {

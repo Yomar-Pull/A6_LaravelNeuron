@@ -4,6 +4,8 @@ namespace Tests\Concerns;
 
 use App\Models\Tenant;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 /**
  * Para los tests que crean empresas de verdad, cada una con su base en PostgreSQL.
@@ -59,6 +61,19 @@ trait InteractsWithTenants
         $this->seed();
 
         return $this->enterTenant(Tenant::query()->findOrFail('yomar'));
+    }
+
+    /**
+     * Una carpeta nueva dentro de la de repositorios de esa empresa (`agent.repositories`), la única donde
+     * sus etapas leen. Se borra al terminar el test.
+     */
+    protected function repositoriesFolder(string $tenant = 'yomar'): string
+    {
+        $folder = config('agent.repositories')."/{$tenant}/".Str::lower(Str::random(8));
+        File::makeDirectory($folder, recursive: true);
+        $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($folder));
+
+        return $folder;
     }
 
     /** Las bases que dejó una corrida interrumpida. */

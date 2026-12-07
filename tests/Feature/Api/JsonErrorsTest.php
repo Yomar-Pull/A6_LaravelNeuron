@@ -49,7 +49,7 @@ class JsonErrorsTest extends TestCase
 
     public function test_a_missing_token_is_json(): void
     {
-        $this->get('/api/me')
+        $this->get('/api/conversations')
             ->assertUnauthorized()
             ->assertExactJson(['error' => ['code' => 'UNAUTHENTICATED', 'message' => 'Tu sesión no es válida o venció.']]);
     }
