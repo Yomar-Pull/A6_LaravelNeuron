@@ -66,7 +66,7 @@
                 "minLength": 1,
                 "pattern": "\\S"
               },
-              "description": "Rutas relativas al repositorio que necesita esta etapa: archivos o directorios concretos, sin comodines, rutas absolutas ni segmentos ..; un directorio termina en /."
+              "description": "Rutas relativas al repositorio que necesita esta etapa: archivos o directorios concretos, sin comodines, rutas absolutas ni segmentos ..; tampoco .git, .env, claves ni contraseñas, que ninguna etapa puede leer; un directorio termina en /."
             }
           },
           "required": [
