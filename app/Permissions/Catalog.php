@@ -67,17 +67,4 @@ final readonly class Catalog
     {
         return array_values(array_filter($this->repositorySlugs(), fn (string $slug) => $this->can($slug, PermissionCatalog::CREATE_PLAN)));
     }
-
-    /**
-     * Lo que ve el modelo y el frontend: sin `ruta_raiz` ni `github`.
-     *
-     * @return array{agents: list<array{id: string, description: ?string}>, repositories: list<array{id: string}>}
-     */
-    public function toArray(): array
-    {
-        return [
-            'agents' => array_map(fn (string $slug) => ['id' => $slug, 'description' => $this->agents[$slug]], $this->agentSlugs()),
-            'repositories' => array_map(fn (string $slug) => ['id' => $slug], $this->repositorySlugs()),
-        ];
-    }
 }

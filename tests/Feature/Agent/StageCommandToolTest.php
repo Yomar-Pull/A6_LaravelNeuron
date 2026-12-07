@@ -63,7 +63,7 @@ class StageCommandToolTest extends TestCase
         $this->giveAiKey($luis);
         $this->conversation = Conversation::factory()->for($luis)->create();
 
-        $this->base = sys_get_temp_dir().'/a6-comandos-'.bin2hex(random_bytes(4));
+        $this->base = $this->repositoriesFolder();
         File::makeDirectory("{$this->base}/repo/src", recursive: true);
         File::makeDirectory("{$this->base}/repo/docs");
         File::makeDirectory("{$this->base}/fuera");
@@ -74,11 +74,6 @@ class StageCommandToolTest extends TestCase
         Process::path("{$this->base}/repo")->run(['git', 'init', '-q'])->throw();
         $this->root = (string) realpath("{$this->base}/repo");
         Repository::query()->where('slug', 'api')->update(['ruta_raiz' => "{$this->base}/repo"]);
-    }
-    protected function tearDown(): void
-    {
-        File::deleteDirectory($this->base);
-        parent::tearDown();
     }
     /** @return array<string, array{string, list<string>, string, list<string>, int}> */
     public static function allowedRequests(): array

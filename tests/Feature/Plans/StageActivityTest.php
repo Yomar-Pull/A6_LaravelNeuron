@@ -54,7 +54,7 @@ class StageActivityTest extends TestCase
     public function test_the_owner_sees_what_the_stage_thought_did_and_answered_in_order(): void
     {
         // Una carpeta que existe pero no tiene `src`: el comando se rechaza y la etapa sigue.
-        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => base_path('docker')]);
+        Repository::query()->where('slug', 'api')->update(['ruta_raiz' => $this->repositoriesFolder()]);
         $this->fakeModel(
             new ToolCallMessage(null, [new ToolCall('ejecutar_comando', 'c1', ['comando' => 'git_diff', 'argumentos' => ['src']])]),
             new AssistantMessage([new ReasoningContent('Reviso el cambio.'), new TextContent('Listo.')]),
