@@ -139,7 +139,7 @@ class PlanExecutionTest extends TestCase
         $this->assertTrue($integrate->iniciada_en->gte($this->stage('api')->terminada_en));
         $this->assertTrue($integrate->iniciada_en->gte($this->stage('web')->terminada_en));
     }
-    public function test_a_failed_stage_cancels_the_ones_waiting_and_fails_the_plan(): void
+    public function test_a_failed_stage_cancels_the_ones_waiting_and_fails_the_plan_once_the_running_ones_end(): void
     {
         Queue::fake();
         $plan = $this->startPlan();
@@ -148,8 +148,16 @@ class PlanExecutionTest extends TestCase
 
         $this->assertSame(StageStatus::Failed, $this->stage('api')->estado);
         $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
-        // La que ya estaba en cola sigue: otro worker puede estar ejecutándola.
+        // La que ya estaba en cola sigue: otro worker puede estar ejecutándola. Mientras tanto el plan no se
+        // muestra terminado.
         $this->assertSame(StageStatus::Queued, $this->stage('web')->estado);
+        $this->assertSame(PlanStatus::Running, $plan->fresh()->estado);
+
+        $web = $this->stage('web');
+        $this->app->make(PlanExecution::class)->begin($web);
+        $this->app->make(PlanExecution::class)->complete($web, 'Web lista');
+
+        $this->assertSame(StageStatus::Completed, $this->stage('web')->estado);
         $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
     }
     public function test_a_stage_the_agent_could_not_do_fails_with_its_reason_and_the_ones_waiting_do_not_start(): void
@@ -167,7 +175,8 @@ class PlanExecutionTest extends TestCase
         $this->assertSame([StageStatus::Failed, null], [$stage->estado, $stage->respuesta]);
         $this->assertStringStartsWith('No tengo con qué escribir el archivo.', $stage->error);
         $this->assertSame(StageStatus::Cancelled, $this->stage('integrar')->estado);
-        $this->assertSame(PlanStatus::Failed, $plan->fresh()->estado);
+        // web sigue en cola: el plan fallará cuando termine.
+        $this->assertSame(PlanStatus::Running, $plan->fresh()->estado);
         $model->assertCallCount(1);
     }
     public function test_without_the_ai_key_of_who_asked_for_the_plan_its_stages_fail_without_calling_the_model(): void

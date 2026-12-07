@@ -114,13 +114,10 @@ final class PlanExecution
             ExecutionStage::query()->whereKey($stage->id)->where('estado', StageStatus::Running)
                 ->update(['estado' => StageStatus::Completed, 'respuesta' => $answer, 'terminada_en' => now()]);
             $this->enqueueReady($stage->plan);
-            $unfinished = $stage->plan->stages()->whereNot('estado', StageStatus::Completed)->exists();
-            if (! $unfinished) {
-                ExecutionPlan::query()->whereKey($stage->plan_id)->where('estado', PlanStatus::Running)->update(['estado' => PlanStatus::Completed]);
-            }
+            $this->settle($stage);
         });
     }
-    /** Las etapas que corren siguen hasta terminar; las que esperaban se cancelan. */
+    /** Las etapas que corren siguen hasta terminar; las que esperaban se cancelan. El plan falla cuando terminan. */
     public function fail(ExecutionStage $stage, string $reason): void
     {
         $failed = 0;
@@ -129,8 +126,7 @@ final class PlanExecution
             $failed = ExecutionStage::query()->whereKey($stage->id)->whereIn('estado', [StageStatus::Queued, StageStatus::Running, StageStatus::Retrying])
                 ->update(['estado' => StageStatus::Failed, 'terminada_en' => now(), 'proximo_reintento_en' => null, 'error' => $reason]);
             $stage->plan->stages()->where('estado', StageStatus::Pending)->update(['estado' => StageStatus::Cancelled]);
-            // Un plan interrumpido sigue cancelado aunque una de sus etapas falle después.
-            ExecutionPlan::query()->whereKey($stage->plan_id)->whereNot('estado', PlanStatus::Cancelled)->update(['estado' => PlanStatus::Failed]);
+            $this->settle($stage);
         });
         if ($failed === 1) {
             $this->activity->record($stage->refresh(), 'error', ['message' => $reason]);
@@ -160,6 +156,21 @@ final class PlanExecution
                 RunStageJob::dispatch($stage->id)->afterCommit();
             }
         }
+    }
+    /**
+     * El plan termina cuando no le queda ninguna etapa por correr: completado si se completaron todas; si no,
+     * fallido. Mientras una etapa corre, el plan sigue en curso aunque otra ya haya fallado: así no se muestra
+     * terminado con una etapa trabajando, y todavía se puede interrumpir. Uno interrumpido sigue cancelado.
+     */
+    private function settle(ExecutionStage $stage): void
+    {
+        $stages = $stage->plan->stages();
+        if ($stages->clone()->whereIn('estado', [StageStatus::Pending, StageStatus::Queued, StageStatus::Running, StageStatus::Retrying])->exists()) {
+            return;
+        }
+        $failed = $stages->clone()->whereNot('estado', StageStatus::Completed)->exists();
+        ExecutionPlan::query()->whereKey($stage->plan_id)->where('estado', PlanStatus::Running)
+            ->update(['estado' => $failed ? PlanStatus::Failed : PlanStatus::Completed]);
     }
     private function lockPlan(ExecutionStage $stage): void
     {

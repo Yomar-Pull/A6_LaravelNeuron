@@ -12,6 +12,21 @@ final class PathRules
     private const SERVER = 'etc|tmp|var|usr|home|root|private|proc|sys|dev|opt|bin|sbin|mnt|srv|boot|Users|Library|System|Volumes';
 
     /**
+     * Por qué una etapa no puede declarar esa ruta, o null si puede. Una ruta protegida se rechaza aquí y no
+     * al ejecutar: ninguna herramienta la va a leer, así que el plan no debe llegar a pedir aprobación.
+     */
+    public static function problemWith(string $path): ?string
+    {
+        $relative = self::relative($path);
+
+        return match (true) {
+            $relative === null => 'La ruta debe ser relativa al repositorio y concreta.',
+            RepositoryPaths::isProtected($relative) => 'La ruta es de archivos protegidos (.git, .env, claves o contraseñas): ninguna etapa puede leerla.',
+            default => null,
+        };
+    }
+
+    /**
      * Una ruta que declara una etapa, normalizada (`./src//app/` → `src/app`), o null si no es relativa al
      * repositorio, segura y concreta.
      */

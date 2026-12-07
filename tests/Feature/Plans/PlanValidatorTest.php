@@ -93,9 +93,27 @@ class PlanValidatorTest extends TestCase
         $this->assertSame('RUTA_NO_AUTORIZADA', $rejection->details['etapas'][0]['motivos'][0]['codigo']);
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function protectedPaths(): iterable
+    {
+        foreach (['.git/', '.git/HEAD', 'config/.env', 'certs/server.key'] as $path) {
+            yield $path => [$path];
+        }
+    }
+
+    #[DataProvider('protectedPaths')]
+    public function test_a_path_no_stage_can_read_is_rejected_before_asking_for_approval(string $path): void
+    {
+        $rejection = $this->assertRejected('PERMISOS_PLAN_RECHAZADOS', $this->plan([$this->stage('a', paths: [$path])]));
+
+        $reason = $rejection->details['etapas'][0]['motivos'][0];
+        $this->assertSame('RUTA_NO_AUTORIZADA', $reason['codigo']);
+        $this->assertStringContainsString('protegidos', $reason['mensaje']);
+    }
+
     public function test_any_concrete_path_of_an_assigned_repository_is_accepted(): void
     {
-        $plan = $this->plan([$this->stage('a', paths: ['src/', 'app/Http/Kernel.php', './docs//guia.md'])]);
+        $plan = $this->plan([$this->stage('a', paths: ['src/', 'app/Http/Kernel.php', './docs//guia.md', '.env.example'])]);
 
         $this->assertTrue($this->validator->validate($plan, $this->catalog)['aprobado']);
     }

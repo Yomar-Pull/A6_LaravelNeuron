@@ -118,7 +118,7 @@ qué rutas, y de qué otras etapas depende.
 
 `PlanExecution` lleva el orden: encola las etapas que no dependen de otras y, cuando una termina, encola
 las que ya tienen todas sus dependencias, que reciben las respuestas de las anteriores. Si una falla, las
-que esperaban se cancelan y el plan falla.
+que esperaban se cancelan; las que ya corrían terminan, y recién ahí el plan queda fallido.
 
 Cada etapa es un job (`RunStageJob`) que corre un agente propio (`StageAgent`), con su hilo, la clave de
 quien pidió el plan y estas herramientas:
@@ -210,8 +210,9 @@ aprobarlo `plan.approve`, y una etapa con acceso `escribir` exige `repository.wr
 **Lo que protege cada paso:**
 
 1. El esquema de `registrar_plan` solo ofrece al modelo los agentes y repositorios del usuario.
-2. `PlanValidator` valida el plan al proponerlo y otra vez al aprobarlo. Un plan cuyas instrucciones
-   nombran una ruta prohibida (`../otro`, `/etc/passwd`) vuelve al modelo antes de pedir aprobación.
+2. `PlanValidator` valida el plan al proponerlo y otra vez al aprobarlo. Un plan con rutas de archivos
+   protegidos (`.git`, `.env`, claves) o cuyas instrucciones nombran una ruta prohibida (`../otro`,
+   `/etc/passwd`) vuelve al modelo antes de pedir aprobación.
 3. Cada etapa, al empezar y en cada herramienta, comprueba que quien pidió el plan siga activo y conserve
    el agente y el repositorio. Si le quitaron el permiso, la etapa falla sin ejecutar nada.
 4. Las herramientas de lectura y los comandos solo aceptan rutas que, con sus enlaces resueltos, quedan

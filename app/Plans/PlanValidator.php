@@ -18,6 +18,15 @@ use Opis\JsonSchema\Validator;
  */
 final class PlanValidator
 {
+    /** El motivo que recibe el modelo por cada regla de permisos que la etapa no cumple. */
+    private const MESSAGES = [
+        'AGENTE_NO_AUTORIZADO' => 'El usuario no tiene ese agente en ese repositorio.',
+        'DESTINO_NO_AUTORIZADO' => 'El usuario no tiene ese repositorio.',
+        'PLAN_NO_AUTORIZADO' => 'El usuario no puede proponer planes en ese repositorio.',
+        'APROBACION_NO_AUTORIZADA' => 'El usuario no puede aprobar planes en ese repositorio.',
+        'SOLO_LECTURA' => 'El usuario puede leer ese repositorio, pero no escribir en él.',
+    ];
+
     private readonly object $schema;
 
     public function __construct(string $definitionPath)
@@ -109,35 +118,60 @@ final class PlanValidator
      */
     private function checkStage(array $stage, Catalog $catalog, bool $approving): array
     {
-        $reasons = [];
-        ['agent' => $agent, 'repository' => $repository] = $stage;
-        // Sin el repositorio, el motivo es ese; el agente solo se señala si no lo tiene en ninguno.
-        if ($catalog->hasRepository($repository) ? ! $catalog->hasAgentIn($repository, $agent) : ! array_key_exists($agent, $catalog->agents)) {
-            $reasons[] = ['codigo' => 'AGENTE_NO_AUTORIZADO', 'mensaje' => 'El usuario no tiene ese agente en ese repositorio.', 'agente' => $agent];
-        }
-        if (! $catalog->hasRepository($repository)) {
-            $reasons[] = ['codigo' => 'DESTINO_NO_AUTORIZADO', 'mensaje' => 'El usuario no tiene ese repositorio.', 'repositorio' => $repository];
-        } else {
-            if (! $catalog->can($repository, PermissionCatalog::CREATE_PLAN)) {
-                $reasons[] = ['codigo' => 'PLAN_NO_AUTORIZADO', 'mensaje' => 'El usuario no puede proponer planes en ese repositorio.', 'repositorio' => $repository];
-            }
-            if ($approving && ! $catalog->can($repository, PermissionCatalog::APPROVE_PLAN)) {
-                $reasons[] = ['codigo' => 'APROBACION_NO_AUTORIZADA', 'mensaje' => 'El usuario no puede aprobar planes en ese repositorio.', 'repositorio' => $repository];
-            }
-            if (! $catalog->allows($repository, $stage['access'] ?? 'escribir')) {
-                $reasons[] = ['codigo' => 'SOLO_LECTURA', 'mensaje' => 'El usuario puede leer ese repositorio, pero no escribir en él.', 'repositorio' => $repository];
-            }
-        }
-        foreach ($stage['paths'] as $path) {
-            if (PathRules::relative($path) === null) {
-                $reasons[] = ['codigo' => 'RUTA_NO_AUTORIZADA', 'mensaje' => 'La ruta debe ser relativa al repositorio y concreta.', 'ruta' => $path];
-            }
-        }
+        $reasons = [...$this->permissionReasons($stage, $catalog, $approving), ...$this->pathReasons($stage)];
 
+        return ['etapaId' => $stage['id'], 'aprobado' => $reasons === [], 'motivos' => $reasons];
+    }
+
+    /**
+     * Lo que el usuario no puede de lo que pide la etapa. Los agentes, los repositorios y los permisos salen
+     * del catálogo del usuario en su empresa: aquí no se nombra ninguno.
+     *
+     * @param  array{agent: string, repository: string, access?: string}  $stage
+     * @return list<array<string, mixed>>
+     */
+    private function permissionReasons(array $stage, Catalog $catalog, bool $approving): array
+    {
+        ['agent' => $agent, 'repository' => $repository] = $stage;
+
+        // Cada fila es una regla y dice si falla. Sin el repositorio, el motivo es ese; el agente solo se
+        // señala si no lo tiene en ninguno.
+        $failed = array_filter($catalog->hasRepository($repository) ? [
+            'AGENTE_NO_AUTORIZADO' => ! $catalog->hasAgentIn($repository, $agent),
+            'PLAN_NO_AUTORIZADO' => ! $catalog->can($repository, PermissionCatalog::CREATE_PLAN),
+            'APROBACION_NO_AUTORIZADA' => $approving && ! $catalog->can($repository, PermissionCatalog::APPROVE_PLAN),
+            'SOLO_LECTURA' => ! $catalog->allows($repository, $stage['access'] ?? 'escribir'),
+        ] : [
+            'AGENTE_NO_AUTORIZADO' => ! array_key_exists($agent, $catalog->agents),
+            'DESTINO_NO_AUTORIZADO' => true,
+        ]);
+
+        return array_map(fn (string $code) => [
+            'codigo' => $code,
+            'mensaje' => self::MESSAGES[$code],
+            ...($code === 'AGENTE_NO_AUTORIZADO' ? ['agente' => $agent] : ['repositorio' => $repository]),
+        ], array_keys($failed));
+    }
+
+    /**
+     * Las rutas que la etapa no puede declarar y las prohibidas que nombran sus instrucciones. Qué ruta sirve
+     * lo decide PathRules.
+     *
+     * @param  array{prompt: string, paths: list<string>}  $stage
+     * @return list<array<string, mixed>>
+     */
+    private function pathReasons(array $stage): array
+    {
+        $reasons = [];
+        foreach ($stage['paths'] as $path) {
+            if (($problem = PathRules::problemWith($path)) !== null) {
+                $reasons[] = ['codigo' => 'RUTA_NO_AUTORIZADA', 'mensaje' => $problem, 'ruta' => $path];
+            }
+        }
         foreach (PathRules::forbiddenIn($stage['prompt']) as $path) {
             $reasons[] = ['codigo' => 'INSTRUCCION_NO_AUTORIZADA', 'mensaje' => 'Las instrucciones de la etapa piden una ruta fuera del repositorio.', 'ruta' => $path];
         }
 
-        return ['etapaId' => $stage['id'], 'aprobado' => $reasons === [], 'motivos' => $reasons];
+        return $reasons;
     }
 }
