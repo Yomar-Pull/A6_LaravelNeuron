@@ -17,8 +17,11 @@ use App\Models\User;
 use App\Neuron\ConversationTurn;
 use App\Plans\Exceptions\PlanError;
 use Illuminate\Database\QueryException;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -147,6 +150,30 @@ class PlanApprovalTest extends TestCase
         $this->assertNotContains('plan', array_column($events, 0));
         $this->assertSame([0, 0], [PlanProposal::query()->count(), ExecutionPlan::query()->count()]);
         $this->assertStringContainsString('PERMISOS_PLAN_RECHAZADOS', $this->toolResultSentTo($model));
+    }
+
+    public function test_a_plan_laravel_rejects_is_logged_with_its_user_and_reason(): void
+    {
+        $this->fakeModel($this->proposes($this->plan(agent: 'revisor')), new AssistantMessage('No tienes el agente revisor.'));
+        $logged = [];
+        Log::listen(function (MessageLogged $log) use (&$logged) {
+            if ($log->message === 'Plan rechazado') {
+                $logged[] = $log->context;
+            }
+        });
+
+        $this->chat($this->conversation, 'Revisa la web');
+
+        $this->assertCount(1, $logged);
+        $this->assertSame([
+            'tenant' => 'yomar',
+            'usuario' => $this->luis->id,
+            'conversacion' => $this->conversation->id,
+            'pipeline' => 'web-1',
+            'momento' => 'registrar',
+            'codigo' => 'PERMISOS_PLAN_RECHAZADOS',
+        ], Arr::except($logged[0], 'detalles'));
+        $this->assertSame('AGENTE_NO_AUTORIZADO', $logged[0]['detalles']['etapas'][0]['motivos'][0]['codigo']);
     }
 
     public function test_a_permission_revoked_while_waiting_makes_the_approved_plan_fail(): void

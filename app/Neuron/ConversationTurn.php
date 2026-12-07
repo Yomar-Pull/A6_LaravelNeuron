@@ -11,6 +11,7 @@ use App\Neuron\Providers\KeySwitchChunk;
 use App\Neuron\Providers\ThinkingTags;
 use App\Plans\Exceptions\PlanError;
 use App\Plans\PlanProposals;
+use Carbon\CarbonInterface;
 use Closure;
 use Generator;
 use Illuminate\Contracts\Cache\Lock;
@@ -151,10 +152,12 @@ final readonly class ConversationTurn
                 };
             }
 
+            // La hora de la decisión es la de ahora: el turno que sigue espera al modelo y las etapas ya corren.
+            $decidedAt = now();
             try {
                 return $agent->submitApprovalDecisions($payload)->run();
             } finally {
-                $this->settle($conversation, $agent, $decisions);
+                $this->settle($conversation, $agent, array_map(fn (array $decision) => [...$decision, 'decidido_en' => $decidedAt], $decisions));
             }
         });
     }
@@ -234,7 +237,7 @@ final readonly class ConversationTurn
      * Marca los planes decididos, salvo los que aún esperan decisión. Aunque el modelo falle después,
      * NeuronAI ya tomó la decisión: el plan no sigue pendiente.
      *
-     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
+     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string, decidido_en?: CarbonInterface}>  $decisions
      */
     private function settle(Conversation $conversation, Agent $agent, array $decisions): void
     {

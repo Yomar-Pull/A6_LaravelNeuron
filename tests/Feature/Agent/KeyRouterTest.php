@@ -4,6 +4,7 @@ namespace Tests\Feature\Agent;
 
 use App\Models\AiKey;
 use App\Models\ExecutionPlan;
+use App\Models\StageEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Neuron\Exceptions\ConversationError;
@@ -101,7 +102,8 @@ class KeyRouterTest extends TestCase
         $this->assertSame('Hola', $chunks->getReturn()->message()->getContent());
 
         $second = new FakeAIProvider(new AssistantMessage('no debería llegar'));
-        $after = self::router([1 => self::failingAfterOneChunk(), 2 => $second]);
+        // Otras claves: la 1 quedó en pausa al fallar arriba.
+        $after = self::router([3 => self::failingAfterOneChunk(), 4 => $second]);
         $received = [];
         try {
             foreach ($after->stream(new UserMessage('Hola')) as $chunk) {
@@ -112,6 +114,30 @@ class KeyRouterTest extends TestCase
             $this->assertSame(['Primera parte '], $received);
             $second->assertNothingSent();
         }
+    }
+    /**
+     * Una clave que falló, antes de responder o a mitad de respuesta, queda en pausa: la llamada siguiente
+     * (otro paso de la etapa, su reintento o el próximo mensaje) empieza por la que responde. Pasada la
+     * pausa, vuelve a ser la primera.
+     */
+    #[TestWith(['antes'])]
+    #[TestWith(['a mitad'])]
+    public function test_a_key_that_failed_is_tried_last_for_a_while(string $when): void
+    {
+        $failed = self::router([1 => $when === 'antes' ? self::failing(429) : self::failingAfterOneChunk(), 2 => new FakeAIProvider(new AssistantMessage('Hola'))]);
+        try {
+            iterator_to_array($failed->stream(new UserMessage('Hola')), false);
+        } catch (HttpException) {
+            // A mitad de respuesta el error llega al cliente: ya recibió parte.
+        }
+
+        $first = new FakeAIProvider(new AssistantMessage('Respondió la primera'));
+        $next = self::router([1 => $first, 2 => new FakeAIProvider(new AssistantMessage('Respondió la segunda'))]);
+        $this->assertSame('Respondió la segunda', $next->chat(new UserMessage('Hola'))->message()->getContent());
+        $first->assertNothingSent();
+
+        $this->travel(config('agent.key_pause_seconds') + 1)->seconds();
+        $this->assertSame('Respondió la primera', $next->chat(new UserMessage('Hola'))->message()->getContent());
     }
     public function test_a_reply_already_stopped_does_not_call_any_key(): void
     {
@@ -251,6 +277,8 @@ class KeyRouterTest extends TestCase
             ->assertJsonPath('data.status', 'completed')
             ->assertJsonPath('data.tasks.0.summary', 'Formulario actualizado.');
         $this->assertSame('completado', ExecutionPlan::query()->sole()->estado->value);
+        // La etapa deja dicho qué modelo respondió en lugar de la primera clave.
+        $this->assertSame(['model' => 'fake'], StageEvent::query()->where('tipo', 'key_switch')->value('detalle'));
     }
     /** @param  array<string, AIProviderInterface>  $byKey  el proveedor que responde para cada clave */
     private function bindProviders(array $byKey): void

@@ -128,6 +128,10 @@ return [
     // así que tendría que durar menos que esto.
     'silence_seconds' => (int) env('AGENT_SILENCE_SECONDS', 30),
 
+    // Una clave que falló (sin cuota, saturada, colgada o cortada a mitad de respuesta) se prueba última durante
+    // este tiempo: las llamadas siguientes, y el reintento de una etapa, empiezan por la clave que sí responde.
+    'key_pause_seconds' => (int) env('AGENT_KEY_PAUSE_SECONDS', 60),
+
     /*
     |--------------------------------------------------------------------------
     | Lease de ejecución

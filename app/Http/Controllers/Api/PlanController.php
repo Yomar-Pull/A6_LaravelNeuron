@@ -15,6 +15,7 @@ use App\Plans\PlanExecution;
 use App\Plans\PlanProposals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Los planes del contrato del frontend: verlos, aprobarlos, rechazarlos e interrumpirlos. Solo los del dueño de la
@@ -61,6 +62,16 @@ class PlanController extends Controller
     {
         self::ensurePending($plan);
         if (($blocker = $proposals->blocker($plan)) !== null) {
+            Log::info('Plan rechazado', [
+                'tenant' => tenant('id'),
+                'usuario' => $plan->conversation->user_id,
+                'conversacion' => $plan->conversacion_id,
+                'pipeline' => $plan->pipeline_id,
+                'momento' => 'aprobar',
+                'codigo' => $blocker->errorCode,
+                'detalles' => $blocker->details,
+            ]);
+
             throw PlanError::notApprovable($blocker);
         }
         $turn->decide($plan->conversation, [['id' => $plan->accion_id, 'decision' => 'aprobar']]);
