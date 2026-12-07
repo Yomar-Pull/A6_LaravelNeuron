@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\PlanProposal;
 use App\Permissions\UserCatalog;
 use App\Plans\Exceptions\PlanRejected;
+use Carbon\CarbonInterface;
 use NeuronAI\Agent\Interrupt\Action;
 
 /**
@@ -43,9 +44,9 @@ final readonly class PlanProposals
     }
 
     /**
-     * Marca los planes que el usuario decidió.
+     * Marca los planes que el usuario decidió, con la hora en que decidió si viene (si no, la de ahora).
      *
-     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
+     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string, decidido_en?: CarbonInterface}>  $decisions
      */
     public function decided(Conversation $conversation, array $decisions): void
     {
@@ -58,7 +59,7 @@ final readonly class PlanProposals
                 ->update([
                     'estado' => $approved ? PlanProposalStatus::Approved : PlanProposalStatus::Rejected,
                     'motivo' => $approved ? null : ($decision['motivo'] ?? null),
-                    'decidido_en' => now(),
+                    'decidido_en' => $decision['decidido_en'] ?? now(),
                 ]);
         }
     }

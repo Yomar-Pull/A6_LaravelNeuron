@@ -2,6 +2,8 @@
 
 use App\Http\ApiError;
 use App\Http\Middleware\EnsureActiveAccount;
+use App\Permissions\SuspendedSession;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -18,7 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     // Autorización de los canales privados: POST /api/broadcasting/auth con X-Tenant y el token de la API.
-    ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api', 'middleware' => ['api', InitializeTenancyByRequestData::class, 'auth:api']])
+    // Una cuenta o empresa suspendida recibe 403 ACCOUNT_SUSPENDED y su token se revoca, como en la API.
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api', 'middleware' => ['api', InitializeTenancyByRequestData::class, 'auth:api', 'account.active']])
     ->withMiddleware(function (Middleware $middleware): void {
         // Laravel no tiene página de login: a un invitado se le responde 401, no se le redirige.
         $middleware->redirectGuestsTo(fn () => null);
@@ -30,6 +33,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // La API responde siempre JSON (errores de validación, 401, 404…), aunque el cliente no envíe
         // `Accept: application/json`: nunca páginas HTML ni redirecciones.
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+
+        // Una sesión que se cerró al suspender la cuenta o la empresa: 403 ACCOUNT_SUSPENDED, no "tu sesión venció".
+        $exceptions->map(fn (AuthenticationException $exception) => app(SuspendedSession::class)->of(request()) ?? $exception);
 
         // Los errores de la API, con el formato del contrato del frontend.
         $exceptions->render(fn (Throwable $exception, Request $request) => ApiError::appliesTo($request) ? ApiError::response($exception) : null);

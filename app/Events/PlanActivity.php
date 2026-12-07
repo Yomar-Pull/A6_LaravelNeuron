@@ -6,6 +6,7 @@ use App\Broadcasting\UserChannel;
 use App\Http\Resources\PlanEventResource;
 use App\Models\PlanProposal;
 use App\Models\StageEvent;
+use App\Models\User;
 use App\Plans\PlanRegistry;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
@@ -25,7 +26,7 @@ final class PlanActivity implements ShouldBroadcastNow, ShouldRescue
     /** @return list<PrivateChannel> */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel(UserChannel::name($this->event->stage->plan->conversation->user))];
+        return [new PrivateChannel(UserChannel::name($this->owner()))];
     }
 
     public function broadcastAs(): string
@@ -41,13 +42,23 @@ final class PlanActivity implements ShouldBroadcastNow, ShouldRescue
 
     /**
      * Sin un servidor de WebSockets no hay a quién avisar (el driver `log` copiaría todo al log) y no se
-     * consulta nada; tampoco si el plan o su dueño ya no existen.
+     * consulta nada; tampoco si el plan o su dueño ya no existen, ni si su cuenta o su empresa están
+     * suspendidas: una suscripción que abrió antes de la suspensión no recibe nada más.
      */
     public function broadcastWhen(): bool
     {
         return ! in_array(config('broadcasting.default'), ['log', 'null', null], true)
-            && $this->event->stage->plan?->conversation?->user !== null
+            && $this->owner()?->isActive() === true
             && $this->planId() !== null;
+    }
+
+    /**
+     * El dueño del plan, leído de nuevo: la etapa lo tiene cargado desde que empezó y no vería una
+     * suspensión de mitad de etapa.
+     */
+    private function owner(): ?User
+    {
+        return once(fn () => User::query()->find($this->event->stage->plan?->conversation?->user_id));
     }
 
     /** El id que conoce el frontend: el del plan propuesto, aunque haya otro con el mismo nombre. */

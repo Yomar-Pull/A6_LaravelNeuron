@@ -19,6 +19,14 @@ final class StopSignal
         Cache::put(self::key($id), true, self::TTL_SECONDS);
     }
 
+    /** @param  list<string>  $ids  de una vez: toda una empresa suspendida */
+    public static function requestMany(array $ids): void
+    {
+        if ($ids !== []) {
+            Cache::putMany(array_fill_keys(array_map(self::key(...), $ids), true), self::TTL_SECONDS);
+        }
+    }
+
     public static function requested(string $id): bool
     {
         return Cache::has(self::key($id));

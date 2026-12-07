@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\AccountSuspended;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
@@ -33,9 +34,11 @@ class AuthController extends Controller
         if (! $valid) {
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
-        // Las mismas reglas que EnsureActiveAccount: con la cuenta o la empresa suspendida no hay token.
-        $reason = $user->blockedReason();
-        abort_if($reason !== null, 403, (string) $reason);
+        // Las mismas reglas que EnsureActiveAccount: con la cuenta o la empresa suspendida no hay token. Solo con
+        // la contraseña correcta se dice que está suspendida: si no, se sabría qué cuentas existen.
+        if (! $user->isActive()) {
+            throw AccountSuspended::of($user);
+        }
 
         $token = $user->createToken($validated['deviceName'] ?? 'Web');
 

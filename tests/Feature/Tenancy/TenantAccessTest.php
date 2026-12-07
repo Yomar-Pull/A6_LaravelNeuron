@@ -39,7 +39,7 @@ class TenantAccessTest extends TestCase
 
         $this->getJson('/api/conversations')
             ->assertForbidden()
-            ->assertExactJson(['error' => ['code' => 'FORBIDDEN', 'message' => 'Tu cuenta está suspendida.']]);
+            ->assertExactJson(['error' => ['code' => 'ACCOUNT_SUSPENDED', 'message' => 'Tu cuenta está suspendida.']]);
     }
 
     public function test_the_users_of_a_suspended_tenant_are_told_access_is_forbidden(): void
@@ -49,7 +49,7 @@ class TenantAccessTest extends TestCase
 
         $this->getJson('/api/conversations')
             ->assertForbidden()
-            ->assertExactJson(['error' => ['code' => 'FORBIDDEN', 'message' => 'Esta empresa está suspendida.']]);
+            ->assertExactJson(['error' => ['code' => 'ACCOUNT_SUSPENDED', 'message' => 'Esta empresa está suspendida.']]);
     }
 
     public function test_a_suspended_account_is_forbidden_before_looking_for_the_conversation(): void

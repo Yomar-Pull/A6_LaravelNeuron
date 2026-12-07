@@ -223,9 +223,13 @@ class StageReadToolsTest extends TestCase
     #[TestWith(['leer_archivo', ['ruta' => 'src/app.php']])]
     #[TestWith(['listar_archivos', ['ruta' => 'src']])]
     #[TestWith(['buscar_texto', ['texto' => 'buscame']])]
-    public function test_a_permission_revoked_after_approval_stops_the_stage_before_reading(string $tool, array $inputs): void
+    public function test_a_permission_revoked_once_the_stage_started_stops_it_before_reading(string $tool, array $inputs): void
     {
-        $model = $this->runStage([[$tool, $inputs]], fn () => Agent::query()->where('slug', 'coder')->sole()->roles()->detach());
+        $model = $this->runStage([[$tool, $inputs]], fn () => StageEvent::created(function (StageEvent $event) {
+            if ($event->tipo === 'phase') {
+                Agent::query()->where('slug', 'coder')->sole()->roles()->detach();
+            }
+        }));
 
         $this->assertSame(StageStatus::Failed, ExecutionStage::query()->sole()->estado);
         $model->assertCallCount(1);

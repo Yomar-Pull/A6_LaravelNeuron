@@ -11,6 +11,7 @@ use App\Permissions\Catalog;
 use App\Permissions\PermissionCatalog;
 use App\Permissions\UserCatalog;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\InteractsWithTenants;
 use Tests\TestCase;
 
@@ -80,6 +81,19 @@ class UserCatalogTest extends TestCase
         });
     }
 
+    #[TestWith(['usuario'])]
+    #[TestWith(['empresa'])]
+    public function test_a_suspended_user_or_company_has_nothing_whatever_their_roles(string $suspended): void
+    {
+        $luis = User::query()->where('email', 'luis@example.com')->sole();
+        $owner = $suspended === 'usuario' ? $luis : tenant();
+        $owner->forceFill(['estado' => 'suspendido'])->save();
+
+        $catalog = app(UserCatalog::class)->for($luis->id);
+
+        $this->assertSame([[], []], [$catalog->agentSlugs(), $catalog->repositorySlugs()]);
+        $this->assertFalse($catalog->allows('api', 'leer'));
+    }
     public function test_the_number_of_queries_does_not_grow_with_the_roles(): void
     {
         $luis = User::query()->where('email', 'luis@example.com')->firstOrFail();
@@ -94,7 +108,8 @@ class UserCatalogTest extends TestCase
         $catalog = app(UserCatalog::class)->for($luis->id);
 
         $this->assertCount(6, $catalog->agentSlugs());
-        $this->assertCount(2, DB::getQueryLog());
+        // El usuario (para saber si está activo), sus permisos y sus agentes.
+        $this->assertCount(3, DB::getQueryLog());
     }
 
     private function catalogOf(string $email): Catalog

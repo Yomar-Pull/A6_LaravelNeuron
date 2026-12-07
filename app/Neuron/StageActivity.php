@@ -47,7 +47,7 @@ final class StageActivity
                     $event instanceof ReasoningChunk => $this->append($stage, 'thinking', $event->content),
                     $event instanceof TextChunk => $this->appendAll($stage, $tags->feed($event->content)),
                     $event instanceof ToolResultChunk => $this->tool($stage, $event->tool),
-                    $event instanceof KeySwitchChunk => $this->record($stage, 'key_switch'),
+                    $event instanceof KeySwitchChunk => $this->record($stage, 'key_switch', ['model' => $event->model]),
                     default => null,
                 };
             }

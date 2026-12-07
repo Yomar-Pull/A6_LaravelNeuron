@@ -12,6 +12,7 @@ use App\Plans\PlanExecution;
 use App\Plans\PlanRegistry;
 use App\Plans\PlanValidator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolOutput;
 use stdClass;
@@ -91,6 +92,16 @@ final class ExecutionPlanTool extends Tool
                 return $record;
             });
         } catch (PlanRejected $rejection) {
+            Log::info('Plan rechazado', [
+                'tenant' => tenant('id'),
+                'usuario' => $this->context->userId,
+                'conversacion' => $this->context->conversationId,
+                'pipeline' => $plan['pipelineId'] ?? null,
+                'momento' => 'registrar',
+                'codigo' => $rejection->errorCode,
+                'detalles' => $rejection->details,
+            ]);
+
             return self::failure($rejection->errorCode, $rejection->getMessage(), $rejection->details);
         }
 

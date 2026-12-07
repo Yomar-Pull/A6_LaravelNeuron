@@ -11,7 +11,10 @@ use App\Models\PlanProposal;
 use App\Models\Repository;
 use App\Models\User;
 use App\Plans\PlanRegistry;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -85,6 +88,17 @@ class PlanTest extends TestCase
         $events = self::events($this->postJson('/api/chat', ['message' => 'Gracias', 'conversationId' => $conversation]));
         $this->assertSame('done', end($events)[0]);
     }
+    public function test_the_approval_keeps_the_time_the_owner_approved_and_not_when_the_turn_ended(): void
+    {
+        $this->fakeModel($this->proposes(), new AssistantMessage('Formulario actualizado.'), new AssistantMessage('Listo.'));
+        $id = $this->propose();
+        $this->travelTo('2026-12-07 10:00:00');
+        // El turno que sigue a la aprobación registra el plan y corre su etapa: para entonces ya es más tarde.
+        ExecutionPlan::created(fn () => $this->travelTo('2026-12-07 10:05:00'));
+
+        $this->approve($id)->assertOk()->assertJsonPath('data.decidedAt', '2026-12-07T10:00:00+00:00');
+    }
+
     public function test_rejecting_keeps_the_reason_and_runs_nothing(): void
     {
         $model = $this->fakeModel($this->proposes(), new AssistantMessage('Entendido, propongo otro plan.'));
@@ -126,6 +140,34 @@ class PlanTest extends TestCase
         $this->getJson("/api/plans/{$id}")->assertJsonPath('data.status', 'pending_approval');
         $model->assertCallCount(1);
     }
+    public function test_a_blocked_approval_is_logged_and_checking_the_card_is_not(): void
+    {
+        $this->fakeModel($this->proposes());
+        $id = $this->propose();
+        $this->luis->repositories()->detach(Repository::query()->where('slug', 'web')->value('id'));
+        $logged = [];
+        Log::listen(function (MessageLogged $log) use (&$logged) {
+            if ($log->message === 'Plan rechazado') {
+                $logged[] = $log->context;
+            }
+        });
+
+        // La tarjeta pide el plan cada 1,5 s y también lo valida (canApprove): eso no se anota.
+        $this->getJson("/api/plans/{$id}")->assertJsonPath('data.canApprove', false);
+        $this->approve($id)->assertForbidden();
+
+        $this->assertCount(1, $logged);
+        $this->assertSame([
+            'tenant' => 'yomar',
+            'usuario' => $this->luis->id,
+            'conversacion' => PlanProposal::query()->sole()->conversacion_id,
+            'pipeline' => 'web-1',
+            'momento' => 'aprobar',
+            'codigo' => 'PERMISOS_PLAN_RECHAZADOS',
+        ], Arr::except($logged[0], 'detalles'));
+        $this->assertSame('DESTINO_NO_AUTORIZADO', $logged[0]['detalles']['etapas'][0]['motivos'][0]['codigo']);
+    }
+
     public function test_without_plan_approve_the_owner_sees_the_plan_but_cannot_approve_it(): void
     {
         $model = $this->fakeModel($this->proposes());

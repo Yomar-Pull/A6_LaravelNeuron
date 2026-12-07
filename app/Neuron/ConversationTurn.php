@@ -9,8 +9,10 @@ use App\Neuron\Exceptions\MissingAiKey;
 use App\Neuron\Providers\KeyRouter;
 use App\Neuron\Providers\KeySwitchChunk;
 use App\Neuron\Providers\ThinkingTags;
+use App\Permissions\AccountSuspension;
 use App\Plans\Exceptions\PlanError;
 use App\Plans\PlanProposals;
+use Carbon\CarbonInterface;
 use Closure;
 use Generator;
 use Illuminate\Contracts\Cache\Lock;
@@ -151,10 +153,12 @@ final readonly class ConversationTurn
                 };
             }
 
+            // La hora de la decisión es la de ahora: el turno que sigue espera al modelo y las etapas ya corren.
+            $decidedAt = now();
             try {
                 return $agent->submitApprovalDecisions($payload)->run();
             } finally {
-                $this->settle($conversation, $agent, $decisions);
+                $this->settle($conversation, $agent, array_map(fn (array $decision) => [...$decision, 'decidido_en' => $decidedAt], $decisions));
             }
         });
     }
@@ -234,7 +238,7 @@ final readonly class ConversationTurn
      * Marca los planes decididos, salvo los que aún esperan decisión. Aunque el modelo falle después,
      * NeuronAI ya tomó la decisión: el plan no sigue pendiente.
      *
-     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string}>  $decisions
+     * @param  list<array{id: string, decision: 'aprobar'|'rechazar', motivo?: ?string, decidido_en?: CarbonInterface}>  $decisions
      */
     private function settle(Conversation $conversation, Agent $agent, array $decisions): void
     {
@@ -268,8 +272,8 @@ final readonly class ConversationTurn
     }
 
     /**
-     * Toma la conversación y arma su agente. Si el agente no se puede armar (falta la clave de IA), la
-     * conversación se libera antes de propagar el error.
+     * Toma la conversación y arma su agente. Si el agente no se puede armar (falta la clave de IA) o su dueño
+     * acaba de quedar suspendido, la conversación se libera antes de propagar el error.
      *
      * El turno puede durar tanto como su lock: el límite de PHP (max_execution_time, 30 s por defecto)
      * cortaría una respuesta larga, o una clave caída que tarda en fallar antes de pasar a la siguiente.
@@ -285,6 +289,9 @@ final readonly class ConversationTurn
         set_time_limit($this->lockSeconds);
         StopSignal::clear($conversation->getKey());
         try {
+            // Después de borrar el pedido de detener, no antes: si lo suspenden ahora, o se ve aquí o llega el pedido.
+            AccountSuspension::ensureStillActive($conversation->user);
+
             return [$lock, $this->agents->forConversation($conversation)];
         } catch (Throwable $exception) {
             $lock->release();
